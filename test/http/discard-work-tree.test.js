@@ -21,6 +21,14 @@ const writer = async (opts) => {
   return reply(outputs.build);
 };
 
+/** A copy of a feature's folder as the feature "other": the copy's record names itself. */
+function asOther(from, to) {
+  fs.cpSync(from, to, { recursive: true });
+  const file = path.join(to, 'record.json');
+  fs.writeFileSync(file, `${JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), id: 'other' }, null, 2)}
+`);
+}
+
 const commitAll = (dir) => {
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'add', '--all');
@@ -138,8 +146,9 @@ test('a deleted feature drops its work tree at the next build in the project', a
   fs.cpSync(record, kept, { recursive: true });
   t.after(() => fs.rmSync(kept, { recursive: true, force: true }));
   fs.rmSync(record, { recursive: true }); // the feature is deleted
-  // Another feature builds: here the same one, brought back under a new name, stands in for it.
-  fs.cpSync(kept, path.join(w.dir, '.playout', 'features', 'other'), { recursive: true });
+  // Another feature builds: here a copy of the same one, under its own id, stands in for it. A copy that still names
+  // the deleted feature would be that feature in a renamed folder, which keeps its work tree (PL-151).
+  asOther(kept, path.join(w.dir, '.playout', 'features', 'other'));
   const other = `/api/projects/${w.p}/features/other`;
   const job = await finished(w.server, (await call(w.server, 'POST', `${other}/build`, { body: { orders: ['form'] } })).json.job.id);
   assert.equal(job.state, 'done', job.error);
@@ -164,7 +173,7 @@ test('a feature only on another branch keeps its work tree', async (t) => {
   git(w.dir, 'commit', '-q', '-m', 'no feature here');
   const kept = path.join(path.dirname(w.dir), `${path.basename(w.dir)}-kept`);
   fs.renameSync(path.join(w.dir, '.playout', 'features', w.f), kept);
-  fs.cpSync(kept, path.join(w.dir, '.playout', 'features', 'other'), { recursive: true });
+  asOther(kept, path.join(w.dir, '.playout', 'features', 'other'));
   t.after(() => fs.rmSync(kept, { recursive: true, force: true }));
   const other = `/api/projects/${w.p}/features/other`;
   const job = await finished(w.server, (await call(w.server, 'POST', `${other}/build`, { body: { orders: ['form'] } })).json.job.id);

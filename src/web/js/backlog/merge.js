@@ -46,6 +46,20 @@ export function confirmMerge(s, tree) {
   });
 }
 
+const commitsN = (n) => `${n} commit${n === 1 ? '' : 's'}`;
+
+/**
+ * The commits deleting the branch takes with it (PL-151): those no other branch has, counted in each repository.
+ * Without a count (git could not tell), it is said as before, without a number.
+ */
+function commitsOf(parts) {
+  if (!parts.length || parts.some((p) => typeof p.commits !== 'number')) return ' with every commit on it.';
+  const total = parts.reduce((n, p) => n + p.commits, 0);
+  if (!total) return ', which has no commits of its own.';
+  const each = parts.length > 1 ? ` (${parts.filter((p) => p.commits).map((p) => `${p.label}: ${p.commits}`).join(', ')})` : '';
+  return [' with ', h('b', { data: { k: 'dc-commits' } }, commitsN(total)), ` no other branch has${each}.`];
+}
+
 /**
  * The confirmation before a work tree is discarded (PL-093): what goes, and the build's uncommitted files it loses. A
  * work tree with changes made outside Playout is refused, and the dialog says why. Resolves with the reply or null.
@@ -54,12 +68,14 @@ export async function confirmDiscard(s, tree) {
   // Read when the dialog opens, not with the page: it looks through the work tree (PL-093).
   const { parts = [], why = null } = (await api.discardInfo(s.project.id, s.feature.id)).discard ?? {};
   const lost = parts.flatMap((p) => p.changes.map((file) => (parts.length > 1 ? `${p.label}: ${file}` : file)));
+  const left = tree.parts.filter((p) => !p.removed);
   return dialog({
     title: 'Discard work tree',
     sub: `${tree.branch}, not merged`,
     cls: 'mg-dlg',
     body: h('div.mg-b',
-      h('p.bl-p', 'Removes the work tree ', tree.parts.map((p) => h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop())), ' and the branch ', h('code', tree.branch), ' with every commit on it. Your folder, branch and files are not touched.'),
+      h('p.bl-p', left.length ? ['Removes the work tree ', left.map((p) => h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop())), ' and the branch '] : 'Removes the branch ',
+        h('code', tree.branch), commitsOf(parts), ' Your folder, branch and files are not touched.'),
       why ? h('p.bl-warn-box', { data: { k: 'dc-why' } }, h('i.bl-warn-m', '!'), h('span', why))
         : lost.length ? h('div', { data: { k: 'dc-lost' } }, h('p', h('b', `The build's uncommitted changes are lost too (${lost.length}):`)), h('ul', lost.map((file) => h('li', h('code', file)))))
           : h('p.dimmer', 'The work tree has no uncommitted changes.')),
@@ -93,6 +109,14 @@ export function mergeBlock(vs, ctx) {
       toast(`Discarded ${tree.branch}`);
       load();
     } }, 'Discard');
+    // A part removed outside Playout (PL-151): only the discard is offered; the next build replaces it whole.
+    if (tree.removed) {
+      const gone = tree.parts.filter((p) => p.removed).flatMap((p, i) => [i ? ' and ' : null, h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop())]);
+      return clear(host,
+        h('h2', 'Work tree partly removed', h('em', tree.branch)),
+        h('p.bl-warn-box', { data: { k: 'mg-removed' } }, h('i.bl-warn-m', '!'), h('span', h('b', 'Removed outside Playout: '), gone, '. Discard to remove what is left and its branch, or build again to replace the whole work tree.')),
+        h('div.bl-act', discard));
+    }
     clear(host,
       h('h2', ready ? 'Ready to merge' : 'Built in its own work tree', h('em', tree.branch)),
       h('p.bl-p', ready ? [h('b', 'Done and reviewed. '), 'It matches the spec. '] : null,
