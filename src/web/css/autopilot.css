@@ -1,4 +1,4 @@
-/* Concept autopilot on the Brief canvas (PL-181): a quiet live list, not a transcript. */
+/* Concept autopilot on the Brief canvas (PL-181): that it works and what it has done, not a transcript. */
 .bf-mode { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 12px; }
 .bf-mode small { color: var(--t2); font-size: var(--fs-xs); }
 .bf-mode .seg { align-self: flex-start; }

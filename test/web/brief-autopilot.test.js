@@ -158,6 +158,9 @@ for (const width of [1440, 800, 360]) {
       const row = focus?.closest?.('.act-row');
       const opened = {
         open: Boolean(pop),
+        // PL-238: the top bar's control says the panel it opened is expanded, opened from the Brief as from itself.
+        expanded: document.querySelector('.act-btn').getAttribute('aria-expanded'),
+        controls: document.querySelector('.act-btn').getAttribute('aria-controls') === pop?.id,
         focusOnRow: Boolean(row) && focus === row && row.dataset.job === 'j1',
         rowText: row?.textContent ?? '',
         name: document.getElementById(row?.getAttribute('aria-labelledby'))?.textContent ?? '',
@@ -168,12 +171,12 @@ for (const width of [1440, 800, 360]) {
       };
       // Pressed again while the panel is open (from the keyboard: no press outside closes it first), it stays open.
       show.click(); await settle();
-      const again = { open: Boolean(document.querySelector('.act-pop:not(.out)')), focusOnRow: document.activeElement?.dataset?.job === 'j1' };
+      const again = { open: Boolean(document.querySelector('.act-pop:not(.out)')), focusOnRow: document.activeElement?.dataset?.job === 'j1', expanded: document.querySelector('.act-btn').getAttribute('aria-expanded') };
       // Pressed with a pointer while it is open: the press closes it, and the click opens it again on the job.
       show.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); show.click(); await settle();
-      const pointer = { open: Boolean(document.querySelector('.act-pop:not(.out)')), focusOnRow: document.activeElement?.dataset?.job === 'j1' };
+      const pointer = { open: Boolean(document.querySelector('.act-pop:not(.out)')), focusOnRow: document.activeElement?.dataset?.job === 'j1', expanded: document.querySelector('.act-btn').getAttribute('aria-expanded') };
       document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); await settle(50);
-      const closed = { open: Boolean(document.querySelector('.act-pop:not(.out)')), focus: document.activeElement?.className ?? '' };
+      const closed = { open: Boolean(document.querySelector('.act-pop:not(.out)')), focus: document.activeElement?.className ?? '', expanded: document.querySelector('.act-btn').getAttribute('aria-expanded') };
       return { before, opened, again, pointer, closed };
     }`);
     assert.equal(out.before.head, 'Autopilot is working');
@@ -184,15 +187,18 @@ for (const width of [1440, 800, 360]) {
     assert.equal(out.before.popup, 'dialog', 'the button says it opens a dialog');
     assert.ok(out.before.whole, 'the button is whole on screen');
     assert.ok(out.opened.open, 'Agent activity opened');
+    assert.equal(out.opened.expanded, 'true', 'and its control reports it expanded');
+    assert.ok(out.opened.controls, 'naming the panel it controls');
     assert.ok(out.opened.focusOnRow, 'focus is on the autopilot job in Agent activity');
     assert.equal(out.opened.name, 'Autopilot', 'a screen reader hears the job by name');
     assert.match(out.opened.description, /Reading forum posts/, 'and what it does now');
     assert.equal(out.opened.stopsForJob, 1, 'its one Stop is in Agent activity');
     assert.equal(out.opened.stopsOutside, 0, 'and none outside it');
     assert.ok(out.opened.rowWhole, 'the row\'s buttons are whole');
-    assert.deepEqual(out.again, { open: true, focusOnRow: true });
-    assert.deepEqual(out.pointer, { open: true, focusOnRow: true });
+    assert.deepEqual(out.again, { open: true, focusOnRow: true, expanded: 'true' }, 'pressed again it stays open, not toggled shut');
+    assert.deepEqual(out.pointer, { open: true, focusOnRow: true, expanded: 'true' });
     assert.equal(out.closed.open, false, 'Escape closes it');
     assert.match(out.closed.focus, /act-btn/, 'and focus goes to the Agent activity control');
+    assert.equal(out.closed.expanded, 'false', 'which reports it collapsed');
   });
 }

@@ -117,7 +117,7 @@ export default {
     center.append(h('div.canvas', h('div.bf-board', board)));
 
     const cards = new Map();
-    // PL-181: a concept the agent runs shows the autopilot's live list beside the brief instead of the stage cards.
+    // PL-181: a concept the agent runs shows the autopilot card beside the brief instead of the stage cards.
     const piloting = (s) => (s.job?.kind === 'autopilot' && s.job.state === 'running') || Boolean(conceptOf(s.view?.record)?.autopilot) || refactoring(s);
     // PL-196: a Refactor UI/UX feature shows its access check and research's live list in the same place.
     const refactoring = (s) => (s.job?.kind === 'refactor' && s.job.state === 'running') || Boolean(s.feature?.refactor);
@@ -149,7 +149,7 @@ export default {
       const ended = s.job?.kind === 'autopilot' ? s.job.autopilot : null;
       const saved = s.feature?.autopilot ?? null;
       const run = running ? (s.job.autopilot ?? STARTING) : ended && (!saved || ended.started > saved.started) ? { ...ended, concepts: saved?.concepts ?? [] } : saved;
-      // PL-208: a run that starts brings its live list into view.
+      // PL-208: a run that starts brings its card into view.
       // Instant: the card can be put in again while it scrolls, which would cut a smooth scroll short.
       if (running && !wasRunning) setTimeout(() => pilot.isConnected && pilot.scrollIntoView({ block: 'nearest' }), 60);
       wasRunning = running;
