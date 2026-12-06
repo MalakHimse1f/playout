@@ -2,7 +2,8 @@
  * Agent activity (PL-216, PL-229): the top bar's one control and its panel. The control is the status line: the
  * spinner, the title of the job that matters here and its time, a count when more than one runs. It never pushes the
  * bar's other controls off: its title has a cap that narrows with the bar, cuts with an ellipsis, and gives way, with
- * the time, below 761px, where the spinner and the count are left. The panel is a popover on a wide screen and a sheet
+ * the time, below 761px, where the spinner and the count are left. On the workspace bar it also gives way to the step
+ * tabs, so they never fold into their picker for its sake (PL-371). The panel is a popover on a wide screen and a sheet
  * on a phone, and every button in it stays whole.
  */
 
@@ -13,7 +14,7 @@
 .act-btn[data-s="running"], .act-btn.named { color: var(--ink); }
 .act-btn.named { border-color: var(--bd); }
 .act-btn.named:hover { border-color: var(--ink); }
-.act-bt { min-width: 0; max-width: var(--act-title, 220px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-bt { min-width: 0; max-width: min(var(--act-title, 220px), var(--act-room, 100vw)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .act-bc { flex: none; font: 500 var(--fs-xs)/1 var(--mono); color: var(--t2); font-variant-numeric: tabular-nums; }
 .act-n { flex: none; font-style: normal; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 8px; background: var(--ink); color: var(--paper); font: 600 9px/15px var(--mono); text-align: center; }
 .act-n.solo { display: none; } /* one job: its title says so */
@@ -25,6 +26,8 @@
 @container app (max-width: 1280px) { .top:has(.steps) .act-btn { --act-title: 120px; } }
 @container app (max-width: 1120px) { .act-btn { --act-title: 140px; } .top:has(.steps) .act-btn { --act-title: 110px; } }
 @container app (max-width: 900px) { .act-btn { --act-title: 110px; } .top:has(.steps) .act-btn { --act-title: 84px; } }
+/* and there it never takes the step tabs' room: bar/steps-room.js sets --act-room, or act-tight when under 40px is left (PL-371) */
+.top.act-tight .act-btn :is(.act-bt, .act-bc) { display: none; }
 @container app (max-width: 760px) {
   .act-btn :is(.act-bt, .act-bc) { display: none; }
   .act-btn.named { padding: 0 8px; }
