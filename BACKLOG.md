@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-327](work/PL-327/) | Trusting an agent settings file trusts identical copies in every other repository | Serious bugs | Bug | Queued |
 | [PL-152](work/PL-152/) | After a partial merge, Discard, instructions and retries tell the old story | Serious bugs | Bug | Queued |
 | [PL-163](work/PL-163/) | Typed words can still be lost on a refresh | Serious bugs | Bug | Queued |
 | [PL-168](work/PL-168/) | A record-authority question file can quietly stay Open | Serious bugs | Bug | Queued |
@@ -54,6 +53,7 @@ Open work on the Playout web app.
 | [PL-325](work/PL-325/) | The agent settings trust prompt shows only a Windows path and calls them shell commands | UI/UX | Bug | Queued |
 | [PL-330](work/PL-330/) | Trust and build trusts nothing for a settings folder too large to read | UI/UX | Bug | Queued |
 | [PL-334](work/PL-334/) | The partly removed work tree view is checked only by searching source text | UI/UX | Bug | Queued |
+| [PL-335](work/PL-335/) | The trust dialog doesn't say a moved folder or another clone asks again, and names agents the project doesn't use | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -106,6 +106,7 @@ Open work on the Playout web app.
 | [PL-324](work/PL-324/) | Gemini loads .env files that the agent settings check does not count | Moderate bugs | Bug | Queued |
 | [PL-328](work/PL-328/) | A phone build stops its agents when the work tree's settings differ from the folder | Moderate bugs | Bug | Queued |
 | [PL-331](work/PL-331/) | A command-line build that starts during a web Discard can open a work tree being removed | Moderate bugs | Bug | Queued |
+| [PL-337](work/PL-337/) | A folder placed where a deleted work tree used to be inherits its repository's agent settings trust | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -175,6 +176,9 @@ Open work on the Playout web app.
 | [PL-329](work/PL-329/) | node_modules inside an agent settings folder is left out of its trust check | Minor bugs | Bug | Queued |
 | [PL-332](work/PL-332/) | A deleted feature's work tree is kept forever when another feature has an order with its id | Minor bugs | Bug | Queued |
 | [PL-333](work/PL-333/) | A tag that points at a tree stops deleted-feature cleanup in its repository | Minor bugs | Bug | Queued |
+| [PL-336](work/PL-336/) | Agent settings trust given before PL-327 stays in trusted-commands.json forever | Minor bugs | Bug | Queued |
+| [PL-338](work/PL-338/) | On macOS a project reached through a differently cased path asks for agent settings trust again | Minor bugs | Bug | Queued |
+| [PL-339](work/PL-339/) | No test covers agent settings trust for git work trees made with relative paths | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
