@@ -1,6 +1,6 @@
 # Repository format: one backlog and one Playout project in a repository
 
-**Status: AGREED by Lane on 2026-12-04 (PL-049).** The three-judge panel on PL-049 is still to come. The phone app confirms it can follow this when PL-055 integrates it; ShapeShiftr2's checker change is committed locally there (26c278cc). No code, checker or file in either repository changes because of this draft. Sources read: ShapeShiftr2 `BACKLOG.md` and `work/check.mjs` (read only), Playout `BACKLOG.md`, `work/check.mjs`, PL-049, PL-050, PL-056, `docs/ARCHITECTURE.md` and `src/core/record.js` (merged PL-048). Two read-only reviews (backlog half, project-files half) and ShapeShiftr2's checker run on disposable copies informed this revision. Words in capitals (MUST, SHOULD) bind a client only after agreement.
+**Status: AGREED by Lane on 2026-12-04 (PL-049).** Playout reads and writes it since PL-050, PL-058 and PL-106, and on 2026-12-05 adopted the unified backlog format (the `Category` column, the six shared statuses and the `item.md` header lines), which `work/check.mjs` and `src/core/backlog.js` enforce. PL-049's one review (one Opus reviewer at high effort, 2026-12-05) checked this document against its definition of done; Lane reviews it next, before PL-049 is marked done. The phone app confirms it can follow this when PL-055 integrates it. ShapeShiftr2's checker change is committed locally there (26c278cc), not seen from Playout (section 13). Sources read for the draft: ShapeShiftr2 `BACKLOG.md` and `work/check.mjs` (read only), Playout `BACKLOG.md`, `work/check.mjs`, PL-049, PL-050, PL-056, `docs/ARCHITECTURE.md` and `src/core/record.js` (merged PL-048). Two read-only reviews (backlog half, project-files half) and ShapeShiftr2's checker run on disposable copies informed the draft. Words in capitals (MUST, SHOULD) bind every client.
 
 ## 1. Principles
 
@@ -14,8 +14,9 @@
 `BACKLOG.md` holds one table. It is read by header, not by position.
 
 - Required columns, found by label: `ID`, `Title`, `Type`, `Status`. Optional: `Category`, `Area`. Any other column is kept and ignored. Order of columns is the file's.
-- `Category` (Dec 5 2026, the unified format: `| ID | Title | Category | Type | Status |`, extra columns such as `Area` or `Platform` anywhere after Title) is one of, in this order: `Serious bugs` (states something untrue, or the person cannot do the task), `UI/UX` (any UI or UX problem, UI refactors included), `Moderate bugs` (the task can be done but is confusing or takes another path), `Enhancements`, `New features`, `Minor bugs`. Rows that are not finished run in that order, smallest first within a category; finished rows stay at the bottom. A backlog without the column keeps its own order.
-- ID cell: `[SS-040](work/SS-040/)`. The text and the link must name the same ID and the folder `work/<ID>/` must exist. IDs are never reused or renumbered. Prefix and width belong to the repository (`SS-###`, `PL-###`). A title never contains `|`. The next ID is one more than the highest ever used, deleted ones included, so a gap such as SS-041 stays unused.
+- `Category` (Dec 5 2026, the unified format: `| ID | Title | Category | Type | Status |`, extra columns such as `Area` or `Platform` after Title by convention; the checker reads by header and does not enforce the order) is one of, in this order: `Serious bugs` (states something untrue, or the person cannot do the task), `UI/UX` (any UI or UX problem, UI refactors included), `Moderate bugs` (the task can be done but is confusing or takes another path), `Enhancements`, `New features`, `Minor bugs`. Rows that are not finished run in that order, smallest first within a category (a judgment the checker cannot make). A finished row's category is not ranked. A backlog without the column keeps its own order of unfinished rows.
+- Finished rows (the statuses declared finished, section 4) stay at the bottom, below every unfinished row, with or without a `Category` column.
+- ID cell: `[SS-040](work/SS-040/)`. The text and the link must name the same ID and the folder `work/<ID>/` must exist; every folder in `work/` is an item listed in the table (the checker allows only those folders and its own `check.mjs` there). IDs are never reused or renumbered. Prefix and width belong to the repository (`SS-###`, `PL-###`). A title never contains `|`. The next ID is one more than the highest ever used, deleted ones included, so a gap such as SS-041 stays unused.
 - Row order is priority. A client changes order only when the person reorders.
 - "How this works" is a list above the table. It is prose for people. A client reads only the declaration lines in section 4 from it.
 - A client edit changes only the cells it means to change. It keeps every other byte: prose, unknown columns, alignment spaces, separator row, blank lines, trailing newline, BOM, and each line's own ending (LF or CRLF, even mixed). An edit that cannot be made this way is refused, not approximated.
@@ -28,7 +29,9 @@ Item folder by type (as both repositories use today; the checker of each reposit
 | Enhancement | `item.md`, `wireframe.html` | Desired behavior, Desired user experience and UI, Definition of done |
 | UI refactor | `item.md`, `current.html` and its images, `wireframe.html` | Intent, Definition of done |
 
-`item.md` starts `# <ID>: <title>` then the type on its own line. In a backlog with a `Category` column, machine-readable lines follow the type line directly, one per line, in this order: `Category: <the row's category>`, `Parent: <ID>` (optional: the item it was filed from or split from), `Blocks: <ID>, <ID>` (optional: rows that cannot start until this one is done), `Serves: <goal>` (e.g. `Client 1`, `Influencer apps`, `Better tools`), and `Changes: <screen>/<region>` for UI work (the region the item's wireframe.html changes) or `Changes: flow <name>` otherwise. A reader stops at the first other line; a client keeps the lines it does not use. An Enhancement with no UI says `No UI change` and has no wireframe. Wireframes are grayscale, one labeled frame per state. An item folder may hold more sections than these, and a client keeps them. Any type may have `decisions/`.
+`item.md` starts `# <ID>: <title>` (as in the table), a blank line, then the type on its own line. In a backlog with a `Category` column, machine-readable lines follow the type line directly, one per line, in this order: `Category: <the row's category>`, `Parent: <ID>` (optional: the item it was filed from or split from), `Blocks: <ID>, <ID>` (optional: other rows of the table that cannot start until this one is done), `Serves: <goal>` (e.g. `Client 1`, `Influencer apps`, `Better tools`), and `Changes: <screen>/<region>` for UI work (the region the item's wireframe.html changes) or `Changes: flow <name>` otherwise. A reader stops at the first other line; a client keeps the lines it does not use. An Enhancement with no UI says `No UI change` and has no wireframe. Wireframes are grayscale, one labeled frame per state. An item folder may hold more sections than these, and a client keeps them. Any type may have `decisions/`.
+
+Playout's checker adds house rules for its own repository, which other readers do not enforce: `item.md` has exactly its type's headings, in order, each with text; the folder holds only the type's files, `decisions/`, and for a UI refactor the images `current.html` shows; a Gherkin scenario (Given, When, Then) stands under Definition of done, and under Desired behavior for an Enhancement; `No UI change` is the whole Desired user experience section, with an optional period; no file has an em dash outside a person's own words (section 14, decision 3); `BACKLOG.md` and an item's own files (not its decisions) have no heading with the word Plan or Steps; and a `Decision needed:` line ends in `?`.
 
 ## 3. Decisions
 
@@ -51,16 +54,18 @@ Recommendation: A. <why>
 ## Answer
 ```
 
+A decision has at least two options with distinct letters and one `Recommendation:` line naming one of them or `none`; the checker reports a file without them.
+
 Real files differ in small ways and every client MUST accept them: option labels with or without a period (a reader does not require a "label. text" split and treats the whole line as the option's text), `Recommendation: A, why` or `A. why` or `none`, extra sections or fields, unknown lines in `## Answer`. A patch touches only the `Status:` line and the `## Answer` body, and keeps everything else.
 
 Answer fields, in this order when present, each at column 0: `Choice:`, `Own answer:` (section 3.1), `Decided: YYYY-MM-DD`, `Note:`. Status becomes `Decided` and the date is the day of the answer.
 
 - `Choice: B` means option B and must be a listed letter. `Note:` is a few words that travel with a proposed option and may keep any punctuation, except that an em dash is refused unless the backlog has the Custom answers line (section 14, decision 3). Notes already in a file are kept.
-- Open means Answer is empty. A decided file with no Choice or no date is invalid and is shown, not repaired.
+- Open means the Answer has no `Choice:`, `Own answer:`, `Decided:` or `Note:` line (other lines are kept). A decided file with no Choice or no date is invalid and is shown, not repaired.
 
-### 3.1 Custom answers (proposed discriminator)
+### 3.1 Custom answers (decided 2026-12-04, section 14 decision 2)
 
-Today a free-text `Choice:` is ambiguous: text equal to a letter reads as that option, and multi-line text does not fit. Proposed:
+A free-text `Choice:` is ambiguous: text equal to a letter reads as that option, and multi-line text does not fit. So:
 
 ```
 Status: Decided
@@ -76,7 +81,7 @@ Decided: 2026-12-04
 
 - `Choice: Other` says the answer is the person's own words. `Own answer:` is followed by the text on lines indented four spaces. Blank lines inside are kept. The text is stored exactly as written (any characters, any language, a lone `A`, the word `Decided:`), and a reader never trims, wraps, or truncates it. A custom answer has no `Note:` (the words say it all, as in Playout's merged PL-048). Note (PL-061, after the PL-050 clarification in section 14): own words never start or end with an empty line. A writer refuses them; a reader keeps such a file's words as written, indented blank lines included, and shows it as a problem. Blank lines after the words that are not indented are layout before the next field, not words.
 - Option letters are single capitals, so `Other` never collides with an option.
-- Open problem: both repositories' checkers reject an em dash anywhere in a file, so a person's own words containing one would make the repository invalid. Lane decided (section 14) that the checkers skip answer text; until a repository's checker does, its writer refuses to save such text rather than change the person's words.
+- Em dash: both repositories' checkers reject an em dash in a file. Lane decided (section 14) that the checkers skip answer text; Playout's checker does since PL-050 (the `Choice:` and `Note:` lines and the `Own answer:` body). Until a repository's checker does, its writer refuses to save such text rather than change the person's words.
 - Alternative considered: indented continuation lines straight after `Choice:` with no discriminator. It passes both checkers unchanged but cannot tell own words `B` from option B, so a writer would have to refuse a single-letter own answer.
 - Compatibility: ShapeShiftr2's checker accepts `Choice: Other` today (it only tests single-letter choices) and ignores the `Own answer:` lines, but a viewer that does not know the discriminator may not show the words (not checked for ShapeShiftr2's backlog viewer). So a repository adopts custom answers only by declaring it (section 4), after its viewer and checker read the discriminator.
 - Without that declaration a client does not write `Other`. A legacy `Choice:` that is a single letter not listed, or free text of any other kind, is shown as "unrecognized answer" with its exact text. It is never resolved to an option and never rewritten.
@@ -87,17 +92,17 @@ Some `item.md` files carry a line `Decision needed: <question>` with no options.
 
 ## 4. Status and lifecycle
 
-A backlog declares its vocabulary in "How this works" with the sentences ShapeShiftr2 already uses, so it needs no change; Playout rewords one line:
+A backlog declares its vocabulary in "How this works" with the sentences ShapeShiftr2 already uses; Playout's `BACKLOG.md` uses the same two since Dec 5 2026. Each is the first sentence of its list item, and more prose may follow it:
 
 ```
 - Status is one of Queued, In progress, Needs decision, Done, Installed, Deployed.
 - Done, Installed and Deployed are finished.
-- Custom answers: Choice Other with Own answer.   (proposed, optional)
+- Custom answers: Choice Other with Own answer.   (optional)
 ```
 
 Roles come from the declaration, never hardcoded: `In progress` and `Needs decision` appear exactly as written, the first declared status is the waiting status, and statuses named as finished are finished. A backlog with finished statuses keeps those rows until the owner archives; one with none deletes the row on pass.
 
-Known sets today: ShapeShiftr2 uses the six above and keeps finished rows at the bottom until Lane archives (deleting row and folder). Playout used Open, In progress, Needs decision until Dec 5 2026 and now declares the six as well (its `Open` rows became `Queued`). Rules:
+Known sets today: ShapeShiftr2 uses the six above and keeps finished rows at the bottom until Lane archives (deleting row and folder). Playout used Open, In progress, Needs decision until Dec 5 2026 and now declares the six as well (its `Open` rows became `Queued`). Its retention is unchanged: archiving there happens when an item passes its review and Lane's sign-off, which delete the row and folder ("How this works", last line), so a finished row stays at the bottom only until then. Its backlog does not declare custom answers, so a writer offers only the listed options there. Rules:
 
 - With no declaration, a client reads exactly the labels of those two sets, treats legacy `Open` as `Queued`, shows any other label as written, and does not write a status it cannot classify. It never infers lifecycle from prose.
 - **Recommended for newly adopted shared projects:** the six statuses and `keep-finished`. An existing repository keeps its own labels and finished-item workflow until its owner approves a migration.
@@ -132,7 +137,7 @@ Playout keeps its existing architecture: a project is a folder with `.playout/`.
 | `shots/`, `compare/` | Local-only | screenshots and comparisons; under `$PLAYOUT_HOME` for new ones |
 | `.playout/.settings-transaction.json` and other recovery state | Local-only | moves under `$PLAYOUT_HOME`; never a repository file |
 | `$PLAYOUT_HOME/projects.json`, `projects/<slug>/` | Local-only | registration and no-repository projects |
-| `$PLAYOUT_HOME/seats.json`, `providers.json`, `help.json`, share keys, invite secrets, caches, raw replies, runtime logs | Local-only | machine paths, credentials and secrets never enter the repository |
+| `$PLAYOUT_HOME/seats.json`, `providers.json`, `help.json`, share keys, invite secrets, API keys and sign-in tokens, caches, raw replies, runtime logs | Local-only | machine paths, credentials and secrets never enter the repository. The feature's `log.jsonl` and `metrics.json` above are semantic history (who, what, cost), not runtime logs; a `tokens` field there or in `record.json` is a usage count |
 
 - Tracking is an explicit scope: Playout offers a `.playout/.gitignore` that allows only the canonical files above and the tracked regenerable outputs, and ignores everything else (so a file added by a later version is local until someone classifies it), shows it, and writes it only on consent. The repository's root `.gitignore` and `.git/info/exclude` change only on consent. ShapeShiftr2 already has a `.playout/` that its `.git/info/exclude` hides from Git and that holds full Mac paths in `playout.json`, `settings-log.jsonl`, `AGENTS.md` and records; adopting it needs Lane's consent and the path rewrite in section 10. It forces no tracking, does not edit existing ignore rules unasked, and never rewrites history. Already-tracked historical files stay tracked and are reported.
 - Sanitizing: a portable path is relative to the primary repository or a folder label; absolute paths, home paths, tokens and keys are removed before anything is written to a canonical file.
@@ -178,39 +183,431 @@ The fork's `docs/REMOTE.md` (branch `t3/pr-data-layer`) differs from merged PL-0
 
 ## 11. Worked examples
 
-Backlog (an optional `Area` column and an unknown column are kept):
+Each file below is checked as written: `node work/check.mjs` passes on a disposable repository holding exactly the files of 11.1, and again on one holding 11.2, and the record in 11.3 has the record's shape (`recordShapeProblem`) and maps its linked decision (`decisionAuthority`).
 
+### 11.1 A backlog in the unified format
+
+One item of each type, finished rows last, and decisions Open and Decided. The ID prefix is the repository's own (`HB`). The backlog declares custom answers, so `HB-003` may hold an answer in own words.
+
+`BACKLOG.md`:
+
+````
+# Habits backlog
+
+## How this works
+
+- Each row links to an item folder. Give the folder path to the agent as its brief.
+- Status is one of Queued, In progress, Needs decision, Done, Installed, Deployed.
+- Done, Installed and Deployed are finished.
+- Custom answers: Choice Other with Own answer.
+
+## Items
+
+| ID | Title | Category | Type | Status |
+| --- | --- | --- | --- | --- |
+| [HB-001](work/HB-001/) | Totals count deleted habits | Serious bugs | Bug | Queued |
+| [HB-002](work/HB-002/) | Rebuild the history screen | UI/UX | UI refactor | In progress |
+| [HB-003](work/HB-003/) | Charts for the coach | Enhancements | Enhancement | Needs decision |
+| [HB-004](work/HB-004/) | Keep streaks in the person's time zone | Enhancements | Enhancement | Done |
+````
+
+`work/HB-001/item.md`, a Bug:
+
+````
+# HB-001: Totals count deleted habits
+
+Bug
+Category: Serious bugs
+Serves: Client 1
+Changes: Today/totals
+
+## Current behavior
+
+The total on Today still counts a habit after it is deleted.
+
+## Desired behavior
+
+The total counts only the habits that exist.
+
+## Definition of done
+
+```gherkin
+Scenario: A deleted habit leaves the total
+  Given a person has three habits
+  When they delete one
+  Then the total on Today says 2
 ```
-| ID | Title | Type | Area | Owner | Status |
-| --- | --- | --- | --- | --- | --- |
-| [SS-040](work/SS-040/) | Coach charts | Enhancement | Coach | lane | Needs decision |
+````
+
+`work/HB-002/item.md`, a UI refactor (its folder also holds `history.png`, the screenshot `current.html` shows):
+
+````
+# HB-002: Rebuild the history screen
+
+UI refactor
+Category: UI/UX
+Blocks: HB-003
+Serves: Client 1
+Changes: History/list
+
+## Intent
+
+One row per day, newest first, with each habit's streak beside it.
+
+## Definition of done
+
+```gherkin
+Scenario: Newest day first
+  Given a person checked in on three days
+  When they open History
+  Then the newest day is the first row
+```
+````
+
+`work/HB-002/current.html`:
+
+````
+<!doctype html>
+<html><body><main>
+<h1>History today</h1>
+<img src="history.png" alt="History as it is today">
+</main></body></html>
+````
+
+`work/HB-002/wireframe.html` (grayscale, one labeled frame per state; HB-003's is drawn the same way):
+
+````
+<!doctype html>
+<html><body style="font-family: sans-serif; color: #333; background: #fff">
+<section><h2>History, three days</h2><ul><li>Today: Read 3, Walk 5</li><li>Yesterday: Read 2</li></ul></section>
+<section><h2>History, empty</h2><p>No check-ins yet.</p></section>
+</body></html>
+````
+
+`work/HB-003/item.md`, an Enhancement:
+
+````
+# HB-003: Charts for the coach
+
+Enhancement
+Category: Enhancements
+Parent: HB-002
+Serves: Client 1
+Changes: Habit/chart
+
+## Desired behavior
+
+The coach sees each habit's check-ins as a chart.
+
+```gherkin
+Scenario: A week at a glance
+  Given a person checked in on four of seven days
+  When the coach opens the habit
+  Then the chart shows four filled days of seven
 ```
 
-Decided with a letter and a note (`work/SS-040/decisions/D-01.md` answer):
+## Desired user experience and UI
 
+One chart under each habit's name; its range follows D-01.
+
+## Definition of done
+
+```gherkin
+Scenario: The chart matches the check-ins
+  Given a person checked in on four of seven days
+  When the coach opens the habit
+  Then the chart shows four filled days of seven
 ```
+````
+
+`work/HB-003/wireframe.html`:
+
+````
+<!doctype html>
+<html><body style="font-family: sans-serif; color: #333; background: #fff">
+<section><h2>Habit, four of seven days</h2><p>Read 20 pages</p><p>[chart: 4 filled bars of 7]</p></section>
+<section><h2>Habit, no check-ins</h2><p>Read 20 pages</p><p>No check-ins this week.</p></section>
+</body></html>
+````
+
+`work/HB-003/decisions/D-01.md`, Open (so HB-003 is Needs decision):
+
+````
+# D-01: Week or month first
+
+Status: Open
+
+## Question
+The coach opens a habit about once a week. Which range does its chart show first?
+
+## Options
+- A: Week. Seven bars, easy to read on a phone.
+- B: Month. Thirty bars, more of the trend, thinner bars.
+
+Recommendation: A. It matches how often the coach looks.
+
+## Answer
+````
+
+`work/HB-003/decisions/D-02.md`, Decided with a letter (option labels without a period, and `Recommendation: B, why`):
+
+````
+# D-02: Where the chart lives
+
+Status: Decided
+
+## Question
+Does the chart get its own tab, or sit on each habit's screen?
+
+## Options
+- A: Its own tab
+- B: Under each habit
+
+Recommendation: B, one less place to look.
+
+## Answer
+
+Choice: B
+Decided: 2026-12-04
+````
+
+`work/HB-003/decisions/D-03.md`, Decided with a letter and a note:
+
+````
+# D-03: What the coach sees after an edit
+
+Status: Decided
+
+## Question
+A person corrects last week's check-ins. What does the coach see?
+
+## Options
+- A: Update line. One line above the chart saying it changed.
+- B: Nothing. The chart just changes.
+
+Recommendation: A. The coach should not be surprised.
+
 ## Answer
 
 Choice: A
 Decided: 2026-12-04
 Note: Update line must say how many entries changed.
-```
+````
 
-Own answer that equals a letter, one line (`Choice: Other` keeps it exact):
+`work/HB-003/decisions/D-04.md`, Decided in the person's own words (section 3.1; no `Note:`, and the words may hold any characters, an em dash too):
 
-```
+````
+# D-04: What the coach can print
+
+Status: Decided
+
+## Question
+The coach prints charts for a weekly meeting. What should printing give?
+
+## Options
+- A: Screenshot. Print the screen as it is.
+- B: Page per habit. One habit on each page.
+
+Recommendation: B. Fits a binder.
+
+## Answer
+
 Choice: Other
 Own answer:
-    B
-Decided: 2026-12-04
+    One page per person, every habit on it.
+    No colors — the coach's printer is black and white.
+Decided: 2026-12-05
+````
+
+`work/HB-004/item.md`, an Enhancement with no UI (no wireframe), finished and so the last row:
+
+````
+# HB-004: Keep streaks in the person's time zone
+
+Enhancement
+Category: Enhancements
+Serves: Client 1
+Changes: flow streaks
+
+## Desired behavior
+
+A streak day ends at midnight where the person is.
+
+```gherkin
+Scenario: A late check-in counts for that day
+  Given a person in Denver checks in at 11:30 pm
+  When the streak is counted
+  Then the check-in counts for that day
 ```
 
-Feature link and portable folders:
+## Desired user experience and UI
+
+No UI change
+
+## Definition of done
+
+```gherkin
+Scenario: Midnight follows the person
+  Given a person in Denver checks in at 11:30 pm
+  When the streak is counted
+  Then the check-in counts for that day
+```
+````
+
+### 11.2 A backlog without Category, with Area and an unknown column
+
+A backlog in ShapeShiftr2's shape (an illustration, not its file). Columns are read by header, so the optional `Area` column and a column the format does not name (`Owner`) are kept. With no `Category` column, `item.md` has no header lines and the rows keep their own order.
+
+`BACKLOG.md`:
+
+````
+# Coach backlog
+
+## How this works
+
+- Status is one of Queued, In progress, Needs decision, Done, Installed, Deployed.
+- Done, Installed and Deployed are finished.
+
+## Items
+
+| ID | Title | Type | Area | Owner | Status |
+| --- | --- | --- | --- | --- | --- |
+| [SS-040](work/SS-040/) | Coach charts miss the last day | Bug | Coach | lane | Needs decision |
+````
+
+`work/SS-040/item.md`:
+
+````
+# SS-040: Coach charts miss the last day
+
+Bug
+
+## Current behavior
+
+The coach's chart stops a day early.
+
+## Desired behavior
+
+The chart ends on the last day with a check-in.
+
+## Definition of done
+
+```gherkin
+Scenario: The last day is drawn
+  Given a person checked in today
+  When the coach opens the chart
+  Then today is the last bar
+```
+````
+
+`work/SS-040/decisions/D-01.md`, Open:
+
+````
+# D-01: Which day ends a week
+
+Status: Open
+
+## Question
+The chart groups days into weeks. Which day ends a week?
+
+## Options
+- A: Sunday. As the phone's calendar does.
+- B: The person's start day. The weekday they joined.
+
+Recommendation: A. People already read weeks that way.
+
+## Answer
+````
+
+### 11.3 A Playout feature with its layouts, spec and run summary
+
+The feature `coach-charts` builds HB-003 in the folder labeled `app`. Its folder, by class (section 5):
+
+```
+.playout/features/coach-charts/
+  record.json                              canonical: the whole record, below
+  log.jsonl, metrics.json                  sanitized canonical: who did what, runs with cost and time
+  out/spec.md, out/slice.feature,
+  out/brief.md, out/backlog.json,
+  out/orders/chart.md, out/screens.json,
+  out/wires/habit__iphone__portrait.png    regenerable, tracked: rebuilt from record.json
+  wires.key                                regenerable, not tracked
+  replies/, build-shots/                   local-only, not tracked
+```
+
+`out/builds.json` and the build's raw replies are written under `$PLAYOUT_HOME`, never in the repository. Portable folders in `.playout/playout.json` (an absolute path would go to `.playout/local.json` instead):
 
 ```json
-{ "link": { "repo": "app", "item": "SS-040" } }
 { "folders": [{ "label": "app", "path": "." }, { "label": "API", "path": "../habits-api" }] }
 ```
+
+The record below holds only the fields this example needs (a real record holds more, section 5): the link to HB-003; a decision linked to `HB-003 D-02` with authority `backlog`, so the file's `Choice: B` is its answer and the record keeps no copy of it (section 14, PL-106); a decision born in Playout and answered there in own words; the layout of one screen for each device and pose (`iphone` portrait, `duo` closed); one order's measured actual; and one run summary.
+
+`.playout/features/coach-charts/record.json`:
+
+```json
+{
+  "v": 1,
+  "id": "coach-charts",
+  "title": "Charts for the coach",
+  "link": { "repo": "app", "item": "HB-003" },
+  "brief": { "text": "The coach sees each habit's check-ins as a chart.", "size": "feature" },
+  "stage": {
+    "decisions": {
+      "decisions": [
+        {
+          "id": "placement", "title": "Where the chart lives",
+          "options": [{ "id": "tab", "name": "Its own tab" }, { "id": "habit", "name": "Under each habit" }],
+          "link": { "repo": "app", "item": "HB-003", "decision": "D-02", "authority": "backlog", "options": { "A": "tab", "B": "habit" } }
+        },
+        {
+          "id": "style", "title": "How a chart looks",
+          "options": [{ "id": "lines", "name": "Lines" }, { "id": "bars", "name": "Bars" }]
+        }
+      ]
+    },
+    "layout": {
+      "parts": [{ "id": "week-chart", "name": "Week chart", "node": "chart", "built_with": "Swift Charts", "footing": "assumed" }],
+      "screens": [{
+        "id": "habit", "name": "Habit", "route": "/habit", "scenarios": ["placement", "style"],
+        "states": [
+          { "target": "iphone", "state": "portrait", "screen": { "nav": { "title": "Read 20 pages" }, "body": [{ "t": "chart", "id": "week-chart" }] } },
+          { "target": "duo", "state": "closed", "screen": { "nav": { "title": "Read 20 pages" }, "body": [{ "t": "chart", "id": "week-chart" }] } }
+        ]
+      }]
+    }
+  },
+  "choices": { "style": { "option": "_own", "by": "Lane", "at": "2026-12-05T10:12:00.000Z" } },
+  "own": { "style": { "text": "Bars, not lines.\nKeep the axis labels.", "by": "Lane", "seat": "product", "at": "2026-12-05T10:12:00.000Z" } },
+  "orders": {
+    "chart": { "state": "done", "actual": { "orderId": "chart", "at": "2026-12-05T11:02:00.000Z", "method": "agent-time-v1", "kind": "behavior", "build": "swiftui", "provider": "claude", "model": "sonnet", "ms": 412000, "minutes": 6.9, "tokens": 48210, "cost_usd": 0.62 } }
+  },
+  "runs": [
+    { "stage": "layout", "at": "2026-12-05T10:20:00.000Z", "ok": true, "provider": "claude", "model": "sonnet", "effort": "medium", "ms": 41200,
+      "usage": { "input": 12000, "output": 3100, "cache_read": 8000, "cache_write": 900, "reasoning": 400, "total": 24400 }, "cost_usd": 0.21, "tries": 1, "errors": [] }
+  ]
+}
+```
+
+`metrics.json` is the list of the feature's run summaries, each as in `runs` above. `out/spec.md`, generated from the record (the record wins; a hand edit is rebuilt away), begins like this (abridged):
+
+````
+# Charts for the coach
+
+**Slice 1 of 1.** 4 of 10 days. Ready check: passed.
+
+## Scenarios
+
+### 1. Where the chart lives
+
+~~~gherkin
+Given a coach follows a person
+When the coach opens a habit
+Then the week chart is under the habit's name
+~~~
+
+- Chosen: Under each habit, 2 days (firm), by HB-003 D-02 on 2026-12-04
+````
 
 ## 12. Acceptance matrix (disposable copies only)
 
@@ -228,11 +625,14 @@ Feature link and portable folders:
 | Version 1 records, run the move twice | No loss; second run changes nothing |
 | PL-056 import | Offers only clearly unstarted items; partial selection; undo restores every file |
 
-## 13. What each repository would have to change (not done)
+## 13. What each repository changed, and what is left
 
-- ShapeShiftr2: its `work/check.mjs` requires exactly `ID, Title, Type, Status`, so an `Area` column fails; it would need to read columns by header and accept the declaration lines and `Choice: Other` with `Own answer:`. The ShapeShiftr2 orchestrator reviewed this draft at 1d51983 and confirmed: header-based reading is the smallest change, the status wording is unchanged, and no other conflict exists. Its only reader of `Choice:` is `work/check.mjs` (the viewer on the parked branch `t3/backlog-viewer` writes Choice but does not know `Own answer:`, and Lane is not pursuing it), so custom answers there are a checker-only change. Skipping own-words text for the em dash rule is a small checker change. Every change to its checker needs Lane's go. Checked on a disposable copy of its checker: `Choice: Other` with `Own answer:` passes, an unlisted letter fails, and an `Area` column fails ("table header is not | ID | Title | Type | Status |"). No file there has been touched.
-- Cross-run on disposable copies: Playout's checker on ShapeShiftr2 data gives 21 errors (decisions folders, extra item sections, "No UI change: ..." wording, an "Enter steps" heading mistaken for a Steps heading). ShapeShiftr2's checker on Playout data gives 7 (items whose question is inline, with no `decisions/`). Playout's stricter house rules stay local; other readers do not enforce them.
-- Playout: its checker accepts only the three Open-era statuses and rejects unexpected entries in an item folder, so it would need the shared status set and `decisions/`. Its own backlog keeps its labels until its owner approves.
+- Playout: done. PL-050 made its checker and `src/core/backlog.js` read the table by header (optional `Area` and `Category`, other columns kept), the statuses by declaration, `decisions/` folders, `Choice: Other` with `Own answer:`, the em dash skip for a person's own words and the light shape of a Queued imported item. On 2026-12-05 its `BACKLOG.md` took up the unified format (the six statuses, the `Category` column, the `item.md` header lines, finished rows last). `node work/check.mjs` passes on main (104 items, 2026-12-05). It has no `Decision needed:` lines and no `decisions/` folders today.
+- ShapeShiftr2, judged only from what this document quotes (its files are not on every machine, and nothing there has been touched): at the draft its `work/check.mjs` required exactly `ID, Title, Type, Status`, so an `Area` column failed ("table header is not | ID | Title | Type | Status |"); `Choice: Other` with `Own answer:` passed and an unlisted letter failed. Its orchestrator reviewed the draft at 1d51983 and confirmed that header-based reading is the smallest change, the status wording is unchanged, and no other conflict exists. Its only reader of `Choice:` is `work/check.mjs` (the viewer on the parked branch `t3/backlog-viewer` writes Choice but does not know `Own answer:`, and Lane is not pursuing it). The decision 4 change (header-based reading with an optional `Area`, `Choice: Other` with `Own answer:`, the em dash skip) is committed locally there at 26c278cc, not yet seen from Playout. What it still needs, each with Lane's go:
+  1. To stay valid as it is: nothing beyond 26c278cc on its main. Its six statuses and finished rows kept at the bottom already match section 4, and its `decisions/` files match section 3.
+  2. To take up the unified format (optional for it): a `Category` column with unfinished rows in category order, the header lines in every `item.md` (section 2), and its checker checking both as Playout's does.
+  3. To take answers in own words: the `Custom answers` line in its "How this works", once its checker reads the discriminator (26c278cc, by its description).
+- Cross-run on disposable copies, measured on 2026-12-04 before PL-050 and not re-run since: Playout's checker on ShapeShiftr2 data gave 21 errors (decisions folders, extra item sections, "No UI change: ..." wording, an "Enter steps" heading read as a Steps heading); ShapeShiftr2's checker on Playout data gave 7 (items whose question was inline, with no `decisions/`). Playout's checker now accepts `decisions/` folders and Playout has no inline questions left, so what remains is Playout's house rules (section 2), which stay local; other readers do not enforce them. Whether ShapeShiftr2's checker accepts Playout's `Category` column and header lines is not known here.
 
 ## 14. Decided and still open
 
