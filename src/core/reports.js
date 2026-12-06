@@ -5,7 +5,7 @@
 // spec. Pure functions: they run in the server and in the browser.
 
 import { ORDER_FIELDS, Refused, allDecisions, comment, planOrders, sameLine, scenarios, specVersion } from './record.js';
-import { projectRules } from './render.js';
+import { projectRules, renderOrder } from './render.js';
 
 const refuse = (message) => { throw new Refused(message); };
 
@@ -52,21 +52,83 @@ const norm = (text) => String(text ?? '').toLowerCase().replace(/[`"'“”‘�
   .replace(PROOF, '').replace(/^(given|when|then)\s+/, '').replace(/[.,;:!?()]/g, ' ').replace(/\s+/g, ' ').trim();
 const words = (text) => new Set(norm(text).split(' ').filter((w) => w.length > 2));
 
-function likeness(a, b) {
+// whole: a line that quotes other lines (Changed since, Still open, Answered) is like a report only as a whole, never
+// because it holds the report's words: a report on a line corrected since must not match the line quoting its old words.
+function likeness(a, b, { whole = false } = {}) {
   const x = norm(a), y = norm(b);
   if (!x || !y) return 0;
   if (x === y) return 1;
-  if ((x.length >= 12 && y.includes(x)) || (y.length >= 12 && x.includes(y))) return 0.9;
+  if ((!whole && x.length >= 12 && y.includes(x)) || (y.length >= 12 && x.includes(y))) return 0.9;
   const wa = words(a), wb = words(b);
   if (!wa.size || !wb.size) return 0;
   const shared = [...wa].filter((w) => wb.has(w)).length;
   return shared / Math.max(wa.size, wb.size);
 }
 
-const FIELD_NAMES = { title: 'Title', goal: 'Goal', done: 'Done when', dont: 'Do not build', stop: 'Stop and ask', rule: 'Project rule' };
+const FIELD_NAMES = { title: 'Title', goal: 'Goal', done: 'Done when', dont: 'Do not build', stop: 'Stop and ask', rule: 'Project rule', visual: 'Visual direction' };
+// Where a person takes a line, by what it is. 'none': Playout writes the line from the rest of the spec, so it is
+// changed where it comes from.
+const HOW = { order: 'correct', rule: 'correct', scenario: 'decision', screen: 'drawing', part: 'drawing', visual: 'visual', text: 'none' };
+// The report section only tells the agent how to report: it is not a line of the order.
+const REPORT_HEADING = 'If a line here is wrong or cannot work';
+// Sections whose lines quote other lines, old words included.
+const QUOTING = ['Changed since you last saw it', 'Still open', 'Answered'];
 
-/** Every line of an order a report can name, with what it is: what a person can correct, and how. */
+/** The lines of an order file as the agent reads them: { section, text }, without front matter, fences, headings or the report section. */
+function printedLines(markdown) {
+  const out = [];
+  let section = null, front = false, fence = false;
+  for (const [i, raw] of markdown.split('\n').entries()) {
+    if (raw === '---' && (i === 0 || front)) { front = i === 0; continue; }
+    if (front) continue;
+    if (/^\s*```/.test(raw)) { fence = !fence; continue; }
+    if (fence || !raw.trim() || /^# /.test(raw)) continue;
+    if (/^## /.test(raw)) { section = raw.slice(3).trim(); continue; }
+    if (section === REPORT_HEADING) continue;
+    out.push({ section, text: raw.replace(/^\s*-\s+/, '').replace(/\\([\\`*_{}[\]()#+\-.!|<>~])/g, '$1').trim() });
+  }
+  return out;
+}
+
+/**
+ * Every line of an order a report can name, with what it is: what a person can correct, and how. The lines Playout
+ * keeps for the order come first, then every other line its order file prints (PL-138), read from renderOrder itself
+ * so a section the file gains can be named the day it is added. The order is rendered without the project's own
+ * settings: the frozen hand-off policy still applies, and a line those settings change matches by its likeness.
+ */
 export function orderLines(record, orderId) {
+  // A list of reports renders each order once. A change to a record makes a new record, so the lines of one stay true.
+  const known = linesOf.get(record) ?? new Map();
+  linesOf.set(record, known);
+  if (!known.has(orderId)) known.set(orderId, readLines(record, orderId));
+  return known.get(orderId);
+}
+
+const linesOf = new WeakMap(); // record -> Map(orderId -> lines)
+
+function readLines(record, orderId) {
+  const kept = keptLines(record, orderId);
+  if (!kept.length) return kept;
+  const order = planOrders(record).find((o) => o.id === orderId);
+  const layout = record.stage.layout;
+  const screens = order.screens.map((id) => layout?.screens.find((s) => s.id === id)).filter(Boolean);
+  const scenarioLine = kept.find((l) => l.kind === 'scenario');
+  const screenIn = (text) => screens.find((s) => text.startsWith(`${s.name}:`) || text.includes(`${s.name} ·`) || text.includes(` ${s.name} (`));
+  const extra = [];
+  for (const { section, text } of printedLines(renderOrder(record, {}, orderId))) {
+    if (kept.some((l) => likeness(text, l.text) === 1)) continue;
+    const screen = screenIn(text);
+    if (section === 'Visual direction') extra.push({ kind: 'visual', field: 'visual', text, section });
+    else if (screen && ['Screens', 'Scenario drawings', 'Existing screen evidence'].includes(section)) extra.push({ kind: 'screen', field: 'screen', text, section, screen: screen.id });
+    else if (scenarioLine && ['States', 'Note with the choice', 'Do not build'].includes(section) && text !== 'This list wins over the lines above.') {
+      // A state as printed, the note with the choice, or an option the decision set aside: the decision's lines.
+      extra.push({ kind: 'scenario', field: section === 'Do not build' ? 'option' : section === 'States' ? 'state' : 'note', text, section, decision: scenarioLine.decision, convention: scenarioLine.convention });
+    } else extra.push({ kind: 'text', field: 'text', text, section: section ?? 'Work order', ...(QUOTING.includes(section) ? { whole: true } : {}) });
+  }
+  return [...kept, ...extra];
+}
+
+function keptLines(record, orderId) {
   const order = planOrders(record).find((o) => o.id === orderId);
   if (!order) return [];
   const layout = record.stage.layout;
@@ -102,12 +164,11 @@ export function locate(record, report) {
   const lines = orderLines(record, report.order);
   let best = null;
   for (const line of lines) {
-    const score = likeness(report.line, line.text);
+    const score = likeness(report.line, line.text, { whole: line.whole });
     if (score > (best?.score ?? 0)) best = { ...line, score };
   }
   if (!best || best.score < 0.6) return null;
-  const how = best.kind === 'order' || best.kind === 'rule' ? 'correct' : best.kind === 'scenario' ? 'decision' : 'drawing';
-  return { ...best, how, label: FIELD_NAMES[best.field] ?? null };
+  return { ...best, how: HOW[best.kind], label: FIELD_NAMES[best.field] ?? best.section ?? null };
 }
 
 /** A report as Playout shows it: what it is about, where its line is, and what people did with it. */
@@ -210,6 +271,8 @@ export function openReport(record, report, who) {
     : at.kind === 'part' ? { kind: 'part', ref: at.part }
       : at.kind === 'screen' ? { kind: 'screen', ref: at.screen }
         : null;
+  if (at.how === 'visual') refuse('Product changes the visual direction in the Visual step.');
+  if (at.how === 'none') refuse('Playout writes this line from the rest of the spec. Change it where it comes from.');
   if (!on) refuse('Engineering corrects this line directly.');
   const text = [`From a build of ${report.order}: "${at.text}" ${report.happened}`, report.fix ? `Suggested: ${report.fix}` : null].filter(Boolean).join(' ');
   const made = comment(record, { on, kind: at.how === 'decision' ? 'requirement' : 'style', text }, who);
