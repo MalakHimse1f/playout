@@ -85,18 +85,19 @@ ul, ol { list-style: none; padding: 0; }
 .btn.busy { pointer-events: none; }
 .btn.busy::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
-@keyframes breathe { from { transform: scale(.45); } to { transform: scale(1); } }
 /*
  * PL-216: the one sign that an agent is working, wherever it shows (ui.js spinner, working, markWorking). The markers
- * that change with their state (a step, the job strip, a build's work orders and checks, a backlog's state) take it
- * while they are running, here, so there is no second look for work under way. Reduced motion holds it still.
+ * that change with their state (a step, a build's work orders and checks, a backlog's state, a timeline bar in
+ * flight) take it while they are running, here, so there is no second look for work under way (PL-229: nothing
+ * shimmers or pulses beside it). Reduced motion holds it still.
  */
 .wk { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; font-size: var(--fs-xs); font-weight: 400; color: var(--t2); vertical-align: middle; }
-.wk-spin, .job-dot, .mk[data-s="running"], .bl-agent-dot, .bl-g[data-s="inflight"], .bl-progress li.running i, .bl-state[data-s="building"] i { flex: none; display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: none; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+.wk-spin, .job-dot, .mk[data-s="running"], .bl-agent-dot, .bl-g[data-s="inflight"], .bl-progress li.running i, .bl-state[data-s="building"] i, .bl-bar[data-state="inflight"] .bl-bar-t::before { flex: none; display: inline-block; width: 11px; height: 11px; border-radius: 50%; background: none; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
 /* end of the working sign */
 /* in a slot made for a smaller or larger mark, it keeps the slot's size */
 .mk[data-s="running"], .bl-state[data-s="building"] i { width: 9px; height: 9px; }
 .bl-g[data-s="inflight"], .bl-progress li.running i { width: 12px; height: 12px; }
+.bl-bar[data-state="inflight"] .bl-bar-t::before { content: ""; width: 9px; height: 9px; }
 .icon-btn { flex: none; width: 32px; height: 32px; border-radius: var(--r-m); border: 1px solid var(--bd); display: grid; place-items: center; background: var(--paper); transition: transform .4s var(--spring), border-color var(--fast); }
 .icon-btn:hover { border-color: var(--ink); }
 .icon-btn:active { transform: scale(.9); }
@@ -425,48 +426,8 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 .empty.in-pane p { font-size: 12px; }
 .fill { flex: 1; min-height: 0; display: grid; place-items: center; }
 
-/* ---------- job strip: what the agent is doing right now ---------- */
-.job { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 4px 0 10px; border-radius: var(--r-m); border: 1px solid var(--bd); background: var(--paper); max-width: 440px; min-width: 0; font-size: 12px; overflow: hidden; animation: job-in var(--spring-d) var(--spring) backwards; transition: border-color .3s; }
-.job.out { animation: job-out .3s var(--soft) forwards; }
-@keyframes job-in { from { opacity: 0; transform: translateY(-6px) scale(.94); filter: blur(6px); } }
-@keyframes job-out { to { opacity: 0; transform: scale(.96); filter: blur(5px); } }
-.job.done, .job.failed { border-color: var(--ink); }
-.job.done .job-dot, .job.failed .job-dot, .job.stopped .job-dot { width: 8px; height: 8px; border: 1.5px solid var(--ink); animation: none; }
-.job.done .job-dot { background: var(--ink); }
-.job.failed .job-dot, .job.stopped .job-dot { background: var(--paper); }
-/* when room runs out the detail gives way (the live line, the part at hand, the model); the job's name and Stop stay whole */
-.job-t { flex: 0 1 auto; display: grid; grid-auto-flow: column; grid-template-columns: max-content; grid-auto-columns: minmax(0, max-content); align-items: baseline; gap: 6px; white-space: nowrap; }
-.job-t b { font-weight: 600; }
-.job-t span, .job-t .job-w { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-xs); }
-.job-t span { color: var(--t3); }
-.job-t .job-w { color: var(--t2); font-style: normal; font-variant-numeric: tabular-nums; }
-.job-l { flex: 1 1 0; min-width: 56px; font: 400 var(--fs-xs)/1 var(--mono); color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.job-l.tick { animation: tick .35s var(--soft); }
+/* a line that changed says so as it lands */
 @keyframes tick { from { opacity: 0; transform: translateY(4px); filter: blur(2px); } }
-.job-n { flex: none; font: 500 var(--fs-xs)/1 var(--mono); color: var(--t2); font-variant-numeric: tabular-nums; }
-.job .btn { flex: none; height: 24px; padding: 0 8px; font-size: 12px; border-radius: 6px; }
-.job-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; }
-.job-bar i { display: block; width: 30%; height: 100%; background: var(--ink); animation: sweep 1.6s var(--soft) infinite; }
-.job.done .job-bar, .job.failed .job-bar, .job.stopped .job-bar { display: none; }
-
-/* In the top bar the job takes what is left beside where you are and the steps. */
-@container app (min-width: 901px) {
-  .top:has(.steps):has(.job) { grid-template-columns: fit-content(24%) minmax(0, 1fr) minmax(max-content, auto); }
-  .top:has(.job) .job { max-width: 300px; }
-  /* a model name cut to a few letters says nothing (the Backlog names each agent): what runs, and on which orders,
-     stays whole, and the live line gives way */
-  .top:has(.job) .job-t span { display: none; }
-  .top:has(.job) .job-t { flex: none; max-width: 170px; }
-}
-@container app (min-width: 901px) and (max-width: 1500px) {
-  .top:has(.job) :is(.ak-btn, .sh-btn) > :is(span, kbd) { display: none; }
-}
-@container app (min-width: 901px) and (max-width: 1420px) {
-  .top:has(.job) { gap: 10px; }
-  .top:has(.job) .brand span { display: none; }
-  .top:has(.job) .step { padding: 0 9px; }
-  .top:has(.job) .job { gap: 7px; padding-left: 8px; }
-}
 
 /* ---------- placeholder for a step that has no module yet ---------- */
 .ph { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; }
@@ -481,7 +442,6 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 /* ---------- responsive: the frame at narrower widths ---------- */
 @container app (max-width: 1280px) {
   .pres { display: none; }
-  .job-l { max-width: 160px; }
 }
 @container app (max-width: 1200px) {
   .top:has(.steps) :is(.ak-btn, .sh-btn) > :is(span, kbd) { display: none; }
@@ -489,7 +449,7 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
 }
 @container app (max-width: 1120px) {
   .shell { grid-template-columns: 0 minmax(0, 1fr) 288px; }
-  .top:has(.steps), .top:has(.steps):has(.job) { grid-template-columns: auto minmax(0, 1fr) max-content; gap: 10px; }
+  .top:has(.steps) { grid-template-columns: auto minmax(0, 1fr) max-content; gap: 10px; }
   .top:has(.steps) .crumb { display: none; }
   .top:has(.steps) .top-r { gap: 6px; }
   .step { padding: 0 9px; }
@@ -498,13 +458,11 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
   .left { position: absolute; z-index: var(--z-left-drawer); top: 0; bottom: 0; left: 0; width: 300px; max-width: calc(100% - 40px); border-right: 1px solid var(--bd); box-shadow: 24px 0 50px -36px rgba(0, 0, 0, .5); transform: translateX(-104%); filter: blur(8px); visibility: hidden; transition: transform var(--glide-d) var(--glide), filter .35s, visibility 0s var(--glide-d); }
   .shell.left-open .left { transform: none; filter: none; visibility: visible; transition-delay: 0s; }
   .shell.left-open .scrim.for-left { opacity: 1; visibility: visible; transition-delay: 0s; z-index: calc(var(--z-left-drawer) - 1); }
-  .job-l { display: none; }
 }
 @container app (max-width: 900px) {
   .top { grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; }
   .top-c { justify-content: flex-end; }
   .brand span { display: none; }
-  .job-t span { display: none; }
 }
 @container app (max-width: 760px) {
   .top { padding-inline: 10px 8px; gap: 6px; }
@@ -515,15 +473,9 @@ button.rw:hover { background: var(--f1); border-radius: var(--r-m); }
   .center { grid-column: 1; grid-row: 1; }
   .right { grid-column: 1; grid-row: 2; border-left: 0; border-top: 1px solid var(--bd); }
   .drawer { width: 100%; border-left: 0; }
-  .job { padding-left: 8px; gap: 7px; }
-  .job-t b { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; }
   .doc-in { padding: 24px 20px 48px; }
   .page-in { padding: 24px 18px 56px; }
   .page-h h1 { font-size: 24px; }
-}
-@container app (max-width: 600px) {
-  .top:has(.steps):has(.job) { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--s1); }
-  .top:has(.job) .top-r { grid-column: 1 / -1; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; }
 }
 
 @media (pointer: coarse) {

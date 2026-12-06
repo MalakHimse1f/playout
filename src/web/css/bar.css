@@ -29,9 +29,6 @@
 @container app (max-width: 1120px) {
   .bud-m { display: none; }
 }
-@container app (min-width: 901px) and (max-width: 1500px) {
-  .top:has(.job) .bud :is(em, .bud-m) { display: none; }
-}
 @container app (max-width: 900px) {
   .fb-btn.btn { display: none; }
   .icon-btn.fb-more { display: grid; }

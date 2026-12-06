@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { activityFeed, activityList, activityRow, buildRow, describeJob, insidePlayout, KINDS } from '../../src/server/activity.js';
+import { activityFeed, activityList, activityRow, buildRow, byAudience, describeJob, insidePlayout, KINDS } from '../../src/server/activity.js';
 import { reply } from '../server/helpers.js';
 import { VISITOR_ADDRESS, call, finished, ground, join, listen, world } from './helpers.test.js';
 
@@ -51,6 +51,7 @@ test('a running job is listed on every page with its label, project, feature, st
     { label: 'Reading the brief', project: p, feature: f, kind: 'run', state: 'running', step: 'Reading the brief and PROJECT.md', open: `/p/${p}/f/${f}/brief`, stoppable: true },
   );
   assert.ok(Date.parse(row.started));
+  assert.ok(typeof row.agent === 'string' && row.agent.length > 0, 'the agent it runs on, from the routing (PL-229)');
   assert.equal(row.projectName, (await call(server, 'GET', '/api/projects')).json.find((x) => x.id === p).name, 'the project by its name');
 
   for (const stream of [elsewhere, home]) {
@@ -160,10 +161,13 @@ test('the first step says the agent at work, not Starting; a newer stage says it
   assert.equal(activityRow(job([{ type: 'stage-start', stage: 'research', text: 'claude opus high' }]), true).step, 'Working with claude opus high');
   assert.equal(activityRow(job([{ type: 'status', text: 'Reading the brief' }, { type: 'stage-end', stage: 'ground' }, { type: 'stage-start', stage: 'research', text: 'codex gpt-5 medium' }]), true).step, 'Working with codex gpt-5 medium');
   assert.equal(activityRow(job([{ type: 'stage-start', stage: 'research', text: 'claude' }, { type: 'status', text: 'claude opus high' }, { type: 'status', text: 'Reading reviews' }]), true).step, 'Reading reviews');
-  assert.equal(activityRow(job([]), true).step, null, 'nothing has happened yet: the panel says Starting');
+  assert.equal(activityRow(job([]), true).step, null, 'nothing has happened yet, and no agent is known');
+  // PL-229: a job that prints no stage line names its agent, never Starting.
+  assert.equal(activityRow({ ...job([]), agent: 'claude opus high' }, true).step, 'Working with claude opus high');
+  assert.equal(activityRow({ ...job([]), agent: 'claude opus high' }, true).agent, 'claude opus high');
 });
 
-test('a build of a backlog item from the phone is a row too: its item, the project page, no Stop and no machine path', () => {
+test('a build of a backlog item from the phone is a row too: its item, the project page, Stop for the owner only, and no machine path', () => {
   const view = {
     id: '20261205120000-1', project: 'pennywise', repo: 'app', item: 'SS-001', title: 'Tiny change', state: 'running',
     branch: 'playout/ss-001-20261205120000', started: '2026-12-05T12:00:00.000Z', status: 'In progress',
@@ -171,8 +175,10 @@ test('a build of a backlog item from the phone is a row too: its item, the proje
   };
   assert.deepEqual(buildRow(view, true, 'Pennywise'), {
     id: 'backlog-build-20261205120000-1', label: 'Building SS-001: Tiny change', project: 'pennywise', projectName: 'Pennywise', feature: null,
-    kind: 'backlog-build', state: 'running', step: 'Committed SS-001.txt', started: view.started, open: '/p/pennywise',
+    kind: 'backlog-build', state: 'running', step: 'Committed SS-001.txt', agent: 'claude', started: view.started, stoppable: true, open: '/p/pennywise',
   });
+  assert.equal(buildRow(view, false).stoppable, undefined, 'a visitor stops it from the phone, with the key');
+  assert.equal(buildRow({ ...view, stopping: true }, true).stoppable, undefined);
   const failed = buildRow({ ...view, state: 'failed', ended: '2026-12-05T12:05:00.000Z', note: 'The agent did not finish: not signed in.' }, false);
   assert.equal(failed.step, null);
   assert.equal(failed.error, 'The agent did not finish: not signed in.');
@@ -180,4 +186,17 @@ test('a build of a backlog item from the phone is a row too: its item, the proje
   assert.equal(buildRow({ ...view, stopping: true }, true).step, 'Stopping');
   const list = activityList([], true, Date.parse('2026-12-05T12:30:00Z'), [failed, buildRow({ ...view, state: 'done', ended: '2026-12-05T09:00:00.000Z' }, true)]);
   assert.deepEqual(list.map((r) => r.state), ['failed'], 'an hour after it ended a build is gone');
+});
+
+test('PL-229: each activity row is built once for the owner and once for visitors, however many pages are open', () => {
+  let made = 0;
+  const rowFor = byAudience((owner) => { made += 1; return { owner }; });
+  const streams = [true, false, true, true, false, undefined].map((forOwner) => ({ res: { forOwner } }));
+  const sent = streams.map((stream) => rowFor(stream.res.forOwner));
+  assert.equal(made, 2);
+  assert.equal(sent[0], sent[2], 'the same row for every owner page');
+  assert.deepEqual(sent.map((r) => r.owner), [true, false, true, true, false, false]);
+  const http = fs.readFileSync(path.join(import.meta.dirname, '../../src/server/http.js'), 'utf8');
+  assert.equal(http.match(/byAudience\(/g)?.length, 2, 'both feeds build their rows once per audience');
+  assert.doesNotMatch(http, /sendEach\('activity', \(stream\) => \(\{ job: (?:activityRow|buildRow)/);
 });

@@ -10,7 +10,7 @@
 import { DV } from '../../../kits/devices/devices.js';
 import * as R from '/core/record.js';
 import { deviceName, featureTargets } from '/core/targets.js';
-import { merge } from './activity-model.js';
+import { merge, stopRoute } from './activity-model.js';
 import { api, ApiError, events, jobId } from './api.js';
 import { connection, keepPlace, problemNote, reloadWhenCalm, updatedNote, whenCalm } from './live.js';
 import { toast } from './ui.js';
@@ -755,9 +755,13 @@ export const actions = {
     try { set({ activity: merge(state.activity, await api.request('GET', '/api/activity')) }); } catch {}
   },
 
-  /** Stops a job from the activity panel. Its row says Stopping until the job has. */
+  /**
+   * Stops a job from the activity panel. Its row says Stopping until the job has. A build from the phone stops at its
+   * own route, which the owner may call without the key (PL-229).
+   */
   async stopActivity(id) {
-    await api.stopJob(id);
+    const { url, body } = stopRoute((state.activity ?? []).find((r) => r.id === id) ?? { id });
+    await api.request('POST', url, body);
     set({ activity: (state.activity ?? []).map((r) => (r.id === id && r.state === 'running' ? { ...r, stopping: true, stoppable: false, step: 'Stopping' } : r)) });
   },
 
@@ -772,7 +776,7 @@ export const actions = {
     }
   },
 
-  /** Forgets a finished job, so the strip goes away. */
+  /** Forgets a finished job: Dismiss in Agent activity, or a while after it is done. */
   clearJob() {
     if (state.job && state.job.state !== 'running') set({ job: null });
   },

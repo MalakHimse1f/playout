@@ -7,6 +7,8 @@
 //   buildRow(view, owner)      a build of a backlog item from the phone (backlog-builds.js), which runs outside jobs.js
 //   activityList(jobs, owner)  running jobs first, then the jobs that ended in the last hour, at most RECENT of them
 //   activityFeed(send)         tells every page when a job starts, moves on to a new step, or ends
+//   agentWords(route)          "claude opus high": the agent a job runs on, as its row names it (PL-229)
+//   byAudience(make)           a row made once for the owner and once for visitors, however many pages listen (PL-229)
 
 const RECENT = 10;
 const RECENT_MS = 60 * 60 * 1000;
@@ -78,10 +80,13 @@ export function describeJob(job) {
 // A stage saying which agent it runs on ("claude opus high") is not a step.
 const ROUTE_LINE = /^[a-z][\w-]*(?: \S+)?(?: (?:low|medium|high|max|xhigh|minimal))?$/;
 
+/** "claude opus high" from a route { provider, model, effort }, or null when it names no provider. */
+export const agentWords = (route) => (route?.provider ? [route.provider, route.model, route.effort].filter(Boolean).join(' ').slice(0, 80) : null);
+
 /**
  * What the job is doing now: its last status line in plain words. Before an agent's first line, the agent it is
- * waiting on ("Working with claude opus high"), so the first step never reads Starting all through. Null when
- * nothing has happened yet.
+ * waiting on ("Working with claude opus high"), so the first step never reads Starting all through. A job that
+ * prints no stage line names the agent it was started on (PL-229). Null when nothing is known yet.
  */
 function stepOf(job) {
   for (let i = job.events.length - 1; i >= 0; i--) {
@@ -91,7 +96,7 @@ function stepOf(job) {
     const line = String(e.text).split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
     if (line && !ROUTE_LINE.test(line)) return line.slice(0, STEP_LIMIT);
   }
-  return null;
+  return job.agent ? `Working with ${job.agent}`.slice(0, STEP_LIMIT) : null;
 }
 
 /** How far a build is, when it has said its steps: work orders finished of all of them. */
@@ -121,6 +126,7 @@ export function activityRow(job, owner) {
     state: job.state,
     ...(running && job.stopping ? { stopping: true } : {}),
     step: running ? (job.stopping ? 'Stopping' : stepOf(job)) : null,
+    ...(job.agent ? { agent: job.agent } : {}),
     started: job.started,
     ...(job.ended ? { ended: job.ended } : {}),
     ...(job.state === 'failed' && job.error ? { error: String(job.error).slice(0, STEP_LIMIT) } : {}),
@@ -132,12 +138,14 @@ export function activityRow(job, owner) {
 
 /**
  * A build of a backlog item asked for from the phone (PL-054) as the panel shows it. It runs outside jobs.js, so its
- * id is its own; it is stopped from the phone with the access key, so the panel offers no Stop. `view` is what
- * backlog-builds.js tells, with no machine path in it.
+ * id is its own. The owner stops it from the panel (POST /api/builds/:run/stop, which the owner may call without the
+ * key, PL-229); anyone else stops it from the phone with the key. `view` is what backlog-builds.js tells, with no
+ * machine path in it.
  */
 export function buildRow(view, owner, projectName) {
   const running = view.state === 'running';
   const last = view.agents?.[0]?.lastActivity;
+  const agent = agentWords(view.agents?.[0]);
   return {
     id: `backlog-build-${view.id}`,
     label: `Building ${view.item}: ${view.title}`.slice(0, 120),
@@ -148,9 +156,11 @@ export function buildRow(view, owner, projectName) {
     state: view.state,
     ...(running && view.stopping ? { stopping: true } : {}),
     step: running ? (view.stopping ? 'Stopping' : last ? String(last).slice(0, STEP_LIMIT) : null) : null,
+    ...(agent ? { agent } : {}),
     started: view.started,
     ...(view.ended ? { ended: view.ended } : {}),
     ...(view.state === 'failed' && view.note ? { error: String(view.note).slice(0, STEP_LIMIT) } : {}),
+    ...(owner && running && !view.stopping ? { stoppable: true } : {}),
     open: insidePlayout(`/p/${enc(view.project ?? '')}`) ? `/p/${enc(view.project)}` : '/',
   };
 }
@@ -167,6 +177,19 @@ export function activityList(jobs, owner, now = Date.now(), extra = []) {
     .sort(([a], [b]) => b.ended.localeCompare(a.ended))
     .slice(0, RECENT);
   return [...running, ...ended].map(([, row]) => row());
+}
+
+/**
+ * `make(owner)` called at most once for the owner and once for visitors: what one job's change tells every page is
+ * built once per audience, however many pages are open.
+ */
+export function byAudience(make) {
+  const made = new Map();
+  return (owner) => {
+    const key = Boolean(owner);
+    if (!made.has(key)) made.set(key, make(key));
+    return made.get(key);
+  };
 }
 
 /**

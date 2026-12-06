@@ -1,4 +1,5 @@
-// The feature workspace: top bar with the steps, left pane, canvas, right pane, drawer, and the job strip.
+// The feature workspace: top bar with the steps, left pane, canvas, right pane and drawer. What an agent is doing
+// shows in the top bar's Agent activity control (activity.js), on every page alike (PL-229).
 // It mounts one step module at a time. A step module is:
 //
 //   export default {
@@ -22,14 +23,10 @@ import * as R from '/core/record.js';
 import { kitLabel } from '/core/kit-checks.js';
 import { mountTools } from './bar/tools.js';
 import { mountFlow } from './flow/map.js';
-import { api } from './api.js';
-import { followed, startJob, watch } from './backlog/follow.js';
-import { featureKey } from './backlog/model.js';
 import { mountBranches } from './branches.js';
-import { canRunAgain, runAgainRequest, sameBuild, stripWords } from './backlog/progress.js';
 import { actions, getState, select, subscribe } from './state.js';
 import { topBar, seatControl, peopleList, stateBlock, skeleton } from './chrome.js';
-import { clear, clock, compact, enter, h, icon, keys, toast } from './ui.js';
+import { clear, enter, h, icon, keys } from './ui.js';
 import { stepModule } from './steps/index.js';
 
 export const DEFAULT_STEPS = ['brief', 'research', 'decide', 'scope', 'layout', 'spec', 'backlog'];
@@ -82,7 +79,6 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
   // ---------- the frame's elements ----------
   const leftBtn = h('button.icon-btn.left-btn', { type: 'button', attrs: { 'aria-label': 'Show the left pane' }, onclick: () => toggleLeft() }, icon('pane'));
   const steps = h('nav.steps', { attrs: { 'aria-label': 'Steps' } }, h('i.step-ind'));
-  const strip = h('div.jobwrap', { style: { display: 'contents' } });
   const crumbs = () => [
     { label: getState().project?.name ?? 'Project', href: `/p/${encodeURIComponent(projectId)}` },
     { label: featureTitle() },
@@ -92,7 +88,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     const label = kitLabel(feature?.componentKit ?? feature?.record?.kitWork);
     return [feature?.record?.title ?? 'Feature', label].filter(Boolean).join(' · ');
   };
-  let top = topBar({ crumbs: crumbs(), center: steps, right: [strip, peopleList(cleanups), seatControl(cleanups)], lead: leftBtn });
+  let top = topBar({ crumbs: crumbs(), center: steps, right: [peopleList(cleanups), seatControl(cleanups)], lead: leftBtn });
   const left = h('aside.left', { attrs: { 'aria-label': 'Left pane' } });
   const center = h('main.center');
   const right = h('aside.right', { attrs: { 'aria-label': 'Details' } });
@@ -316,7 +312,6 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
     if (!stepIds().includes(current.id)) go(defaultStep(), { replace: true });
   }, { now: false }));
   cleanups.push(select(featureTitle, (title) => { const b = top.querySelector('.crumb b'); if (b && title) b.textContent = title; }, { now: false }));
-  cleanups.push(jobStrip(strip));
   for (const ext of FRAME_EXTENSIONS.values()) {
     try {
       const off = ext({ projectId, featureId, top, shell, drawer, state: store, actions, go, openDecision, stepIds, jumpForReadyCheck });
@@ -342,69 +337,3 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
 const safeStatus = (module, s) => {
   try { return module.status?.(s.view, s) ?? 'empty'; } catch { return 'empty'; }
 };
-
-// ---------- the job strip ----------
-
-/**
- * What the agent is doing right now: the job and the part of it at hand, provider and model, a live line,
- * elapsed time, Stop. When the run ends: tokens and time, then it leaves by itself. A failed run says why and,
- * where the same run can be started again, offers it. When nothing runs it shows nothing.
- */
-export function jobStrip(host) {
-  let el = null, timer = null, hideTimer = null, hiding = null, shownId = null;
-
-  const keyOf = (record) => (id) => {
-    const n = record?.stage?.plan?.orders?.findIndex((o) => o.id === id) ?? -1;
-    return n < 0 ? id : `${featureKey(record.title)}-${n + 1}`;
-  };
-
-  async function runAgain(job) {
-    const { project, feature } = getState();
-    if (job.kind === 'run') await actions.run(runAgainRequest(job));
-    else if (job.kind === 'review') await startJob(() => api.review(project.id, feature.id));
-    else await startJob(() => api.build(project.id, feature.id, sameBuild(job.request, followed(job.id)?.events, feature.record) ?? undefined));
-  }
-
-  const render = () => {
-    const { job, me, feature } = getState();
-    clearInterval(timer);
-    if (job?.state !== 'done' || job.id !== hiding) { clearTimeout(hideTimer); hiding = null; }
-    if (!job) { if (el) { const old = el; el = null; old.classList.add('out'); setTimeout(() => old.remove(), 300); } shownId = null; return; }
-    const words = stripWords(job, followed(job.id), keyOf(feature?.record));
-    const model = [job.provider, job.model].filter(Boolean).join(' · ');
-    const elapsed = h('span.job-n', clock((job.ended ? Date.parse(job.ended) : Date.now()) - Date.parse(job.started)));
-    const text = words.line ?? (job.tokens ? `${compact(job.tokens)} tokens` : 'Finished');
-    const line = h('span.job-l', { title: text }, text);
-    const lead = h('span.job-t', { title: [words.title, words.what, words.agent ? model : ''].filter(Boolean).join(' · ') },
-      h('b', words.title), words.what ? h('em.job-w', words.what) : null, words.agent && model ? h('span', model) : null);
-    const dismiss = () => h('button.btn', { type: 'button', attrs: { 'aria-label': 'Dismiss' }, onclick: () => actions.clearJob() }, icon('x'));
-    let tail;
-    if (job.state === 'running') {
-      tail = [elapsed, h('button.btn', { type: 'button', onclick: () => actions.stopJob(), title: 'Stop this run' }, 'Stop')];
-      timer = setInterval(() => { elapsed.textContent = clock(Date.now() - Date.parse(job.started)); }, 1000);
-    } else if (job.state === 'done') {
-      tail = [elapsed, dismiss()];
-      if (hiding !== job.id) { hiding = job.id; hideTimer = setTimeout(() => actions.clearJob(), 7000); }
-    } else {
-      const again = me?.owner !== false && canRunAgain(job);
-      tail = [again ? h('button.btn', { type: 'button', onclick: (e) => { const button = e.currentTarget; button.disabled = true; runAgain(job).finally(() => { button.disabled = false; }); } }, 'Run again') : null, dismiss()];
-    }
-    const next = h(`div.job.${job.state}`, { attrs: { role: 'status', 'aria-live': 'polite' } }, h('i.job-dot'), lead, line, tail, h('span.job-bar', h('i')));
-    if (el && shownId === job.id) {
-      const prevLine = el.querySelector('.job-l')?.textContent;
-      const focused = el.contains(document.activeElement) ? document.activeElement.textContent : null;
-      next.style.animation = 'none';
-      el.replaceWith(next);
-      if (focused !== null) [...next.querySelectorAll('button')].find((b) => b.textContent === focused)?.focus({ preventScroll: true });
-      if (prevLine !== line.textContent) line.classList.add('tick');
-    } else {
-      el?.remove();
-      host.append(next);
-    }
-    el = next;
-    shownId = job.id;
-  };
-  const off = select((s) => [s.job, s.me, s.feature?.record], render);
-  const unfollow = watch(render);
-  return () => { off(); unfollow(); clearInterval(timer); clearTimeout(hideTimer); };
-}

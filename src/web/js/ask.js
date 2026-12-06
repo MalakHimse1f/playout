@@ -291,7 +291,7 @@ function entryView(key, entry, { folded, onUnfold }) {
   let body;
   if (entry.state === 'done' && entry.change) body = h('p.ak-changed', icon('ok'), `${entry.about?.label ?? 'The concept'} is updated on the canvas.`);
   else if (entry.state === 'done') body = answerView(key, entry);
-  else if (entry.state === 'sending') body = h('p.ak-wait', h('span.su-pulse', h('i'), h('i'), h('i')), 'Sending');
+  else if (entry.state === 'sending') body = h('p.ak-wait', spinner(), 'Sending');
   else if (entry.state === 'running') {
     body = h('div.ak-run',
       h('p.ak-wait', spinner(), h('span', entry.line ?? 'An agent is reading the product files, the brief and research')),

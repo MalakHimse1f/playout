@@ -427,3 +427,25 @@ test('Agent activity lists a build from the phone, live, with its item and the p
   assert.ok(first.data.jobs.some((j) => j.id === id), 'a page that opens later is told of it');
   assert.ok(!JSON.stringify(first.data).includes(dir), 'no machine path');
 });
+
+test('PL-229: the owner stops a build from the phone in Agent activity, at the Mac, without the key', async (t) => {
+  const { server, p, phone } = await setUp(t, { limit: 1 });
+  const pids = path.join(tempDir(t), 'pids.txt');
+  process.env.STAND_IN_PIDS = pids;
+  t.after(() => delete process.env.STAND_IN_PIDS);
+  const build = await phone('POST', `/api/projects/${p}/backlog/SS-004/build`, { confirm: true });
+  assert.equal(build.status, 200, build.text);
+  const [agentPid, childPid] = await pidsIn(pids);
+  await until(phone, build.json.id, (b) => b.state !== 'running' || b.agents[0].lastActivity === 'Waiting');
+  const id = `backlog-build-${build.json.id}`;
+  const listed = (await call(server, 'GET', '/api/activity')).json.jobs.find((j) => j.id === id);
+  assert.equal(listed.stoppable, true, 'the owner is offered Stop');
+  const stopped = await call(server, 'POST', `/api/builds/${build.json.id}/stop`, { body: { confirm: true } });
+  assert.equal(stopped.status, 200, stopped.text);
+  assert.equal(stopped.json.state, 'stopped');
+  await gone(agentPid, childPid);
+  const row = (await call(server, 'GET', '/api/activity')).json.jobs.find((j) => j.id === id);
+  assert.equal(row.state, 'stopped', 'the row shows it stopped');
+  const unkeyed = await phone('POST', `/api/builds/${build.json.id}/stop`, { confirm: true }, { withKey: null });
+  assert.equal(unkeyed.status, 401, 'anyone else still needs the key');
+});
