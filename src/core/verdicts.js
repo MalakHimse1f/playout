@@ -3,7 +3,7 @@
 // (record.verdictCalls) is kept beside them. Pure: the server, the web app and the exports read the same.
 
 import { planOrders, scenarios, sliceNumber } from './record.js';
-import { sliceRuns } from './sizing.js';
+import { inSlice, sliceRuns } from './sizing.js';
 
 export const VERDICTS = ['met', 'missed', 'unknown'];
 export const CALLS = ['accept', 'met', 'missed'];
@@ -47,6 +47,13 @@ export function sliceHasBuild(record) {
   return planOrders(record).some((o) => record.orders?.[o.id]?.state === 'done')
     || sliceRuns(record).some((r) => ['build', 'fix'].includes(r.stage));
 }
+
+/**
+ * The stored review (review.json) when it is the current slice's, else null (PL-258). An earlier slice's review stays
+ * where it is, as history, when the next round starts; it was made before this round started (core/sizing.js, inSlice),
+ * so it is not this slice's. Everything that shows or passes on "the review" reads it through here.
+ */
+export const sliceReview = (record, review) => (review && typeof review === 'object' && inSlice(record, review.at) ? review : null);
 
 /** Why the current slice cannot be reviewed yet, in a sentence, or null (the server and the Backlog say the same). */
 export const reviewWhy = (record) => (sliceHasBuild(record) ? null : `Nothing is built in slice ${sliceNumber(record ?? {})} yet. Build first, then review.`);

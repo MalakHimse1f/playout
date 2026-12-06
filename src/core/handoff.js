@@ -9,7 +9,7 @@ import { blockers } from './plan.js';
 import { orderComments, planOrders, scenarios, sliceNumber, specVersion } from './record.js';
 import { NOT_RENDERED, OUT_OF_DATE, REPORT_FOLDER, literal, orderAnswers, orderChanges, renderOrder } from './render.js';
 import { UPDATE_FOLDER, orderUpdates, updateTemplate } from './updates.js';
-import { verdictOf } from './verdicts.js';
+import { sliceReview, verdictOf } from './verdicts.js';
 
 /** "Habit tracker" → "HT". The prefix of the keys people see on work orders: HT-1, HT-2. */
 export function featureKey(title) {
@@ -26,9 +26,11 @@ const titled = (o, key) => `${key(o.id)} ${quote(o.title)}`;
 /**
  * Where one work order stands, as plain lines for an agent.
  * facts: { builds: out/builds.json, review: review.json, running: ids being built now, reports: open reports on it }.
+ * An earlier slice's review is not this slice's, so it is left out (verdicts.js, sliceReview).
  */
 export function itemState(record, orderId, facts = {}) {
-  const { builds = [], review = null, running = [], reports = [] } = facts;
+  const { builds = [], running = [], reports = [] } = facts;
+  const review = sliceReview(record, facts.review);
   const orders = planOrders(record);
   const order = orders.find((o) => o.id === orderId);
   if (!order) return { state: 'gone', lines: ['This work order is no longer in the plan.'] };
