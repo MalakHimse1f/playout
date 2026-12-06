@@ -1881,9 +1881,11 @@ function createApp({ share, deps }) {
         if (!stagesBetween(project.settings, stage, stage, record).length) throw conflict('This step is skipped by the slice playbook.');
         requireChoices(record, stage);
         return featureJob(request, 'run', stage, async (ctx) => {
-          // As in a run of several stages: answers in own words are priced before anything weighs them.
+          // As in a run of several stages: it waits for people before anything is paid for, and answers in own words
+          // are priced before anything weighs them.
           const priced = await priceOwnFirst(ctx, stage);
           if (!priced.ok) return { ok: false, result: priced, error: priced.error };
+          if (priced.waiting) return { ok: true, result: { ran: priced.ran, stopped: null, waiting: priced.waiting } };
           const entry = await runStage(ctx, stage);
           // New facts change the exported record and spec, as a run of several stages writes them.
           if (entry.ok && (stage === 'facts' || (stage === 'layout' && conceptOf(ctx.record)))) await exportOutputs(ctx, { pictures: false });

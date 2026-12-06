@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { createFeature, priceOwnFirst, runPipeline } from '../../src/server/pipeline.js';
-import { confirmFact, groundCurrent, readyCheck, setTargets, unestimated, writeOwn } from '../../src/core/record.js';
+import { confirmFact, eligibleFactAnswer, groundCurrent, readyCheck, setTargets, unestimated, writeOwn } from '../../src/core/record.js';
 import { openContext, update } from '../../src/server/stage.js';
 import { fakeAgent, fakeSheets, outputs, projectFiles, tempDir, useHome, write } from './helpers.js';
 
@@ -53,6 +53,10 @@ test('a facts answer that narrows the targets off the kit puts ground out of dat
   assert.equal(groundCurrent(ctx.record, ctx.project.settings), true);
   const platforms = ctx.record.stage.facts.facts.find((f) => f.kind === 'platforms');
   update(ctx, (record) => confirmFact(record, platforms.id, 'web', who));
+  // PL-170: a stage run on its own waits for people before it redoes ground, so every other fact is confirmed too.
+  for (const fact of ctx.record.stage.facts.facts.filter((f) => f.id !== platforms.id)) {
+    update(ctx, (record) => confirmFact(record, fact.id, eligibleFactAnswer(fact).id, who));
+  }
 
   assert.equal(groundCurrent(ctx.record, ctx.project.settings), false);
   assert.equal(footingLine(ctx).pass, false);

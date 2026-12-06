@@ -236,7 +236,9 @@ export function stripWords(job, reply, keyOf = (id) => id) {
     const ran = [...new Set((job.entries ?? []).map((e) => e.stage))].filter((s) => planned.includes(s));
     const names = ran.length > 1 ? `${stageName(ran[0])} to ${stageName(ran.at(-1))}` : ran.length || planned.length < 2 ? stageName(ran[0] ?? planned[0] ?? job.stage) : 'Run';
     const waiting = /^stopping before (\w+)/.exec((job.lines ?? []).findLast((l) => l.startsWith('stopping before ')) ?? '');
-    return { title: `${names} done`, what: '', agent: false, line: waiting ? `Waiting before ${stageName(waiting[1])}.` : null };
+    // A run that waited before its first stage ran nothing: it says so, not that a stage is done (PL-170).
+    const title = waiting && !ran.length ? 'Waiting for people' : `${names} done`;
+    return { title, what: '', agent: false, line: waiting ? `Waiting before ${stageName(waiting[1])}.` : null };
   }
 
   const failed = job.state === 'failed';

@@ -63,6 +63,12 @@ export function stageState(stage, s) {
   return 'idle';
 }
 
+/**
+ * Whether the Brief wires are drawn once and then kept: while a run goes, or once any card is not idle. Every card that
+ * is not idle animates its wire in, so a stale or failed card alone would otherwise replay it on every repaint.
+ */
+export const wiresLive = (job, states) => job?.state === 'running' || states.some((st) => st !== 'idle');
+
 export default {
   id: 'brief',
   label: 'Brief',
@@ -71,7 +77,14 @@ export default {
     const job = state?.job;
     if (job?.state === 'running' && ['ground', 'research', 'facts', 'autopilot'].includes(job.stage)) return 'running';
     if (!view) return 'empty';
-    return view.has.ground ? 'done' : 'needs you';
+    if (!view.has.ground) return 'needs you';
+    // Ground the targets put out of date is not done (stageState): the next run reads the project again.
+    return view.groundCurrent === false ? 'ready' : 'done';
+  },
+
+  /** The words the tab says for its status (frame.js): the grey mark of an out-of-date Ground is not a plain "ready". */
+  statusSay(view, state) {
+    return this.status(view, state) === 'ready' ? 'out of date' : null;
   },
 
   mount(ctx) {
@@ -214,7 +227,7 @@ export default {
       const s = state.get();
       const o = board.getBoundingClientRect();
       const b = card.getBoundingClientRect();
-      const live = s.job?.state === 'running' || [...cards.values()].some((c) => c.dataset.s === 'done');
+      const live = wiresLive(s.job, [...cards.values()].map((c) => c.dataset.s));
       const key = `${live}|${Math.round(o.width)}|${Math.round(o.height)}|${cards.size}`;
       const paths = [...cards.values()].map((c, i) => {
         const r = c.getBoundingClientRect();
