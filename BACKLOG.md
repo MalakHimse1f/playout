@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-147](work/PL-147/) | Visual sample and prototype disagree on dark and accent text | Serious bugs | Bug | Queued |
 | [PL-166](work/PL-166/) | Two features linking one backlog question both count it as answered | Serious bugs | Bug | Queued |
 | [PL-202](work/PL-202/) | Undo for a concept change disappears with its toast | Serious bugs | Bug | Queued |
 | [PL-034](work/PL-034/) | Verify parallel builders and stop recovery with real agents | Serious bugs | Enhancement | Queued |
@@ -86,6 +85,7 @@ Open work on the Playout web app.
 | [PL-285](work/PL-285/) | One order that fails to render breaks a feature's whole report list | Moderate bugs | Bug | Queued |
 | [PL-288](work/PL-288/) | A hand-edited .playout/.gitignore that drops settled reports gets no warning | Moderate bugs | Bug | Queued |
 | [PL-291](work/PL-291/) | One unreadable linked item file hides every waiting mark for its folder | Moderate bugs | Bug | Queued |
+| [PL-295](work/PL-295/) | The Visual sample's side navigation can draw unreadable accent text | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -141,6 +141,8 @@ Open work on the Playout web app.
 | [PL-286](work/PL-286/) | Report matching compares every printed line with every kept line | Minor bugs | Bug | Queued |
 | [PL-289](work/PL-289/) | Adopting a folder with an older Playout .gitignore does not offer the update | Minor bugs | Bug | Queued |
 | [PL-290](work/PL-290/) | Changing Playout's ignore rules is caught only by a hash test that does not say what else to update | Minor bugs | Bug | Queued |
+| [PL-293](work/PL-293/) | The Concepts canvas keeps its own dark-background check, so the home indicator stays black on dark concepts | Minor bugs | Bug | Queued |
+| [PL-294](work/PL-294/) | Font family lists mishandle BlinkMacSystemFont and quoted names with commas | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
