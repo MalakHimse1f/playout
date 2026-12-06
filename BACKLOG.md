@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-130](work/PL-130/) | Reloading the profile view drops focus and typed corrections | Serious bugs | Bug | Queued |
 | [PL-131](work/PL-131/) | Skipped-step requests carry into the next slice | Serious bugs | Bug | Queued |
 | [PL-132](work/PL-132/) | Slice 1's playbook slot answers fill slice 2 | Serious bugs | Bug | Queued |
 | [PL-138](work/PL-138/) | Wrong-line reports can't name a visual direction line | Serious bugs | Bug | Queued |
@@ -131,6 +130,8 @@ Open work on the Playout web app.
 | [PL-263](work/PL-263/) | The default step list and the stage-to-step map are each written out twice | Minor bugs | Bug | Queued |
 | [PL-273](work/PL-273/) | Records changed early in slice 2 before PL-265 still show Layout | Minor bugs | Bug | Queued |
 | [PL-274](work/PL-274/) | A layout problem that counts list items looks new when the list grows | Minor bugs | Bug | Queued |
+| [PL-278](work/PL-278/) | Profile correction box: Cancel drops focus and an old error comes back | Minor bugs | Bug | Queued |
+| [PL-277](work/PL-277/) | Focus after a reload or a closed dialog can land on the wrong control | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
