@@ -306,7 +306,15 @@ export function slotAnswerPanel(ctx, record, missing) {
         h('div.pb-slot-form', kindHost, valIn, refHost, naIn, h('button.btn.sm.pri', { type: 'button', onclick: save }, 'Save detail'))));
     }
   }
-  return slots.length ? list : h('p.sx-quiet', 'This playbook defines no extra detail slots.');
+  if (!slots.length) return h('p.sx-quiet', 'This playbook defines no extra detail slots.');
+  // Each slice answers its own slots (record.js, slotAnswers). One quiet line says why slice 1's answers are gone.
+  const n = R.sliceNumber(record);
+  if (R.pastSlotAnswers(record).length) {
+    ensurePlaybookCss();
+    list.prepend(h('p.pb-dep-note', { data: { k: 'slot-earlier' } },
+      `${n === 2 ? 'Slice 1’s answers stay with slice 1' : 'Earlier slices’ answers stay with them'}. Slice ${n} answers its own details.`));
+  }
+  return list;
 }
 
 export function departureDialog(ctx) {

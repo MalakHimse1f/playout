@@ -341,7 +341,55 @@ export const sliceDepartures = (record) => allDepartures(record).filter((d) => d
 export const approvedDepartures = (record) => sliceDepartures(record).filter((d) => d.status === 'approved');
 /** Requests granted for earlier slices, kept as history. They skip nothing now. */
 export const pastDepartures = (record) => allDepartures(record).filter((d) => d.status === 'approved' && departureSlice(record, d) !== sliceNumber(record));
-export const slotAnswers = (record) => (record?.slotAnswers && typeof record.slotAnswers === 'object' ? record.slotAnswers : {});
+/** How a playbook slot answer is looked up: its slot and scope ("slice-1" for the slice being built, or a scenario id). */
+export const slotAnswerKey = (slotId, scopeId) => `${slotId}::${scopeId}`;
+/**
+ * The slice a playbook slot answer was given for: the one it was given in (`slice`). One kept before PL-132 has none,
+ * so it is for the slice that was open when it was given; when that cannot be told, for none, as departureSlice does.
+ */
+export const slotAnswerSlice = (record, a) => a?.slice ?? sliceAt(record, a?.at);
+const storedSlotAnswers = (record) => (record?.slotAnswers && typeof record.slotAnswers === 'object'
+  ? Object.entries(record.slotAnswers).filter(([, a]) => a && typeof a === 'object')
+  : []);
+const answerKeyOf = (key, a) => (a.slot && a.scopeId ? slotAnswerKey(a.slot, a.scopeId) : key);
+/**
+ * The current slice's playbook slot answers, by slotAnswerKey. Each slice answers its own slots: earlier slices'
+ * answers stay on the record as history. Everything that shows, checks, renders or exports slot answers reads these.
+ */
+export function slotAnswers(record) {
+  if (!record) return {};
+  const n = sliceNumber(record);
+  const out = {};
+  for (const [key, a] of storedSlotAnswers(record)) {
+    if (slotAnswerSlice(record, a) !== n) continue;
+    const k = answerKeyOf(key, a);
+    if (!out[k] || String(out[k].at ?? '') <= String(a.at ?? '')) out[k] = a;
+  }
+  return out;
+}
+/** Slot answers given for earlier slices, kept as history. They answer nothing now. */
+export const pastSlotAnswers = (record) => (record
+  ? storedSlotAnswers(record).map(([, a]) => a).filter((a) => slotAnswerSlice(record, a) !== sliceNumber(record))
+  : []);
+/**
+ * The record's stored slot answers with `entry` set for the current slice, which it is stamped with. It replaces only
+ * the current slice's answer to the same slot and scope; earlier slices' answers are kept. Slice 1 stores an answer
+ * under its slotAnswerKey, as before PL-132; a later slice adds its number ("event::slice-1::2").
+ */
+export function withSlotAnswer(record, entry) {
+  const n = sliceNumber(record);
+  const k = slotAnswerKey(entry.slot, entry.scopeId);
+  const store = n === 1 ? k : `${k}::${n}`;
+  const stamped = { ...entry, slice: n };
+  const out = {};
+  const kept = record.slotAnswers && typeof record.slotAnswers === 'object' ? record.slotAnswers : {};
+  for (const [key, a] of Object.entries(kept)) {
+    if (key !== store && a && typeof a === 'object' && slotAnswerSlice(record, a) === n && answerKeyOf(key, a) === k) continue;
+    out[key] = key === store ? stamped : a;
+  }
+  out[store] = stamped;
+  return out;
+}
 export const askProposals = (record) => (Array.isArray(record?.askProposals) ? record.askProposals : []);
 export const surfaceInstances = (record) => (Array.isArray(record?.surfaces) ? record.surfaces : []);
 export const engineeringRefs = (record) => (Array.isArray(record?.engineeringRefs) ? record.engineeringRefs : []);
