@@ -6,7 +6,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { NO_BASE_MESSAGE, STALE_MESSAGE, assertRecordRevision, recordJson, assertWritten, dotRelativeSafe, readJson, readText, recoveryFiles, withProjectLock, writeFileAtomic, writeJson } from './store.js';
+import { NO_BASE_MESSAGE, STALE_MESSAGE, applyTransaction, assertRecordRevision, recordJson, assertWritten, dotRelativeSafe, readForTransaction, readJson, readText, recoveryFiles, stageTransaction, withProjectLock, writeFileAtomic } from './store.js';
 import { isCredentialKey, localChecks, localFolders, localText, localTools, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
@@ -160,53 +160,34 @@ function appendKitDecisionLocked(dir, { op, kit, digest, who, note }) {
 }
 
 /** Replays an unfinished settings transaction: one left in `.playout/` by an older Playout, then the current one. */
-export function recoverSettings(dir, afterFiles) {
+export function recoverSettings(dir) {
   const found = recoveryFiles(dir, pending).filter((file) => fs.existsSync(file));
-  if (found.length) withProjectLock(dir, () => found.forEach((staged) => recoverOne(dir, staged, afterFiles)));
+  if (found.length) withProjectLock(dir, () => found.forEach((staged) => recoverOne(dir, staged)));
 }
 
-function recoverOne(dir, staged, afterFiles) {
-  const txn = readJson(staged, null);
-  if (!txn) return; // another process finished it first
-  // A staged save can arrive with a cloned repository: one naming a file outside `.playout/` is dropped, never replayed.
-  try {
-    for (const [file, text] of txn.files) {
-      if (typeof file !== 'string' || (text !== null && typeof text !== 'string')) throw new Error('not a file');
-      dotRelativeSafe(dir, file);
-    }
-  } catch {
-    fs.rmSync(staged, { force: true });
-    return;
-  }
-  const state = txn.event ? journal(dir) : null;
-  if (!state?.events.some((event) => event.id === txn.event.id)) {
-    const done = [];
-    try {
-      for (const [file, text] of txn.files) {
-        const dest = target(dir, file);
-        done.push({ dest, text, old: fs.existsSync(dest) ? fs.readFileSync(dest) : null });
-        if (text === null) fs.rmSync(dest, { force: true });
-        else writeFileAtomic(dest, text);
-      }
-      afterFiles?.();
-      // A transaction that rewrites the log itself (the version 2 move) appends to the log as it now is.
-      if (txn.event) append(dir, txn.event, txn.files.some(([file]) => file === ledger) ? undefined : state);
-    } catch (error) {
-      // Another writer wrote right after a rename (of a file or of the history): the save is refused, the newer file
-      // stays, and the refused draft stays a draft in the client. What this save already wrote, and still holds its
-      // bytes, goes back. The staged save is dropped first, so no later read writes it, even if putting back fails.
-      if (error.fields?.reason !== 'changed-while-saving') throw error;
-      fs.rmSync(staged, { force: true });
-      for (const { dest, text, old } of done.reverse()) {
-        const now = fs.existsSync(dest) ? fs.readFileSync(dest, 'utf8') : null;
-        if (now !== text) continue;
-        if (old === null) fs.rmSync(dest, { force: true });
-        else writeFileAtomic(dest, old);
-      }
-      throw error;
-    }
-  }
-  fs.rmSync(staged);
+/** Stages a settings save and applies it at once (store.js applyTransaction, which every transaction goes through). */
+function stageAndApply(dir, txn, afterFiles) {
+  stageTransaction(staging(dir), (file) => target(dir, file), txn);
+  recoverOne(dir, staging(dir), { afterFiles, live: true });
+}
+
+/**
+ * Applies one staged settings save (store.js applyTransaction): a refused one, because another writer changed a file
+ * or the history, leaves the newer file, and the refused draft stays a draft in the client. A staged save can arrive
+ * with a cloned repository: one naming a file outside `.playout/` is dropped, never replayed.
+ */
+function recoverOne(dir, staged, live = {}) {
+  let state = null;
+  applyTransaction(dir, staged, {
+    where: (file) => { dotRelativeSafe(dir, file); return target(dir, file); },
+    done: ({ event }) => {
+      state = event ? journal(dir) : null;
+      return Boolean(state?.events.some((item) => item.id === event.id));
+    },
+    // A transaction that rewrites the log itself (the version 2 move) appends to the log as it now is.
+    finish: ({ event, files }) => { if (event) append(dir, event, files.some(([file]) => file === ledger) ? undefined : state); },
+    ...live,
+  });
 }
 
 /**
@@ -239,12 +220,12 @@ function commitKitTrialLocked(dir, given, logEntry, base) {
   const record = clean(given);
   const entry = clean(logEntry);
   recoverSettings(dir);
-  if (base !== undefined) assertRecordRevision(dir, record.id, base);
+  // Each file is staged with the bytes its new text was built from, so a change made since refuses the save.
+  const checked = base !== undefined ? assertRecordRevision(dir, record.id, base) : undefined;
   const recordFile = `features/${record.id}/record.json`;
   const logFile = `features/${record.id}/log.jsonl`;
-  const log = readText(target(dir, logFile)) ?? '';
-  writeJson(staging(dir), { files: [[recordFile, recordJson(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
-  recoverSettings(dir);
+  const log = readForTransaction(target(dir, logFile));
+  stageAndApply(dir, { files: [[recordFile, recordJson(record), checked], [logFile, (log.text ?? '') + JSON.stringify(entry) + '\n', log.prior]] });
 }
 
 const readFiles = (dir) => {
@@ -457,8 +438,7 @@ function commitSettingsLocked(dir, state, files, { who, via, proposedBy, why, ev
     ...(state.requestId ? { requestId: state.requestId } : {}), changes,
     snapshot: tracking(state.current, snapshot(new Map([...state.files, ...actual]), new Map([...now.rawFiles, ...actual]))),
   };
-  writeJson(staging(dir), { event, files: [...pins, ...actual, ...local] });
-  recoverSettings(dir, afterFiles);
+  stageAndApply(dir, { event, files: [...pins, ...actual, ...local] }, afterFiles);
   for (const [file, text] of [...pins, ...actual, ...local]) assertWritten(target(dir, file), text);
   return receipt(event);
 }
