@@ -18,6 +18,19 @@ test('each command is named as the Checks settings name it', () => {
   assert.equal(commandLabel('checks.folders.web.app.setup'), 'Setup in web.app');
 });
 
+test('the dialog starts on "Not now", so trusting takes a deliberate press, and shows each command as it runs', () => {
+  const trust = fs.readFileSync(new URL('../../src/web/js/trust.js', import.meta.url), 'utf8');
+  assert.match(trust, /actions: \[\n\s+\{ label: 'Not now', focus: true \},/);
+  const ui = fs.readFileSync(new URL('../../src/web/js/ui.js', import.meta.url), 'utf8');
+  const dialog = /export function dialog\(\{[^)]*\}\) \{([\s\S]*?)\n\}/.exec(ui)?.[1] ?? '';
+  assert.match(dialog, /h\(`button\.btn\$\{action\.primary \? '\.pri' : ''\}`, \{ type: 'button', attrs: \{ autofocus: action\.focus \? '' : null \}, onclick/, 'an action can ask for the first focus');
+  assert.match(dialog, /box\.querySelector\('\[autofocus\], input, textarea, select'\) \?\? buttons\.at\(-1\)/, 'which the dialog gives it');
+  // The page shows what hides or reorders text, written out; the trust request sends the exact text.
+  assert.match(trust, /h\('dd', h\('code', visibleCommand\(command\)\)\)/);
+  assert.match(trust, /api\.trustCommands\(project, commands\.map\(\(c\) => c\.command\)\)/);
+  assert.equal(commandLabel('checks.folders.\u202Eipa.test'), 'Tests in <U+202E>ipa');
+});
+
 test('every build and review the app starts asks to trust untrusted commands, once, then starts again', () => {
   const source = fs.readFileSync(new URL('../../src/web/js/backlog/follow.js', import.meta.url), 'utf8');
   const start = /export async function startJob\(call, asked = false\) \{([\s\S]*?)\n\}/.exec(source)?.[1] ?? '';

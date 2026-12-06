@@ -5,7 +5,13 @@
 // grant it, and a changed command asks again.
 import path from 'node:path';
 
+import { visibleCommand } from '../core/command-text.js';
 import { playoutHome, readJson, writeFileAtomic } from './store.js';
+
+export { visibleCommand };
+
+/** "  checks.build: npm run build", one line per command, as the command line and the attempt list them. */
+export const commandLines = (commands, indent = '  ') => commands.map((c) => `${indent}${c.where}: ${visibleCommand(c.command)}`);
 
 const KEYS = ['setup', 'build', 'test', 'screens'];
 const FOLDER_KEYS = ['setup', 'build', 'test'];
@@ -100,7 +106,7 @@ export function commandsHold(project) {
   const problems = commandProblems(project.settings);
   if (problems.length) return { reason: 'bad-commands', problems, message: `The project's command settings cannot be used: ${problems.join('; ')}. Correct them in the project's settings, under Checks.` };
   const commands = untrustedCommands(project);
-  if (commands.length) return { reason: 'untrusted-commands', commands, message: `Playout has not run ${commands.length === 1 ? 'this command' : 'these commands'} of the project on this computer before: ${commands.map((c) => c.command).join(', ')}. Trust ${commands.length === 1 ? 'it' : 'them'} first.` };
+  if (commands.length) return { reason: 'untrusted-commands', commands, message: `Playout has not run ${commands.length === 1 ? 'this command' : 'these commands'} of the project on this computer before: ${commands.map((c) => visibleCommand(c.command)).join(', ')}. Trust ${commands.length === 1 ? 'it' : 'them'} first.` };
   return null;
 }
 

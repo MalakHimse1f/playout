@@ -10,7 +10,7 @@ import { createFeature, runPipeline, stagesBetween } from './pipeline.js';
 import { folders, runChecks } from './review.js';
 import { emit, mergeRouting, openContext } from './stage.js';
 import { historicalFile, readJson, readText, writeJson } from './store.js';
-import { commandProblems, configuredCommands, trustCommands } from './trust.js';
+import { commandLines, commandProblems, configuredCommands, trustCommands } from './trust.js';
 
 const SKIPPED_DIRS = new Set(['.git', '.playout', 'node_modules', 'build', '.build', 'DerivedData', 'dist', '.tmp', 'xcuserdata']);
 const CONFIG_KEYS = ['routing', 'research', 'playbook'];
@@ -135,7 +135,7 @@ export async function runAttempt({ scaffold, sample, out, config, id, to, trust 
     if (problems.length) throw new Error(`the sample's command settings cannot be used: ${problems.join('; ')}`);
     const commands = configuredCommands(settings);
     if (commands.length && !to) {
-      const listed = commands.map((c) => `${c.where}: ${c.command}`).join(', ');
+      const listed = commandLines(commands, '').join(', ');
       if (!trust) throw new Error(`the sample names commands that run with a shell on this computer (${listed}). Look at them, then add --trust to run them`);
       emit({ onEvent }, 'note', 'copy', `trusted for this attempt: ${listed}`);
       trustCommands(app, commands.map((c) => c.command));

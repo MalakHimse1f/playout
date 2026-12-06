@@ -13,7 +13,7 @@ import { runChecks } from './review.js';
 import { reviewSettings } from '../core/verdicts.js';
 import { actor, openContext, update, useDetect } from './stage.js';
 import { addProject, historicalFile, listProjects, readJson, readProject, readText } from './store.js';
-import { commandsHold, trustCommands } from './trust.js';
+import { commandLines, commandsHold, trustCommands } from './trust.js';
 import { markSpace, openSpace } from './work-trees.js';
 
 const USAGE = `Usage: playout <command> [options]
@@ -103,7 +103,7 @@ function holdCommands(project) {
   const hold = commandsHold(project);
   if (!hold) return;
   if (hold.reason === 'bad-commands') throw new Error(hold.message);
-  const listed = hold.commands.map((c) => `  ${c.where}: ${c.command}`).join('\n');
+  const listed = commandLines(hold.commands).join('\n');
   throw new Error(`this project's commands are not trusted on this computer yet:\n${listed}\nThey run with a shell when Playout builds and checks. Look at them, then run: playout trust "${project.dir}" --yes`);
 }
 
@@ -259,7 +259,7 @@ const COMMANDS = {
     const hold = commandsHold(project);
     if (!hold) return { ok: true, data: { untrusted: [] }, lines: ['Every command of this project is trusted on this computer.'] };
     if (hold.reason === 'bad-commands') throw new Error(hold.message);
-    const listed = hold.commands.map((c) => `  ${c.where}: ${c.command}`);
+    const listed = commandLines(hold.commands);
     if (!values.yes) {
       return { ok: false, data: { untrusted: hold.commands }, lines: ['Playout runs these with a shell on this computer when it builds and checks this project:', ...listed, `Trust them only if you know what they do: playout trust "${project.dir}" --yes`] };
     }

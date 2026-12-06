@@ -2,6 +2,7 @@
 // pull changed), it shows them and asks. The server refuses the build or review with reason "untrusted-commands" and
 // the commands; trusting them here records exactly those texts, and the caller starts again.
 
+import { visibleCommand } from '../../core/command-text.js';
 import { api } from './api.js';
 import { dialog, h } from './ui.js';
 
@@ -11,7 +12,7 @@ const NAMES = { setup: 'Setup', build: 'Build', test: 'Tests', screens: 'Screens
 export function commandLabel(where) {
   if (where === 'checks.allow') return 'Agents may run';
   const folder = /^checks\.folders\.(.+)\.(setup|build|test)$/.exec(where);
-  if (folder) return `${NAMES[folder[2]]} in ${folder[1]}`;
+  if (folder) return `${NAMES[folder[2]]} in ${visibleCommand(folder[1])}`;
   return NAMES[where.replace(/^checks\./, '')] ?? where;
 }
 
@@ -27,10 +28,10 @@ export async function askTrust({ project, action, commands }) {
     cls: 'tr-dlg',
     body: h('div.tr-b',
       h('p.tr-p', `Playout runs ${many ? 'these' : 'this'} with a shell on this computer, with your access, when it builds and checks this project. Trust ${many ? 'them' : 'it'} only if you know what ${many ? 'they do' : 'it does'}.`),
-      h('dl.tr-list', { data: { k: 'tr-list' } }, commands.flatMap(({ where, command }) => [h('dt', commandLabel(where)), h('dd', h('code', command))])),
+      h('dl.tr-list', { data: { k: 'tr-list' } }, commands.flatMap(({ where, command }) => [h('dt', commandLabel(where)), h('dd', h('code', visibleCommand(command)))])),
       h('p.tr-p.dimmer', 'Playout asks again if any of them changes, for example after a pull. To change them, open the project settings, under Checks.')),
     actions: [
-      { label: 'Not now' },
+      { label: 'Not now', focus: true },
       { label: action === 'review' ? 'Trust and review' : 'Trust and build', primary: true, on: async () => { await api.trustCommands(project, commands.map((c) => c.command)); return true; } },
     ],
   });

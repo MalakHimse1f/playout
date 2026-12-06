@@ -1008,10 +1008,14 @@ export function totalsWithScale(record, project = {}, opts = {}) {
   };
 }
 
-/** The policy a handed-off or pinned slice was checked and written with. */
+/**
+ * The policy a handed-off or pinned slice was checked and written with. The project's commands (`checks`) always come
+ * from its own settings, never from a record: a cloned record.json must not name what Playout runs (PL-148).
+ */
 export function settingsForSlice(record, settings = {}, opts = {}) {
   if (opts.ignoreFrozenPolicy) return settings;
-  const { limit, policy, snapshot } = record?.handoff ?? {};
+  const { limit, policy: frozen, snapshot } = record?.handoff ?? {};
+  const policy = frozen && Object.hasOwn(frozen, 'checks') ? withoutChecks(frozen, settings) : frozen;
   if (snapshot) {
     const allowance = snapshot.pricing?.allowance ?? limit?.n ?? policy?.allowance?.n ?? settings.allowance?.n;
     const unit = snapshot.pricing?.unit ?? limit?.unit ?? settings.unit ?? 'days';
@@ -1039,6 +1043,12 @@ export function settingsForSlice(record, settings = {}, opts = {}) {
     };
   }
   return settings;
+}
+
+/** A frozen policy with the project's own `checks` in place of any it carries (none when the project has none). */
+function withoutChecks(policy, settings) {
+  const { checks: _ignored, ...rest } = policy;
+  return Object.hasOwn(settings, 'checks') ? { ...rest, checks: settings.checks } : rest;
 }
 
 // Does `chosen` stand on `thin`, directly or through the options between them?
