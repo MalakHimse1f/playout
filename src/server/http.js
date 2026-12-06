@@ -50,7 +50,7 @@ import { MAX_ROUNDS, outsideDoneSince, reviewSettings, reviewWhy, verdictState }
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat, sameKey } from './session.js';
-import { commandProblems, commandsHold, configuredCommands, trustCommands, trustNewCommands, untrustedCommands } from './trust.js';
+import { commandProblems, commandsHold, configuredCommands, projectAgentConfigs, trustCommands, trustNewCommands, untrustedCommands } from './trust.js';
 import { proposeVisual } from './visual.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
 import { NO_BASE_MESSAGE, STALE_MESSAGE, StoreError, addProject, assertBase, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
@@ -1552,8 +1552,9 @@ function createApp({ share, deps }) {
     },
 
     /**
-     * The owner trusts the project's commands they were shown (PL-148). Only commands the settings name now are
-     * trusted; replies with those still untrusted (a pull may have changed them meanwhile).
+     * The owner trusts the project's commands they were shown (PL-148), and its agent settings (PL-316). Only commands
+     * the settings name now, and agent settings as the project's folders hold them now, are trusted; replies with the
+     * commands still untrusted (a pull may have changed them meanwhile).
      */
     trustCommands({ params, body }) {
       const dir = projectDirOf(params.p);
@@ -1561,7 +1562,10 @@ function createApp({ share, deps }) {
       if (!Array.isArray(body.commands) || !body.commands.length || !body.commands.every((c) => typeof c === 'string')) throw bad('"commands" lists the commands to trust, as they were shown.');
       const problems = commandProblems(project.settings);
       if (problems.length) throw conflict(commandsHold(project).message);
-      const named = new Set(configuredCommands(project.settings).map((c) => c.command));
+      const named = new Set([
+        ...configuredCommands(project.settings).map((c) => c.command),
+        ...projectAgentConfigs(project).map((c) => c.key),
+      ]);
       trustCommands(dir, body.commands.map((c) => c.trim()).filter((c) => named.has(c)));
       return { untrusted: untrustedCommands(project) };
     },
@@ -1933,13 +1937,14 @@ function createApp({ share, deps }) {
       if (noFolder) throw conflict(noFolder);
       // A build runs the project's setup and check commands, and lets its agents run them: only once the owner
       // trusted them on this computer (PL-148). A cloned project's, or ones a pull changed, are shown first.
-      const hold = commandsHold(project);
-      if (hold) throw commandsRefused(hold, request.params.p, 'build');
-      const problem = orders && orderProblem(record, orders);
-      if (problem) throw problem.unknown ? bad(problem.why) : conflict(problem.why);
       const { crew } = request.body;
       const crewWhy = crewProblem(crew);
       if (crewWhy) throw bad(crewWhy);
+      // Agent settings in its folders that a chosen agent would load, too (PL-316).
+      const hold = commandsHold(project, { crew });
+      if (hold) throw commandsRefused(hold, request.params.p, 'build');
+      const problem = orders && orderProblem(record, orders);
+      if (problem) throw problem.unknown ? bad(problem.why) : conflict(problem.why);
       const reply = featureJob(request, 'build', 'build', async (ctx) => {
         await openSpace(ctx); // every build in its own work tree and branch (PL-047)
         const result = await runBuild(ctx, { orders: orders ?? undefined, crew: crew ?? undefined });
