@@ -18,8 +18,8 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-145](work/PL-145/) | Project page shows features at Scope or Visual as still deciding | Serious bugs | Bug | Queued |
 | [PL-258](work/PL-258/) | Slice 1's review shows as the current review in slice 2 | Serious bugs | Bug | Queued |
+| [PL-265](work/PL-265/) | After the next round starts, the project page shows Layout for a slice not laid out again | Serious bugs | Bug | Queued |
 | [PL-129](work/PL-129/) | Inserting a list item flags existing layout problems as new | Serious bugs | Bug | Queued |
 | [PL-130](work/PL-130/) | Reloading the profile view drops focus and typed corrections | Serious bugs | Bug | Queued |
 | [PL-131](work/PL-131/) | Skipped-step requests carry into the next slice | Serious bugs | Bug | Queued |
@@ -53,6 +53,7 @@ Open work on the Playout web app.
 | [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
 | [PL-261](work/PL-261/) | The Runs and cost link under Measured so far hides under the sticky Build button | UI/UX | Bug | Queued |
+| [PL-267](work/PL-267/) | Project page step dots and feature rows say nothing to screen readers | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -75,6 +76,9 @@ Open work on the Playout web app.
 | [PL-248](work/PL-248/) | Outcomes loses the Limit exceptions tile once any agent spend is recorded | Moderate bugs | Bug | Queued |
 | [PL-249](work/PL-249/) | A slice handed off before the team rules counts as over in the tile and table but not in the chart | Moderate bugs | Bug | Queued |
 | [PL-253](work/PL-253/) | Runs and cost and Measured so far disagree after slice 1 | Moderate bugs | Bug | Queued |
+| [PL-262](work/PL-262/) | Opening a feature can land on a different step than the project page shows | Moderate bugs | Bug | Queued |
+| [PL-264](work/PL-264/) | One unreadable feature record breaks the whole project page | Moderate bugs | Bug | Queued |
+| [PL-266](work/PL-266/) | A feature that is not a concept never shows Spec as its current step | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -120,6 +124,7 @@ Open work on the Playout web app.
 | [PL-254](work/PL-254/) | Fix-round allowance and Outcomes round spend are tested only by reading source text | Minor bugs | Bug | Queued |
 | [PL-259](work/PL-259/) | A slice with no work orders shows Review the build disabled | Minor bugs | Bug | Queued |
 | [PL-257](work/PL-257/) | playout review on the command line runs on a slice with nothing built | Minor bugs | Bug | Queued |
+| [PL-263](work/PL-263/) | The default step list and the stage-to-step map are each written out twice | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
