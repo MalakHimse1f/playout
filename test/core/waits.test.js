@@ -33,3 +33,17 @@ test('a feature waits on the person while an item it links has an Open D-NN that
   assert.equal(R.waitsOnPerson({ ...ours, link: { repo: 'app', item: 'SS-040' } }, backlogs({ id: 'D-01', open: true }, { id: 'D-02', open: true })), true, 'another Open file of the item');
   assert.deepEqual(R.linkedItems({ ...byDecision, link: { repo: 'app', item: 'SS-040' } }), [{ repo: 'app', item: 'SS-040' }], 'each item once');
 });
+
+// PL-166: a link Playout cannot follow leaves its decision open, and says why rather than nothing.
+test('a decision link naming no item ID, no D-NN, or a file its item lacks says why it cannot be followed', () => {
+  const link = (item, decision) => ({ repo: 'app', item, decision, authority: 'backlog' });
+  const item = { id: 'SS-040', decisions: [{ id: 'D-01' }] };
+  assert.equal(R.backlogLinkProblem(link('SS-040', 'D-01'), item), null);
+  assert.equal(R.backlogLinkProblem(link('SS-040', 'D-01'), undefined), null, 'not read yet: nothing to say');
+  assert.equal(R.backlogLinkProblem(link('ss40', 'D-01')), 'the link names "ss40", which is not an item ID like SS-040');
+  assert.equal(R.backlogLinkProblem(link(undefined, 'D-01')), 'the link names no item, which is not an item ID like SS-040');
+  assert.equal(R.backlogLinkProblem(link('SS-040', 'D-1'), item), 'the link names "D-1", which is not a decision file like D-01');
+  assert.equal(R.backlogLinkProblem(link('SS-040', null), item), 'the link names no decision file, which is not a decision file like D-01');
+  assert.equal(R.backlogLinkProblem(link('SS-040', 'D-07'), item), 'SS-040 has no decision file D-07');
+  assert.equal(R.backlogLinkProblem(link('SS-041', 'D-01'), { id: 'SS-041', decisions: [], error: 'SS-041 is not in app\'s BACKLOG.md.' }), 'SS-041 cannot be read: SS-041 is not in app\'s BACKLOG.md');
+});

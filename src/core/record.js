@@ -506,6 +506,21 @@ export function linkedItems(record) {
 }
 
 /**
+ * Why a decision's link to a D-NN file (section 7) cannot be followed, as a sentence, or null. `item`: that item as
+ * Decide loaded it ({ id, decisions, error }), or undefined while it loads. A link naming no item ID or no D-NN is
+ * never read (PL-166), so the decision stays open; this says why, where it would otherwise stay open unexplained.
+ */
+export function backlogLinkProblem(link, item) {
+  const id = link?.item;
+  const file = link?.decision;
+  if (typeof id !== 'string' || !/^[A-Z][A-Z0-9]*-\d+$/.test(id)) return `the link names ${typeof id === 'string' && id ? `"${id}"` : 'no item'}, which is not an item ID like SS-040`;
+  if (typeof file !== 'string' || !/^D-\d{2,}$/.test(file)) return `the link names ${typeof file === 'string' && file ? `"${file}"` : 'no decision file'}, which is not a decision file like D-01`;
+  if (item?.error) return `${id} cannot be read: ${String(item.error).replace(/\.$/, '')}`;
+  if (item && !(item.decisions ?? []).some((d) => d.id === file)) return `${id} has no decision file ${file}`;
+  return null;
+}
+
+/**
  * Whether the feature waits on the person whatever step it reached: a linked item has an Open D-NN file, read from
  * `backlogs` (by folder label, each { rows: [{ id, decisions: [{ id, open }] }] }, as GET /backlog gives them). A file
  * this record answers (authority "record") is left out: Decide's own decision says whether it waits. The one rule:

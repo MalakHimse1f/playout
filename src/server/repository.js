@@ -16,7 +16,7 @@ import {
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile, projectGitignoreState } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, backlogFolder, decisionLinks, linkableOptions, listFeatures, ownRevision, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, backlogFolder, linkableOptions, listFeatures, ownRevision, projectDecisionLinks, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
 import { Refused, linkedItems, recordFingerprint, requireLinkable } from '../core/record.js';
@@ -115,15 +115,14 @@ function linksOf(projectDir, label) {
   return links;
 }
 
-/** Feature decisions that link one of this item's D-NN files (section 7): Map of D-NN → decisionLinks entries. */
+/**
+ * Feature decisions that link one of this item's D-NN files (section 7): Map of D-NN → decisionLinks entries. Read
+ * from the project-wide view the Spec gate weighs too (projectDecisionLinks), so the card and the gate never differ.
+ */
 function decisionLinksOf(projectDir, label, id) {
   const links = new Map();
-  for (const { id: feature } of listFeatures(projectDir)) {
-    let record;
-    try { record = readRecord(projectDir, feature); } catch { continue; /* an unreadable record is shown where it is */ }
-    for (const l of decisionLinks(feature, record)) {
-      if (l.repo === label && l.item === id) links.set(l.file, [...(links.get(l.file) ?? []), l]);
-    }
+  for (const l of projectDecisionLinks(projectDir)) {
+    if (l.repo === label && l.item === id) links.set(l.file, [...(links.get(l.file) ?? []), l]);
   }
   return links;
 }
