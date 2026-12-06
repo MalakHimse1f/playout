@@ -218,7 +218,7 @@ export async function runProjectChecks(ctx, { stage = 'review', shots, changed =
       const manifest = screens && stage === 'build' ? readJson(shots.file) : null;
       send(name, 'running', `: ${command}`);
       stopIfAsked(ctx, stage);
-      const result = { name, ...where, ...(await runCommand(command, { cwd: dir, timeoutMs, signal: ctx.signal })) };
+      const result = { name, ...where, ...(await runCommand(command, { projectDir: ctx.projectDir, configured, cwd: dir, timeoutMs, signal: ctx.signal })) };
       if (manifest && result.ok) {
         const { screens: expected, states } = manifest;
         const missing = expected.flatMap(({ id }) => states.map(({ target, state }) => `${id}__${target}__${state}.png`))

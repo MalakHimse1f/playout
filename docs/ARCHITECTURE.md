@@ -617,6 +617,10 @@ GET  /api/projects/:p                         { id, dir, name, settings, project
 PUT  /api/projects/:p/files/:name             { text } → project    name: PROJECT.md | AGENTS.md | playout.json  (playout.json is validated first)
                                               A new `allowance.n` needs a new `allowance.basis`, not starting with
                                               "The default." (400); so does a set-up proposal or apply that changes it
+                                              A command setting that is not text is refused (400). A command the save
+                                              adds or changes counts as trusted on this computer (PL-148)
+POST /api/projects/:p/trust                   { commands: [text] } → { untrusted: [{ where, command }] }   owner only
+                                              trusts those of the project's commands, as shown (PL-148)
 GET  /api/projects/:p/files/templates/:name   { name: "templates/<name>.md", text }          owner only
 PUT  /api/projects/:p/files/templates/:name   { text } → project   (it must fill, 400)       owner only
 POST /api/projects/:p/setup                   { said, examples? } → { job }               the `setup` stage; its result is the proposal
@@ -646,6 +650,10 @@ POST /api/projects/:p/features/:f/draft       { comment, answer? } → { job }  
                                               comment (it is settled, or about a line settled by convention or no decision)
 POST /api/projects/:p/features/:f/build       { orders? } → { job }                       400 unknown id; 409 an order waits for one neither done nor named
 POST /api/projects/:p/features/:f/review      { send? } → { job }                     send: scenario ids to send back to a builder first
+                                              Both 409 before anything runs while a project command is malformed (reason
+                                              `bad-commands`, `problems`) or not trusted on this computer (reason
+                                              `untrusted-commands`, `commands`: [{ where, command }], `project`, `action`):
+                                              the app shows them and asks the owner to trust them (PL-148)
 POST /api/projects/:p/features/:f/export      {} → { files }                               409 with `problem`'s sentence when there is a spec to write and no template
 GET  /api/projects/:p/features/:f/reports     { reports: [report + { at, stale, outcome } | { id, error, skipped? }], versions }
 POST /api/projects/:p/features/:f/reports/:id { action: 'correct', field, before, after, why, remember? } | { action: 'open' }

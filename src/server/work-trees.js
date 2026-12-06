@@ -159,7 +159,7 @@ export const setupCommand = (project, label) => folderCommand(project, label, 's
  * @returns {Promise<string>} the note that says what was done; throws when the command fails
  */
 export async function runSetup(project, { command, label, owner, dir, signal }) {
-  const result = await runCommand(command, { cwd: dir, timeoutMs: project.settings?.checks?.timeout_ms ?? CHECK_TIMEOUT_MS, signal, env: { PLAYOUT_OWNER_DIR: owner } });
+  const result = await runCommand(command, { projectDir: project.dir, cwd: dir, timeoutMs: project.settings?.checks?.timeout_ms ?? CHECK_TIMEOUT_MS, signal, env: { PLAYOUT_OWNER_DIR: owner } });
   if (!result.ok) {
     const last = result.output.trim().split('\n').at(-1);
     const how = result.timed_out ? 'timed out' : `failed${result.code === null ? '' : ` (exit ${result.code})`}`;

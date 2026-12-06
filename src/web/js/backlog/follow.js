@@ -5,6 +5,7 @@
 import { api, ApiError, jobId } from '../api.js';
 import { actions, getState, select } from '../state.js';
 import { toast } from '../ui.js';
+import { askTrust } from '../trust.js';
 
 const GAP_MS = 600;      // between two questions, however fast the news comes
 const IDLE_MS = 2500;    // and when none comes
@@ -82,9 +83,10 @@ export const followed = (wanted) => (wanted && reply?.id === wanted ? reply : nu
 
 /**
  * Starts a job and hands it to the store at once, so the strip and the steps show it without waiting for the
- * stream. A refusal is said in a toast. Returns true when it started.
+ * stream. A refusal is said in a toast. Returns true when it started. A build or review refused because the
+ * project's commands are not trusted on this computer shows them first (PL-148), and starts once they are trusted.
  */
-export async function startJob(call) {
+export async function startJob(call, asked = false) {
   const feature = getState().feature?.id;
   try {
     const started = jobId(await call());
@@ -92,6 +94,11 @@ export async function startJob(call) {
     if (job && getState().feature?.id === feature) actions._event('job', job);
     return true;
   } catch (error) {
+    // Asked once per start: commands that change again while the dialog is open are said in the toast.
+    if (!asked && error instanceof ApiError && error.body?.reason === 'untrusted-commands') {
+      if (await askTrust(error.body)) return startJob(call, true);
+      return false;
+    }
     toast(error.message, { quiet: error instanceof ApiError && error.refused });
     return false;
   }

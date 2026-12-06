@@ -50,6 +50,7 @@ import { MAX_ROUNDS, outsideDoneSince, reviewSettings, reviewWhy, verdictState }
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat, sameKey } from './session.js';
+import { commandProblems, commandsHold, configuredCommands, trustCommands, trustNewCommands, untrustedCommands } from './trust.js';
 import { proposeVisual } from './visual.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
 import { NO_BASE_MESSAGE, STALE_MESSAGE, StoreError, addProject, assertBase, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
@@ -130,6 +131,11 @@ export function appBuild(folders) {
 const bad =(message) => new HttpError(400, message);
 const conflict = (message) => new HttpError(409, message);
 const missing = (message) => new HttpError(404, message);
+/**
+ * A build or review refused before anything runs because the project's commands are malformed or not trusted on this
+ * computer (PL-148). The app shows untrusted ones and asks the owner to trust them; `action` names what then starts.
+ */
+const commandsRefused = (hold, p, action) => new HttpError(409, hold.message, { reason: hold.reason, project: p, action, ...(hold.commands ? { commands: hold.commands } : { problems: hold.problems }) });
 
 // ---------- projects and features ----------
 
@@ -172,6 +178,17 @@ function projectSummary({ dir, name }) {
   } catch (error) {
     return { ...base, name, targets: [], kit: null, unit: null, features: 0, updated: null, error: error.message };
   }
+}
+
+/**
+ * A settings save the owner makes in Playout on this computer, then the project's detail. A command it adds or
+ * changes counts as trusted (PL-148): the owner typed it here. Commands it leaves as they were keep their trust.
+ */
+function ownerSettings(dir, commit) {
+  const before = projectOf(dir).settings;
+  const receipt = commit();
+  trustNewCommands(dir, before, projectOf(dir).settings);
+  return projectDetail(dir, receipt);
 }
 
 function projectDetail(dir, receipt) {
@@ -256,9 +273,9 @@ function checkSettings(dir, text, proposed = [], person) {
   for (const key of ['allowance', 'playbook', 'routing', 'checks', 'review']) {
     if (settings[key] !== undefined && !isObject(settings[key])) throw refuse(`"${key}" must be an object`);
   }
-  const byFolder = settings.checks?.folders;
-  const commandsOf = (c) => isObject(c) && ['build', 'test'].every((k) => c[k] === undefined || typeof c[k] === 'string');
-  if (byFolder !== undefined && !(isObject(byFolder) && Object.values(byFolder).every(commandsOf))) throw refuse('"checks.folders" must name each folder by its label, with its "build" and "test" commands');
+  // Every command Playout or its agents may run is text (PL-148): a setting of another shape is refused, never run.
+  const commandWhy = commandProblems(settings)[0];
+  if (commandWhy) throw refuse(commandWhy);
   const autopilotWhy = autopilotProblem(settings.autopilot);
   if (autopilotWhy) throw refuse(autopilotWhy.replace(/[.]$/, ''));
   const review = settings.review ?? {};
@@ -1281,8 +1298,12 @@ function createApp({ share, deps }) {
   /** The checks, the review and the verdicts as one job: `trigger` is build, outside or person. */
   function reviewJob(request, { trigger, send }) {
     // Every review, a person's or the one after a build, holds the current slice's build: before it has one, none starts (PL-135).
-    const unbuilt = reviewWhy(about(request).record);
+    const { project, record } = about(request);
+    const unbuilt = reviewWhy(record);
     if (unbuilt) throw conflict(unbuilt);
+    // The checks run the project's commands: only those the owner trusted on this computer (PL-148).
+    const hold = commandsHold(project);
+    if (hold) throw commandsRefused(hold, request.params.p, 'review');
     const by = request.person.name;
     return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx, { trigger, send, by }) }),
       { stage: 'review', ...(trigger !== 'person' ? { trigger } : {}), ...(send ? { send } : {}) });
@@ -1523,11 +1544,26 @@ function createApp({ share, deps }) {
       if (review && (params.name !== 'playout.json' || !allowanceChanged(JSON.parse(state.files.get('playout.json')), JSON.parse(files.get('playout.json'))))) {
         throw bad('To record this review, save the allowance with a fresh basis.');
       }
-      return projectDetail(dir, commitSettings(dir, state, files, {
+      return ownerSettings(dir, () => commitSettings(dir, state, files, {
         who: actor(person.name, person.seat), via: body.restore ? 'restore' : review ? 'review' : 'file',
         why: { [params.name]: typeof body.note === 'string' ? body.note.trim() : undefined },
         evidence: review?.evidence ?? body.evidence, reviewOf: review?.window, proposedBy: review ? reviewJob.result.proposedBy : undefined,
       }));
+    },
+
+    /**
+     * The owner trusts the project's commands they were shown (PL-148). Only commands the settings name now are
+     * trusted; replies with those still untrusted (a pull may have changed them meanwhile).
+     */
+    trustCommands({ params, body }) {
+      const dir = projectDirOf(params.p);
+      const project = projectOf(dir);
+      if (!Array.isArray(body.commands) || !body.commands.length || !body.commands.every((c) => typeof c === 'string')) throw bad('"commands" lists the commands to trust, as they were shown.');
+      const problems = commandProblems(project.settings);
+      if (problems.length) throw conflict(commandsHold(project).message);
+      const named = new Set(configuredCommands(project.settings).map((c) => c.command));
+      trustCommands(dir, body.commands.map((c) => c.trim()).filter((c) => named.has(c)));
+      return { untrusted: untrustedCommands(project) };
     },
 
     readTemplate({ params }) {
@@ -1619,7 +1655,7 @@ function createApp({ share, deps }) {
         typeof body.note === 'string' ? body.note.trim() : null,
         ...(Array.isArray(body.changes) ? body.changes : []).filter((change) => change.file === file && typeof change.why === 'string').map((change) => change.why),
       ].filter(Boolean).join(' ')]));
-      return projectDetail(dir, commitSettings(dir, state, files, {
+      return ownerSettings(dir, () => commitSettings(dir, state, files, {
         who: actor(person.name, person.seat), via: body.restore ? 'restore' : 'setup', proposedBy, why,
         evidence: proposedBy ? job.result.allowanceEvidence : body.evidence,
       }));
@@ -1895,6 +1931,10 @@ function createApp({ share, deps }) {
       if (!record.stage.plan) throw conflict('There are no work orders yet: run the pipeline up to "plan" first.');
       const noFolder = folderProblem(project);
       if (noFolder) throw conflict(noFolder);
+      // A build runs the project's setup and check commands, and lets its agents run them: only once the owner
+      // trusted them on this computer (PL-148). A cloned project's, or ones a pull changed, are shown first.
+      const hold = commandsHold(project);
+      if (hold) throw commandsRefused(hold, request.params.p, 'build');
       const problem = orders && orderProblem(record, orders);
       if (problem) throw problem.unknown ? bad(problem.why) : conflict(problem.why);
       const { crew } = request.body;
@@ -2115,6 +2155,7 @@ function createApp({ share, deps }) {
     ['POST', '/api/projects/:p/kits/:k/trial', 'project.write', 'trialKitRevision'],
     ['GET', '/api/projects/:p/history', 'read', 'settingsHistory'],
     ['PUT', '/api/projects/:p/files/:name', 'project.write', 'writeFile'],
+    ['POST', '/api/projects/:p/trust', 'project.write', 'trustCommands'],
     ['GET', '/api/projects/:p/files/templates/:name', 'project.write', 'readTemplate'],
     ['PUT', '/api/projects/:p/files/templates/:name', 'project.write', 'writeTemplate'],
     ['POST', '/api/projects/:p/setup', 'setup', 'setup'],

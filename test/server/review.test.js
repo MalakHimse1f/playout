@@ -9,7 +9,8 @@ import { judgeScenario } from '../../src/core/record.js';
 import { verdictState } from '../../src/core/verdicts.js';
 import { update } from '../../src/server/stage.js';
 import { localFeatureDir } from '../../src/server/store.js';
-import { makeFeature, outputs, readOut, tempDir, withVerdicts, write } from './helpers.js';
+import { trustCommands } from '../../src/server/trust.js';
+import { makeFeature, outputs, readOut, tempDir, useHome, withVerdicts, write } from './helpers.js';
 
 // Takes one picture of the form and reports that history failed, as a project's screenshot command would.
 const SCREENS = `
@@ -136,9 +137,11 @@ test('the pictures that are there stay readable while they are drawn again', asy
 });
 
 test('a command over its time is stopped', async (t) => {
+  useHome(t);
   const dir = tempDir(t);
   write(dir, { 'slow.mjs': "console.log('started'); setTimeout(() => {}, 60000)" });
-  const result = await runCommand('node slow.mjs', { cwd: dir, timeoutMs: 1500 });
+  trustCommands(dir, ['node slow.mjs']); // only a trusted command runs (PL-148)
+  const result = await runCommand('node slow.mjs', { projectDir: dir, cwd: dir, timeoutMs: 1500 });
   assert.equal(result.ok, false);
   assert.equal(result.timed_out, true);
   assert.match(result.output, /stopped after 1500 ms/);
@@ -306,6 +309,7 @@ test('a stop during a check ends the review: no further check, no picture, no ag
     },
   });
   ctx.project.settings.checks = { build: 'node tools/slow.mjs', test: 'node tools/mark.mjs', screens: 'node tools/mark.mjs' };
+  trustCommands(dir, ['node tools/slow.mjs', 'node tools/mark.mjs']); // as the owner would before a review (PL-148)
   const before = agent.calls.length;
   events.length = 0;
   sheets.calls.length = 0;

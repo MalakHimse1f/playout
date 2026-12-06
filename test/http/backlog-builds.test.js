@@ -12,7 +12,7 @@ import { claudeAdapter } from '../../src/server/runner/adapters/claude.js';
 import { execute } from '../../src/server/runner/lib/execute.js';
 import { addProject, projectId } from '../../src/server/store.js';
 import { NO_SETUP, instructionsFor, treesHome } from '../../src/server/work-trees.js';
-import { projectFiles, tempDir, useHome, write } from '../server/helpers.js';
+import { projectFiles, tempDir, trustProject, useHome, write } from '../server/helpers.js';
 import { call, keyOf, listen, serve, VISITOR_ADDRESS } from './helpers.test.js';
 
 const STAND_IN = fileURLToPath(new URL('./fakes/stand-in-builder.js', import.meta.url));
@@ -57,6 +57,7 @@ async function setUp(t, { limit = 2, checks = {} } = {}) {
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'start');
   addProject(dir);
+  trustProject(dir); // the owner trusted these commands on the Mac (PL-148)
   const { server, phone, builds, key } = await start(t, { limit });
   return { dir, server, p: projectId(dir), key, phone, builds };
 }
@@ -313,6 +314,7 @@ test('PL-092: the folder\'s setup command prepares the new work tree before the 
   const file = path.join(dir, '.playout', 'playout.json');
   const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.writeFileSync(file, `${JSON.stringify({ ...settings, checks: { ...settings.checks, setup: 'node missing-setup.mjs' } }, null, 2)}\n`);
+  trustProject(dir); // a command changed outside Playout runs once the owner trusts it (PL-148)
   const next = await phone('POST', `/api/projects/${p}/backlog/SS-005/build`, { confirm: true });
   assert.equal(next.status, 200, next.text);
   const failed = await until(phone, next.json.id, (b) => b.state !== 'running');
@@ -331,6 +333,18 @@ test('PL-092: a phone build with no setup command says ignored files are not in 
   assert.equal(done.state, 'done', done.note);
   assert.match(done.note, /^The agent finished/);
   assert.ok(done.note.endsWith(` ${NO_SETUP}.`), done.note);
+});
+
+test('PL-148: a phone build of a project whose commands are not trusted on the Mac starts nothing and says why', async (t) => {
+  const setup = "node -e \"require('fs').writeFileSync('.setup-ran', '')\"";
+  const { dir, p, phone } = await setUp(t, { checks: { setup } });
+  fs.rmSync(path.join(process.env.PLAYOUT_HOME, 'trusted-commands.json'), { force: true }); // as a fresh clone has it
+  const refused = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.json.reason, 'untrusted-commands');
+  assert.match(refused.json.error, /^SS-001 was not started: this project's commands are not trusted on the Mac yet\. Start a build in Playout on the Mac to see them and trust them\.$/);
+  assert.equal(statusIn(dir, 'SS-001'), 'Queued');
+  assert.equal(fs.existsSync(treesHome()) && fs.readdirSync(treesHome()).length > 0, false, 'no work tree was made');
 });
 
 test('PL-096: a phone build whose checks pass is ready to merge: instructions for the owner, then a confirmed merge of only what it built', async (t) => {

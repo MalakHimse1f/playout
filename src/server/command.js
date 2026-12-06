@@ -3,13 +3,20 @@ import { spawn } from 'node:child_process';
 
 import { killTree, whenDone } from './runner/lib/proc.js';
 import { redact } from './runner/lib/redact.js';
+import { UntrustedCommandError, isTrusted } from './trust.js';
 
 export const CHECK_TIMEOUT_MS = 20 * 60_000;
 const OUTPUT_LINES = 60;
 const LINE_CHARS = 2000;
 
-/** Runs a shell command and keeps its exit code, time and last lines. Kills the whole tree on timeout. */
-export function runCommand(command, { cwd, timeoutMs, signal, env }) {
+/**
+ * Runs one of the project's commands with a shell and keeps its exit code, time and last lines. Kills the whole tree
+ * on timeout. `projectDir` is the project's folder and `configured` the command as its settings name it (the screenshot
+ * command is run with a file after it): every configured command runs through here, and only once the owner trusted
+ * that exact text on this computer (PL-148, src/server/trust.js). Otherwise it is not run and the promise rejects.
+ */
+export function runCommand(command, { projectDir, configured = command, cwd, timeoutMs, signal, env }) {
+  if (!projectDir || !isTrusted(projectDir, configured)) return Promise.reject(new UntrustedCommandError(configured));
   const started = Date.now();
   return new Promise((resolve) => {
     const kept = [];

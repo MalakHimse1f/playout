@@ -307,7 +307,8 @@ export function menu(anchor, items, { title, align = 'end' } = {}) {
 
 /**
  * A modal dialog. `body` is a node or (api) => node, where api = { close(value), shake(), error(text), busy(bool) }.
- * `actions`: [{ label, primary?, on?(api) → value | Promise, keep? }]. An action's `on` may throw a sentence to show it.
+ * `actions`: [{ label, primary?, focus?, on?(api) → value | Promise, keep? }]. An action's `on` may throw a sentence to show it.
+ * Focus starts on the action with `focus` (the safe choice of a dialog that asks for trust), else the last action.
  * Resolves with the value the dialog closed with, or null on Cancel or Escape.
  */
 export function dialog({ title, sub, body, actions = [], wide = false, cls = '' }) {
@@ -359,7 +360,7 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
       h('div.dlg-h', h('div', h('h2', title), sub ? h('p', sub) : null), h('button.icon-btn', { attrs: { 'aria-label': 'Close' }, onclick: () => api.close(null) }, icon('x'))),
       h('div.dlg-b', typeof body === 'function' ? body(api) : body),
       actions.length ? h('div.dlg-f', err, actions.map((action) => {
-        const b = h(`button.btn${action.primary ? '.pri' : ''}`, { type: 'button', onclick: () => trigger(action, b) }, action.label, action.primary ? h('kbd', `${modKey()} ⏎`) : null);
+        const b = h(`button.btn${action.primary ? '.pri' : ''}`, { type: 'button', attrs: { autofocus: action.focus ? '' : null }, onclick: () => trigger(action, b) }, action.label, action.primary ? h('kbd', `${modKey()} ⏎`) : null);
         buttons.push(b);
         return b;
       })) : null,

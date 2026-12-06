@@ -68,7 +68,7 @@ const API_BUILTINS = new Set([
   'me', 'setMe', 'setHelpAgent', 'join', 'providers', 'kits', 'share', 'setShare',
   'projects', 'createProject', 'openExample', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
-  'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
+  'trialKit', 'history', 'writeProjectFile', 'trustCommands', 'readTemplate', 'writeTemplate', 'setup',
   'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'autopilot', 'build', 'buildRepo', 'workTree', 'mergeBuild', 'discardInfo', 'discardBuild',
   'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
 ]);
@@ -120,6 +120,8 @@ export const api = {
   trialKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/trial`, body),
   history: (p, { before, filter, entry } = {}) => get(`${P(p)}/history?${new URLSearchParams({ ...(before ? { before } : {}), ...(filter ? { filter } : {}), ...(entry ? { entry } : {}) })}`),
   writeProjectFile: (p, name, text, options) => put(`${P(p)}/files/${encPath(name)}`, { text, ...options }),
+  /** Trusts the project's commands as they were shown (PL-148). → { untrusted: [{ where, command }] } Owner only. */
+  trustCommands: (p, commands) => post(`${P(p)}/trust`, { commands }),
   /** { name, text } of one of the project's own spec templates. Owner only, like writing one. */
   readTemplate: (p, name) => get(T(p, name)),
   writeTemplate: (p, name, text, options) => put(T(p, name), { text, ...options }),
