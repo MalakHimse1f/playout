@@ -4,7 +4,8 @@
 // project's .codex/config.toml never loads), and OpenCode, Pi, Muse Code and Grok Build only ever run in an empty
 // scratch folder. Every other agent (the ACP ones: Antigravity, Gemini, Kiro, fx and the providers file's) works in
 // the folder itself, so runAgent starts one there only once the owner trusted each settings file it would see, as it
-// is now: trust is kept by file name and exact content in trust.js, never in the repository.
+// is now: trust is kept in trust.js, never in the repository, by file name, exact content and repository (PL-327), so
+// a build's work trees share it and an identical file in another clone asks again.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -41,7 +42,10 @@ export function loadsProjectConfig(provider) {
   return !IGNORES_PROJECT_CONFIG.has(provider) || loadConfiguredProviders().providers.some((p) => p.id === provider);
 }
 
-/** The key a settings file is trusted by: its name in the folder and a hash of its exact content. */
+/**
+ * The key a settings file is trusted by: its name in the folder and a hash of its exact content and of the repository
+ * it is in (PL-327). The same file can point at code beside it (tools/x.mjs) that differs from one clone to another.
+ */
 export const AGENT_CONFIG_KEY = /^agent-config \S+ sha256:[0-9a-f]{64}$/;
 
 const MAX_FILES = 2000;
@@ -50,17 +54,41 @@ const SKIPPED = new Set(['node_modules', '.git']);
 const stat = (file) => fs.statSync(file, { throwIfNoEntry: false });
 
 /**
- * The folder, then each folder above it up to the top of its repository; only the folder when it is in none. The
- * home folder and those above it are never included: settings there are the owner's own, not a project's.
+ * { folders, repo }: the folder, then each folder above it up to the top of its repository, and that repository;
+ * only the folder, as its own repository, when it is in none. The home folder and those above it are never included:
+ * settings there are the owner's own, not a project's.
  */
 function foldersUp(dir) {
   const home = path.resolve(os.homedir());
   const up = [];
   for (let at = path.resolve(dir); ; at = path.dirname(at)) {
-    if (path.dirname(at) === at || holds(at, home)) return [path.resolve(dir)];
+    if (path.dirname(at) === at || holds(at, home)) return { folders: [path.resolve(dir)], repo: canonical(dir) };
     up.push(at);
-    if (stat(path.join(at, '.git'))) return up;
+    if (stat(path.join(at, '.git'))) return { folders: up, repo: repositoryOf(at) };
   }
+}
+
+// One name per folder, through links and short names, whatever case Windows was given it in.
+const canonical = (dir) => {
+  let real;
+  try { real = fs.realpathSync.native(dir); } catch { real = path.resolve(dir); }
+  return process.platform === 'win32' ? real.toLowerCase() : real;
+};
+
+/**
+ * The repository whose top is `top`, named by its Git folder. A work tree's .git file names a Git folder of its own,
+ * whose "commondir" names the repository's, so every work tree of a repository is that repository; a clone, or a copy
+ * of the folder, has a Git folder of its own. Read from the files, as git finds them, without starting git.
+ */
+function repositoryOf(top) {
+  const dotGit = path.join(top, '.git');
+  if (stat(dotGit)?.isDirectory()) return canonical(dotGit);
+  try {
+    const gitDir = path.resolve(top, /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'))[1]);
+    let common = gitDir;
+    try { common = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()); } catch { /* a submodule: its own */ }
+    return canonical(common);
+  } catch { return canonical(top); }
 }
 
 /** Whether `dir` is `inner` or a folder above it. */
@@ -106,19 +134,26 @@ const hashOf = (file, isDir) => (isDir ? folderHash(file) : crypto.createHash('s
 
 /**
  * The agent settings an agent working in these folders would see, in them and above them up to their repository's
- * top: [{ file, key }], `file` the absolute path and `key` what trust.js keeps. A file that cannot be read counts,
- * with a key nothing matches, so it is never taken as trusted.
+ * top: [{ file, key }], `file` the absolute path and `key` what trust.js keeps. Every caller (the check before an
+ * agent starts, a build's hold, the trust the owner gives) takes its keys from here, so trust is scoped to the
+ * repository here alone (PL-327). A file that cannot be read counts, with a key nothing matches, so it is never taken
+ * as trusted.
  */
 export function agentConfigsIn(dirs) {
   const seen = new Map();
-  for (const dir of new Set(dirs.flatMap(foldersUp))) {
-    for (const rel of PROJECT_AGENT_CONFIG) {
-      const file = path.join(dir, ...rel.split('/'));
-      const info = stat(file);
-      if (!info || seen.has(file) || !(info.isFile() || info.isDirectory())) continue;
-      let digest;
-      try { digest = hashOf(file, info.isDirectory()); } catch { digest = 'unreadable'; }
-      seen.set(file, { file, key: `agent-config ${rel} sha256:${digest}` });
+  for (const { folders, repo } of dirs.map(foldersUp)) {
+    for (const dir of folders) {
+      for (const rel of PROJECT_AGENT_CONFIG) {
+        const file = path.join(dir, ...rel.split('/'));
+        const info = stat(file);
+        if (!info || seen.has(file) || !(info.isFile() || info.isDirectory())) continue;
+        let digest;
+        try {
+          const content = hashOf(file, info.isDirectory());
+          digest = crypto.createHash('sha256').update(`agent-config\0${repo}\0${content}`).digest('hex');
+        } catch { digest = 'unreadable'; }
+        seen.set(file, { file, key: `agent-config ${rel} sha256:${digest}` });
+      }
     }
   }
   return [...seen.values()];

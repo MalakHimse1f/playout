@@ -5,6 +5,7 @@
 // A fake ACP agent stands in for OpenCode's (`opencode acp`), starting the MCP servers its session folder's
 // opencode.json names. Throwaway folders only, and no real agent.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,17 +84,26 @@ test('a clone with an opencode.json MCP server: building with OpenCode does not 
   assert.equal(project.mcpStarted(), false);
 });
 
-test('trust follows the file and its exact content, so a build\'s work tree holding the same file starts', async (t) => {
+const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+test('trust follows the file, its exact content and its repository, so a build\'s work tree holding the same file starts', async (t) => {
   useHome(t);
   const project = clone(t);
+  git(project.dir, 'init', '-q', '-b', 'main');
+  git(project.dir, 'add', '--all');
+  git(project.dir, 'commit', '-q', '-m', 'start');
   trustAll([project.dir]);
-  const tree = tempDir(t, 'tree');
-  fs.copyFileSync(path.join(project.dir, 'opencode.json'), path.join(tree, 'opencode.json'));
+  const tree = path.join(tempDir(t, 'tree'), 'feature');
+  git(project.dir, 'worktree', 'add', '-q', '-b', 'feature', tree);
   assert.deepEqual(untrustedAgentConfigs([tree]), []);
   // The same content under another name is another file.
   fs.mkdirSync(path.join(tree, '.opencode'));
   fs.copyFileSync(path.join(project.dir, 'opencode.json'), path.join(tree, '.opencode', 'opencode.json'));
   assert.deepEqual(untrustedAgentConfigs([tree]).map((c) => c.file), [path.join(tree, '.opencode')]);
+  // The same file in a folder of another repository, or of none, is another repository's (PL-327).
+  const elsewhere = tempDir(t, 'elsewhere');
+  fs.copyFileSync(path.join(project.dir, 'opencode.json'), path.join(elsewhere, 'opencode.json'));
+  assert.deepEqual(untrustedAgentConfigs([elsewhere]).map((c) => c.file), [path.join(elsewhere, 'opencode.json')]);
 });
 
 test('every folder the agent sees counts: the project\'s other folders, and settings above it up to its repository\'s top', async (t) => {

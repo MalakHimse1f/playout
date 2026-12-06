@@ -85,8 +85,9 @@ const savedTrust = () => {
 };
 
 /**
- * The project agent settings the owner trusted on this computer (PL-316), by file name and exact content, whichever
- * folder they are in: a build's work tree holds the same files as the folder it came from.
+ * The project agent settings the owner trusted on this computer (PL-316), by file name, exact content and repository
+ * (PL-327, agent-config.js), whichever of its folders they are in: a build's work tree is the repository it came
+ * from, and holds the same files. An identical file in another repository is not trusted by them.
  */
 export function trustedAgentConfigs() {
   const list = savedTrust().agentConfigs;
@@ -101,7 +102,7 @@ export function untrustedAgentConfigs(dirs) {
 
 /**
  * Trusts these command texts for the project in `dir`, beside those trusted already. Agent settings keys
- * ("agent-config <file> sha256:<hash>", as commandsHold lists them) are kept apart, for every folder.
+ * ("agent-config <file> sha256:<hash>", as commandsHold lists them) are kept apart: each names its repository itself.
  */
 export function trustCommands(dir, commands) {
   const given = commands.filter((c) => typeof c === 'string' && c.trim()).map(text);
