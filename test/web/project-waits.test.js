@@ -69,9 +69,10 @@ test('the project page marks a feature whose linked backlog item has an Open que
 
   const dir = tempDir(t);
   const web = (rel) => JSON.stringify(new URL(`../../src/web/js/${rel}`, import.meta.url).href);
+  const css = ['tokens', 'app', 'project'].map((name) => new URL(`../../src/web/css/${name}.css`, import.meta.url).href);
   const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
   write(dir, {
-    'page.html': `<!doctype html><meta charset="utf-8"><output>Waiting</output><main></main>
+    'page.html': `<!doctype html><meta charset="utf-8">${css.map((href) => `<link rel="stylesheet" href="${href}">`).join('')}<output>Waiting</output><main class="app"></main>
       <script type="importmap">${JSON.stringify({ imports })}</script>
       <script>
         const report = (error) => { document.querySelector('output').textContent = JSON.stringify({ error }); };
@@ -87,20 +88,29 @@ test('the project page marks a feature whose linked backlog item has an Open que
         mount(document.querySelector('main'), { project: ${JSON.stringify(p)} }, { navigate: () => {} });
         for (let i = 0; i < 100 && !document.querySelector('.pj-lst'); i++) await new Promise((r) => setTimeout(r, 10));
         const rows = {};
+        const box = (el) => el.getBoundingClientRect();
         for (const row of document.querySelectorAll('.pj-lst .lst-r')) {
           const reach = row.querySelector('.pj-reach');
-          rows[row.dataset.k.slice(2)] = { text: reach.textContent, mark: reach.querySelector('.pj-wait')?.textContent ?? null, title: reach.title };
+          const mark = reach.querySelector('.pj-wait');
+          rows[row.dataset.k.slice(2)] = { text: reach.textContent, mark: mark?.textContent ?? null, title: reach.title };
+          // On a phone (360 px) the mark takes no room from the feature's name, and stays clear of the last change.
+          rows[row.dataset.k.slice(2)].fit = { name: Math.round(box(row.querySelector('.lst-t')).width), clear: !mark || box(mark).right <= box(row.querySelector('.lst-n')).left };
         }
         document.querySelector('output').textContent = JSON.stringify({ rows });
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
     '--headless', '--dump-dom', '--allow-file-access-from-files', '--disable-gpu',
-    '--disable-background-networking', '--no-first-run', '--virtual-time-budget=3000',
+    '--disable-background-networking', '--no-first-run', '--window-size=360,800', '--virtual-time-budget=3000',
     `--user-data-dir=${path.join(dir, 'browser')}`, pathToFileURL(path.join(dir, 'page.html')).href,
   ], { timeout: 30_000 });
   const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
   assert.equal(result.error, undefined);
+  const fit = Object.fromEntries(Object.entries(result.rows).map(([id, row]) => [id, row.fit]));
+  for (const row of Object.values(result.rows)) delete row.fit;
+  // A feature's name keeps a readable width beside the mark on a phone, the same for every row.
+  assert.ok(fit.asks.name >= 100, `the feature name is ${fit.asks.name} px wide on a phone`);
+  assert.deepEqual(Object.values(fit).map((f) => f.clear), [true, true, true]);
   // Scenario: Waiting feature on the project page. It keeps its step, and is marked as waiting on the person.
   assert.deepEqual(result.rows.asks, { text: 'ScopeNeeds you', mark: 'Needs you', title: 'Reached Scope. Needs you: a linked backlog question is open' });
   assert.deepEqual(result.rows.answered, { text: 'Scope', mark: null, title: 'Reached Scope' });
