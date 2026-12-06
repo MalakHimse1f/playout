@@ -35,7 +35,7 @@ import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
 import { stageRoute } from '../core/discovery.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
-import { readAutopilot, runAutopilot } from './autopilot.js';
+import { autopilotDir, readAutopilot, runAutopilot, settleRun } from './autopilot.js';
 import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
 import { linkedBacklogs } from './repository.js';
@@ -1441,6 +1441,9 @@ function createApp({ share, deps }) {
 
     async addProject({ body }) {
       const { dir, outcome } = await newProject(body, detect);
+      // PL-396: a project opened after start may hold an autopilot run its Playout left running: it is marked stopped
+      // now, as a start would (settleRun leaves a run that is going on alone).
+      if (dir && outcome !== 'created') for (const { id } of listFeatures(dir)) { try { settleRun(autopilotDir(dir, id)); } catch { /* left as it is */ } }
       // A project that is there already, such as a fresh clone: outputs missing from it are rebuilt from its records.
       const rebuilt = outcome === 'created' ? [] : await rebuildOutputs(dir, deps);
       return { ...projectDetail(dir), outcome, rebuilt };
@@ -2317,7 +2320,7 @@ function createApp({ share, deps }) {
 // ---------- starting ----------
 
 /** What starting did with a swap a killed Playout left halfway (recoverConcepts). */
-const SETTLED = { finished: 'finished it.', 'rolled back': 'put it back as it was.', cleared: 'removed its unfinished files.' };
+const SETTLED = { finished: 'finished it.', 'rolled back': 'put it back as it was.', cleared: 'removed its unfinished files.', stopped: 'marked it stopped.' };
 
 /** Whether the port already answers as Playout. */
 function isPlayout(port) {

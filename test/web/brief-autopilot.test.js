@@ -202,3 +202,33 @@ for (const width of [1440, 800, 360]) {
     assert.equal(out.closed.expanded, 'false', 'which reports it collapsed');
   });
 }
+
+// PL-396: a run Playout found left running when it started is stopped on disk, with a plain note the card shows.
+const LEFT = {
+  ...RUN, state: 'stopped', finished: '2026-12-06T11:00:00Z', now: [],
+  steps: [RUN.steps[0], { ...RUN.steps[1], state: 'stopped' }],
+  note: 'Playout stopped while this run was going. No concepts were kept.',
+};
+
+test('PL-396: after a restart, a run Playout found left running says stopped with its note, nothing live', { skip }, async (t) => {
+  const out = await inBrowser(t, 360, 800, `async ({ settle, shown }) => {
+    window.__set({ job: null, activity: [] });
+    const card = autopilotPanel(${JSON.stringify(LEFT)}, { running: false, onShow() {}, fileUrl: (f) => f, conceptsUrl: '#' });
+    document.querySelector('.pilot').replaceChildren(card);
+    await settle(50);
+    return {
+      head: card.querySelector('.ap-h').textContent,
+      spinning: Boolean(card.querySelector('.wk-spin')),
+      notes: [...card.querySelectorAll('.ap-note')].filter(shown).map((n) => n.textContent),
+      steps: [...card.querySelectorAll('.ap-done li')].map((li) => li.textContent),
+      buttons: [...card.querySelectorAll('button')].filter(shown).map((b) => b.textContent.trim()),
+      clipped: card.scrollWidth > card.clientWidth + 1,
+    };
+  }`);
+  assert.equal(out.head, 'Autopilot stopped');
+  assert.equal(out.spinning, false);
+  assert.deepEqual(out.notes, [LEFT.note]);
+  assert.deepEqual(out.steps, ['Found 5 competitors', '–Reading reviews'], 'the step it was on is listed, stopped');
+  assert.deepEqual(out.buttons, [], 'no Show in Agent activity: no job runs it');
+  assert.equal(out.clipped, false);
+});

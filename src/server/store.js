@@ -218,9 +218,11 @@ const LOCK_REFRESH_MS = 2_000; // a holder refreshes at most this often, from ev
 const LOCK_WAIT_MS = 250;
 const held = new Map(); // project folder → { depth, owner, refreshed }, so a save inside a save does not wait on itself
 
-const alive = (pid) => {
+/** Whether a process with this id runs on this machine (one we may not signal still runs). */
+export const processAlive = (pid) => {
   try { process.kill(pid, 0); return true; } catch (error) { return error.code === 'EPERM'; }
 };
+const alive = processAlive;
 
 const readLock = (file) => {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } // gone, or half written
