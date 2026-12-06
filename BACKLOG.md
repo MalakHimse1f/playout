@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-209](work/PL-209/) | A concept change killed mid-swap leaves a mixed concept, and a stray .next/ can be committed | Serious bugs | Bug | Queued |
 | [PL-211](work/PL-211/) | Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply | Serious bugs | Bug | Queued |
 | [PL-153](work/PL-153/) | Transaction recovery can still lose or overwrite edits after a crash | Serious bugs | Bug | Queued |
 | [PL-154](work/PL-154/) | Phone builds can't be seen or merged from the desktop, and finish as Done regardless | Serious bugs | Bug | Queued |
@@ -136,6 +135,11 @@ Open work on the Playout web app.
 | [PL-380](work/PL-380/) | A Platforms answer with no targets effect never shows the note when the devices differ | Moderate bugs | Bug | Queued |
 | [PL-386](work/PL-386/) | Linking a chosen decision to a file that can't hold its answer is allowed | Moderate bugs | Bug | Queued |
 | [PL-393](work/PL-393/) | The opened-before-pinning flag is wrong for some gaps | Moderate bugs | Bug | Queued |
+| [PL-396](work/PL-396/) | A killed autopilot run says running forever | Moderate bugs | Bug | Queued |
+| [PL-397](work/PL-397/) | Make a demo writes the prototype directly and may mix with a concept change | Moderate bugs | Bug | Queued |
+| [PL-399](work/PL-399/) | Two Playouts on one project can settle each other's live swaps and runs | Moderate bugs | Bug | Queued |
+| [PL-400](work/PL-400/) | A swap that can't replace previous/ loses Undo without a word | Moderate bugs | Bug | Queued |
+| [PL-401](work/PL-401/) | An autopilot run that can't put its earlier concepts back hides them until the next start | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -227,6 +231,10 @@ Open work on the Playout web app.
 | [PL-392](work/PL-392/) | The project's feature list doesn't flag gaps opened before engineering references were pinned | Minor bugs | Bug | Queued |
 | [PL-394](work/PL-394/) | A stop in a gap of a gap citing a grandparent reference by its bare id is routed to the wrong owner | Minor bugs | Bug | Queued |
 | [PL-395](work/PL-395/) | Pane lists without bullets may not be read as lists by VoiceOver | Minor bugs | Bug | Queued |
+| [PL-398](work/PL-398/) | A folder swapped for a link between the write check and the write is still followed | Minor bugs | Bug | Queued |
+| [PL-402](work/PL-402/) | One corrupt file stops or skips start-up recovery for more than itself | Minor bugs | Bug | Queued |
+| [PL-403](work/PL-403/) | The autopilot swap doesn't retry when Windows reports a file busy | Minor bugs | Bug | Queued |
+| [PL-404](work/PL-404/) | File errors still carry local paths into job errors and Undo's error reply | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
