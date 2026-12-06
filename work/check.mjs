@@ -28,6 +28,7 @@ const types = new Map([
 let statuses = [...new Set([...LEGACY_STATUSES, ...SHARED_STATUSES])];
 let finished = ['Done', 'Installed', 'Deployed'];
 let customAnswers = false;
+const areas = ['Research', 'Decide', 'Scope', 'Layout', 'Spec', 'Backlog', 'Outcomes', 'Concept', 'Settings', 'General'];
 // With a Category column, every item.md carries the header lines (section 2) and rows run in category order.
 let categorized = false;
 const blocksOf = new Map();
@@ -237,7 +238,7 @@ if (parsed.header >= 0 && tableLines !== rowLines + 2) errors.push('BACKLOG.md: 
 const ids = new Set();
 let rank = 0, finishedSeen = null;
 for (const row of parsed.rows) {
-  const { id, title, type, status, category } = row;
+  const { id, title, type, area, status, category } = row;
   if (!id || !idPattern.test(id) || row.problems.some((p) => p.startsWith('row has'))) {
     errors.push('BACKLOG.md: invalid item row: ' + Object.values(row.cells).join(' | '));
     continue;
@@ -245,6 +246,7 @@ for (const row of parsed.rows) {
   if (ids.has(id)) errors.push(id + ': listed twice');
   ids.add(id);
   if (!title) errors.push(id + ': missing title');
+  if (!areas.includes(area)) errors.push(id + ': invalid area ' + area);
   if (!statuses.includes(status)) errors.push(id + ': invalid status ' + status);
   // Finished rows stay at the bottom (section 4); above them, rows run in category order (section 2).
   if (finished.includes(status)) finishedSeen ??= id;
