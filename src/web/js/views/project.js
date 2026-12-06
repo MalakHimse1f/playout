@@ -38,6 +38,9 @@ const ROUTES = [
   { id: 'standard', label: 'Full feature path', hint: 'Decisions, Scope and slices, as for a feature.' },
 ];
 
+// What the project page's mark on a waiting feature means, in its tooltip.
+const WAITS = 'Needs you: a linked backlog question is open';
+
 // ---------- the project ----------
 
 export function mount(root, { project: projectId }, { navigate }) {
@@ -153,12 +156,15 @@ export function mount(root, { project: projectId }, { navigate }) {
         const mine = past ? own.length : Math.max(0, own.indexOf(f.step));
         const label = past ?? stepModule(own[mine] ?? 'brief').label;
         const from = f.origin?.feature ? list.find((x) => x.id === f.origin.feature) : null;
-        return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, data: { k: `f-${f.id}`, v: `${f.updated ?? ''}|${f.title}|${f.step}` }, style: { '--i': i }, attrs: { role: 'row' } },
+        // Waiting on the person whatever step it reached: an Open question of a linked backlog item (PL-162).
+        const waits = f.waits ? WAITS : '';
+        return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, data: { k: `f-${f.id}`, v: `${f.updated ?? ''}|${f.title}|${f.step}|${waits}` }, style: { '--i': i }, attrs: { role: 'row' } },
           h('span.lst-t', h('strong', f.title), from ? h('span', `Gap in ${from.title}`) : null),
           h('span', h('span.tag', f.size ?? 'feature'), f.mode === 'single' ? h('span.tag.pj-one', 'one scenario') : null),
-          h('span.pj-reach', { title: `Reached ${label}` },
+          h('span.pj-reach', { title: `Reached ${label}${waits ? `. ${waits}` : ''}` },
             h('span.pj-dots', own.map((id, k) => h(`i${k < mine ? '.done' : k === mine ? '.at' : ''}`))),
-            h('span', label)),
+            h('span', label),
+            waits ? h('span.tag.ink.pj-wait', 'Needs you') : null),
           h('span.lst-n', f.updated ? relTime(f.updated) : ''));
       })));
     features.dataset.rows = '1';

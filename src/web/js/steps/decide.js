@@ -28,7 +28,7 @@ import { createSpecTree } from '../decide/spectree.js';
 import { askHere, setAskSubject } from '../ask.js';
 import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
-import { createLinked, linkedOpen } from '../decide/linked.js';
+import { createLinked } from '../decide/linked.js';
 import { pathWarning } from '../path-warn.js';
 
 const STAGES = ['facts', 'decisions'];
@@ -42,8 +42,9 @@ export default {
 
   status(view, state) {
     if (running(state)) return 'running';
-    // An Open D-NN of a linked backlog item waits on the person, whatever the feature's own state (PL-105).
-    if (view?.record && linkedOpen(view.record, state?.backlogs)) return 'needs you';
+    // An Open D-NN of a linked backlog item waits on the person, whatever the feature's own state (PL-105). The project
+    // page marks the feature by the same rule (PL-162).
+    if (view?.record && R.waitsOnPerson(view.record, state?.backlogs)) return 'needs you';
     if (!view?.has.facts) return 'empty';
     const record = view.record;
     const ready = view.factsReady?.ok ?? view.facts.every((f) => isReadyToContinue(record, f));

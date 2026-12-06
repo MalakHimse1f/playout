@@ -3,6 +3,7 @@
 // through the same Mac API as the phone, from the revision it was read at. Playout keeps no copy of it.
 // The server says who answers each file (`authority`, `writable`, `conflict`); this file only draws and sends.
 
+import { linkedItems } from '/core/record.js';
 import { api } from '../api.js';
 import { keepPlace, whenCalm } from '../live.js';
 import { h, relTime } from '../ui.js';
@@ -15,24 +16,6 @@ const keyOf = (item, d) => `${item.repo}|${item.id}|${d.id}`;
 const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 /** An unsaved answer in words: "option A, note: only coaches" or "your own words: ...". */
 const draftWords = (draft) => (draft.choice === 'Other' ? `your own words: ${draft.own ?? ''}` : `option ${draft.choice}${draft.note ? `, note: ${draft.note}` : ''}`);
-
-/** The items a record links: its own link, then each decision-level link's item, once each. */
-export function linkedTargets(record) {
-  const all = [record?.link, ...(record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)]
-    .filter((l) => l && typeof l.repo === 'string' && typeof l.item === 'string');
-  return [...new Map(all.map((l) => [`${l.repo}|${l.item}`, { repo: l.repo, item: l.item }])).values()];
-}
-
-/**
- * Whether a linked item has an Open D-NN file, from the backlogs already read (`state.backlogs`, by folder label).
- * A file this record answers (authority "record") is left out: Decide's own decision says whether it waits.
- */
-export function linkedOpen(record, backlogs) {
-  const ours = new Set((record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)
-    .filter((l) => l?.authority === 'record').map((l) => `${l.repo}|${l.item}|${l.decision}`));
-  return linkedTargets(record).some((t) => backlogs?.[t.repo]?.rows?.find((r) => r.id === t.item)?.decisions
-    ?.some((d) => d.open && !ours.has(`${t.repo}|${t.item}|${d.id}`)));
-}
 
 /**
  * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, outline, card, inspector }
@@ -51,7 +34,7 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
 
   async function refresh() {
     const n = ++asked;
-    const targets = linkedTargets(record());
+    const targets = linkedItems(record());
     loaded = JSON.stringify(targets);
     const next = await Promise.all(targets.map(async (t) => {
       try { return await deps.item(projectId(), t.item, t.repo); } catch (error) { return { repo: t.repo, id: t.item, decisions: [], error: error.message }; }
@@ -73,7 +56,7 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
     if (shown) whenCalm('linked', () => keepPlace(paint));
   }
   /** Read again when the record's links changed since the last read. */
-  const follow = () => { if (JSON.stringify(linkedTargets(record())) !== loaded) refresh(); };
+  const follow = () => { if (JSON.stringify(linkedItems(record())) !== loaded) refresh(); };
 
   const list = () => items.flatMap((item) => (item.decisions ?? []).map((d) => ({ key: keyOf(item, d), item, d })));
   const get = (key) => list().find((x) => x.key === key) ?? null;

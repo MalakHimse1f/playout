@@ -38,6 +38,7 @@ import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevisi
 import { readAutopilot, runAutopilot } from './autopilot.js';
 import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
+import { linkedBacklogs } from './repository.js';
 import { proposeBacklog, writeBacklog } from './concept-backlog.js';
 import { changeConcept, planChange, undoChange } from './concept-change.js';
 import { autopilotProblem, visualRoute } from '../core/autopilot.js';
@@ -175,10 +176,12 @@ function projectSummary({ dir, name }) {
 
 function projectDetail(dir, receipt) {
   const project = projectOf(dir);
-  const features = listFeatures(dir).map(({ id, title, updated }) => {
-    const record = readRecord(dir, id);
-    return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: R.currentStep(record, project.settings), steps: R.effectiveSteps(record, project.settings), updated };
-  });
+  const listed = listFeatures(dir).map((f) => ({ ...f, record: readRecord(dir, f.id) }));
+  // A feature waits on the person, whatever step it reached, by the rule Decide's step mark reads (PL-162).
+  const backlogs = linkedBacklogs(dir, listed.map((f) => f.record));
+  const features = listed.map(({ id, title, updated, record }) => ({
+    id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: R.currentStep(record, project.settings), steps: R.effectiveSteps(record, project.settings), waits: Boolean(R.waitsOnPerson(record, backlogs)), updated,
+  }));
   const { name, settings, projectMd, teamMd, repoAgentsMd, revision, revisions, absent, moveProblem } = project;
   // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.
   const folders = project.folders.map(({ label, path: where, dir: full, agentsMd }) => ({ label, path: where, dir: full, found: isFolder(full), agentsMd }));
