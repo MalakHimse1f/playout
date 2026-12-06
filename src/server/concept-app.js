@@ -14,6 +14,7 @@ import { AUTOPILOT_SHAPES, demoHtml, demoProblems } from '../core/autopilot.js';
 import { conceptOf } from '../core/concept.js';
 import { deviceSize } from './autopilot.js';
 import { block, guide, steering } from './prompt.js';
+import { dropChange } from './concept-kept.js';
 import { NEXT, RF, settleSwap, stageParts, swap } from './concept-swap.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore } from './stage.js';
 import { writeFileAtomic, writeTarget } from './store.js';
@@ -76,6 +77,7 @@ export function writeDemo(root, folder, html) {
  */
 export async function runConceptApp(ctx, { n, root, folder, concept, screens, spec }) {
   const started = Date.now();
+  dropChange(ctx.projectDir, ctx.featureId, n); // PL-408: Make a demo is the newer step, so a change's kept screens go
   const route = routeFor(ctx, 'visual');
   const core = await useCore(ctx);
   const run = { n, state: 'running', started: now(), now: [], steps: [{ id: 'read', label: `Read ${screens.length} screen${screens.length === 1 ? '' : 's'} and the spec`, state: 'done', worker: 'app' }] };

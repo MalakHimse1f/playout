@@ -180,7 +180,10 @@ async function sendChange(key, change, about) {
     const [p, f] = key.split('/');
     const reply = await request('POST', `/api/projects/${encodeURIComponent(p)}/features/${encodeURIComponent(f)}/concepts/${encodeURIComponent(about.ref)}/change`, { change, ...(el ? { el } : {}) });
     const els = reply.job?.request?.els ?? [];
-    Object.assign(entry, { state: 'running', job: jobId(reply), line: `Reworking ${about.label}${els.length ? `: ${els.join(', ')}` : ''}` });
+    // PL-408: a retry after a failed demo rebuild keeps the screens the last try checked and rebuilds only the demo.
+    const line = reply.job?.request?.demoOnly ? `Rebuilding only the demo of ${about.label}: its changed screens were checked by the last try`
+      : `Reworking ${about.label}${els.length ? `: ${els.join(', ')}` : ''}`;
+    Object.assign(entry, { state: 'running', job: jobId(reply), line });
     follow(key, entry);
   } catch (error) {
     Object.assign(entry, { state: 'refused', error: error.message });

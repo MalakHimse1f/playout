@@ -16,6 +16,9 @@
 // when it landed). Undo names the job it undoes, and is refused for any other: a change that is no longer the latest
 // cannot be undone from an old toast or Ask entry. The canvas and Ask read the same file (lastChange) to offer Undo.
 // PL-211: Make a demo clears previous/ through the same swap (concept-swap.js), so Undo is only ever for the latest step.
+//
+// PL-408: when the demo rebuild fails, the screens reply that passed its checks is kept on this machine
+// (concept-kept.js), so a retry of the same change on the same concept rebuilds only the demo.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -23,6 +26,7 @@ import { AUTOPILOT_SHAPES, demoHtml, drawProblems, elementIds } from '../core/au
 import { conceptOf } from '../core/concept.js';
 import { autopilotDir, deviceSize, settleRun } from './autopilot.js';
 import { APP_FILE, askDemo } from './concept-app.js';
+import { conceptBase, dropChange, keepChange, keptChange } from './concept-kept.js';
 import { NEXT, RF, has, settleSwap, stageParts, swap } from './concept-swap.js';
 import { inside, lastChange } from './concepts.js';
 import { block, guide, steering } from './prompt.js';
@@ -61,12 +65,33 @@ export function conceptFolder(projectDir, featureId, n) {
   return { folder, concept, screens: screens.map((s) => ({ ...s, html: html(s.id) })), app: app || null };
 }
 
-/** What the job starts from: the concept, and the elements it will mark. Null when the concept is not there. */
+const specOf = (folder) => (fs.existsSync(path.join(folder, 'spec.md')) ? fs.readFileSync(path.join(folder, 'spec.md'), 'utf8') : '');
+
+// Review of PL-211: the reply holds only the screens the change touches (a big concept may not fit one reply, which
+// is why drawing splits it, PL-208); the rest stay as drawn. Every check is made on the concept as it would be.
+const merged = (screens, value) => screens.map((s) => ({ ...s, html: value.screens.find((v) => v.id === s.id)?.html ?? s.html }));
+
+/**
+ * PL-408: the screens reply a failed demo rebuild kept for this change, when the concept is as it was when the reply
+ * was checked and the reply still passes the checks; else null.
+ */
+function keptScreens(projectDir, featureId, n, found, spec, change, els) {
+  if (!found.app) return null;
+  const value = keptChange(projectDir, featureId, n, { change, els, base: conceptBase(found, spec) });
+  return value && !drawProblems({ ...value, screens: merged(found.screens, value) }, found.screens).length ? value : null;
+}
+
+/**
+ * What the job starts from: the concept, and the elements it will mark. Null when the concept is not there.
+ * `demoOnly` when a retry will rebuild only the demo, from the screens the last try checked (PL-408).
+ */
 export function planChange(projectDir, featureId, n, change, picked) {
   const found = conceptFolder(projectDir, featureId, n);
   if (!found) return null;
   const ids = [...new Set([...found.screens.flatMap((s) => elementIds(s.html)), ...elementIds(found.app ?? '')])];
-  return { n: Number(n), name: found.concept.name, els: affectedElements(change, ids, picked) };
+  const els = affectedElements(change, ids, picked);
+  const demoOnly = Boolean(change) && Boolean(keptScreens(projectDir, featureId, n, found, specOf(found.folder), change, els));
+  return { n: Number(n), name: found.concept.name, els, ...(demoOnly ? { demoOnly } : {}) };
 }
 
 // What a change rewrites, concept.json last: the new revision shows once the rest is in. A concept with a working
@@ -152,17 +177,20 @@ export async function changeConcept(ctx, { n, change, els }) {
   const at = writerFor(ctx.projectDir, ctx.featureId, folder); // screens/, app/, previous/ and .next/: never a link
   try { guard(at); } catch (refused) { return { ok: false, error: `The change did not apply: ${refused.message}` }; }
   const shape = AUTOPILOT_SHAPES.draw;
-  const spec = fs.existsSync(path.join(folder, 'spec.md')) ? fs.readFileSync(path.join(folder, 'spec.md'), 'utf8') : '';
+  const spec = specOf(folder);
+  // PL-408: a retry of a change whose demo rebuild failed takes the screens the last try checked; any other change, or
+  // a concept changed since, drops them.
+  const kept = keptScreens(ctx.projectDir, ctx.featureId, n, found, spec, change, els);
+  if (!kept) dropChange(ctx.projectDir, ctx.featureId, n);
   const core = await useCore(ctx);
   const route = routeFor(ctx, 'visual');
   emit(ctx, 'stage-start', 'change', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
-  ctx.onEvent?.({ type: 'status', stage: 'change', text: `Reworking ${concept.name}${app ? ' and its prototype' : ''}${els.length ? `: ${els.join(', ')}` : ''}` });
-  // Review of PL-211: the reply holds only the screens the change touches (a big concept may not fit one reply, which
-  // is why drawing splits it, PL-208); the rest stay as drawn. Every check is made on the concept as it would be.
-  const merged = (value) => screens.map((s) => ({ ...s, html: value.screens.find((v) => v.id === s.id)?.html ?? s.html }));
-  const ask = await askForShape(ctx, {
+  ctx.onEvent?.({ type: 'status', stage: 'change', text: kept
+    ? `Rebuilding only the demo of ${concept.name}: its changed screens were checked by the last try`
+    : `Reworking ${concept.name}${app ? ' and its prototype' : ''}${els.length ? `: ${els.join(', ')}` : ''}` });
+  const ask = kept ? { ok: true, value: kept } : await askForShape(ctx, {
     label: `change ${n}`, route, system: `${steering()}\n\n${guide('stages/draw.md')}`, shape,
-    check: (value) => drawProblems({ ...value, screens: merged(value) }, screens),
+    check: (value) => drawProblems({ ...value, screens: merged(screens, value) }, screens),
     prompt: [
       block('Brief', ctx.record.brief.text),
       block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, direction: concept.direction, screens: screens.map(({ id, title }) => ({ id, title })) }),
@@ -174,14 +202,16 @@ export async function changeConcept(ctx, { n, change, els }) {
       block('output shape', core.describe(shape)),
     ].join('\n\n'),
   });
-  const asks = [ask];
+  const asks = kept ? [] : [ask];
+  // PL-408: checked screens are kept until the change lands, so a failed rebuild is retried alone.
+  const keeping = Boolean(kept) || (ask.ok && Boolean(app) && keepChange(ctx.projectDir, ctx.featureId, n, { change, els, base: conceptBase(found, spec), value: ask.value }));
   let demo = null;
   let demoError = null;
   if (ask.ok && app && !ctx.signal?.aborted) {
     // PL-211: the demo is rebuilt from the changed screens (in the concept's order) as Make a demo builds it; the agent
     // replies with the taps only, never the page.
-    const changed = merged(ask.value);
-    ctx.onEvent?.({ type: 'status', stage: 'change', text: `Rebuilding the demo of ${concept.name} from the changed screens` });
+    const changed = merged(screens, ask.value);
+    if (!kept) ctx.onEvent?.({ type: 'status', stage: 'change', text: `Rebuilding the demo of ${concept.name} from the changed screens` });
     const wiring = await askDemo(ctx, { label: `change ${n} demo`, route, core, concept, screens: changed, spec: ask.value.spec });
     asks.push(wiring);
     if (wiring.ok) demo = demoHtml(changed, wiring.value, concept.name);
@@ -190,7 +220,7 @@ export async function changeConcept(ctx, { n, change, els }) {
   const stopped = Boolean(ctx.signal?.aborted);
   let error = stopped ? null
     : !ask.ok ? `The change did not apply: ${ask.errors.at(-1) ?? 'no reply'}. ${concept.name} is as it was.`
-    : demoError ? `The change did not apply: the demo could not be rebuilt from the changed screens: ${demoError}. ${concept.name} is as it was.`
+    : demoError ? `The change did not apply: the demo could not be rebuilt from the changed screens: ${demoError}. ${concept.name} is as it was.${keeping ? ' Its changed screens are kept, so trying again rebuilds only the demo.' : ''}`
     : null;
   if (!error && !stopped) {
     try {
@@ -201,12 +231,15 @@ export async function changeConcept(ctx, { n, change, els }) {
         app: app ? demo : null,
         meta: { job: ctx.jobId ?? null, change, at: new Date().toISOString() },
       });
+      dropChange(ctx.projectDir, ctx.featureId, n);
     } catch (failed) {
       error = `The change did not apply: ${failed.message} ${afterFailure(concept.name, failed)}`;
     }
   }
-  const entry = recordRun(ctx, { stage: 'change', started, asks, ok: !stopped && !error, errors: error ? [error] : [] });
-  emit(ctx, 'stage-end', 'change', summary(entry));
+  // A retry stopped before its rebuild asked nothing, so it has no run to record.
+  const entry = asks.length ? recordRun(ctx, { stage: 'change', started, asks, ok: !stopped && !error, errors: error ? [error] : [],
+    ...(kept ? { note: 'only the demo was rebuilt: the changed screens were checked by the last try' } : {}) }) : null;
+  emit(ctx, 'stage-end', 'change', entry ? summary(entry) : 'Stopped');
   if (stopped) return { ok: false, error: `Stopped. ${concept.name} is as it was.` };
   if (error) return { ok: false, error };
   return { ok: true, result: { n, revision: (Number(concept.revision) || 1) + 1, els, ...(app ? { app: true } : {}) } };
@@ -236,5 +269,6 @@ export function undoChange(projectDir, featureId, n, job = null) {
     if (!error.unsettled) fs.rmSync(at(NEXT), RF);
     throw new StoreError(500, `Undo did not apply: ${error.message} ${afterFailure(found.concept.name, error)}`);
   }
+  dropChange(projectDir, featureId, n); // PL-408: screens kept for a retry were checked against the undone revision
   return { n: Number(n), revision: readJson(at('concept.json'), {}).revision ?? null };
 }

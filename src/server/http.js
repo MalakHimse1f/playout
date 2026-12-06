@@ -1815,7 +1815,7 @@ function createApp({ share, deps }) {
       if (!isText(change) || change.length > 4000) throw bad('Say the "change" in up to 4000 characters.');
       const plan = planChange(dir, f, request.params.n, change, typeof el === 'string' ? el : null);
       if (!plan) throw missing('There is no such concept.');
-      return featureJob(request, 'change', 'change', (ctx) => changeConcept(ctx, { ...plan, change }), { stage: 'change', n: plan.n, els: plan.els, change });
+      return featureJob(request, 'change', 'change', (ctx) => changeConcept(ctx, { ...plan, change }), { stage: 'change', n: plan.n, els: plan.els, change, ...(plan.demoOnly ? { demoOnly: true } : {}) });
     },
 
     /** Undo the last change to concept n: its files go back to the revision before. `job` names that change (PL-202). */

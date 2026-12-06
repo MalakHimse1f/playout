@@ -9,6 +9,7 @@ import test from 'node:test';
 import { demoHtml } from '../../src/core/autopilot.js';
 import { affectedElements, changeConcept, planChange, undoChange } from '../../src/server/concept-change.js';
 import { autopilotDir } from '../../src/server/autopilot.js';
+import { runConceptApp } from '../../src/server/concept-app.js';
 import { createFeature } from '../../src/server/pipeline.js';
 import { openContext } from '../../src/server/stage.js';
 import { makeFeature } from './helpers.js';
@@ -210,7 +211,7 @@ test('PL-211: taps that miss the changed screens are sent back, and a demo that 
   const before = files(1);
   const result = await changeConcept(ctx, { ...planChange(dir, id, '1', 'add a weekly view', null), change: 'add a weekly view' });
   assert.equal(result.ok, false);
-  assert.match(result.error, /^The change did not apply: the demo could not be rebuilt from the changed screens: .*weekly-view.*Runway is as it was\.$/);
+  assert.match(result.error, /^The change did not apply: the demo could not be rebuilt from the changed screens: .*weekly-view.*Runway is as it was\. Its changed screens are kept, so trying again rebuilds only the demo\.$/);
   assert.ok(agent.calls.filter((c) => c.stage === 'app').length > 1, 'the check went back to the agent');
   assert.deepEqual(files(1), before);
   assert.equal(fs.readFileSync(path.join(root, '1', 'app', 'index.html'), 'utf8'), APP);
@@ -373,4 +374,97 @@ test('review of PL-186: Undo puts app/ back exactly, every file in it, and leave
   assert.equal(fs.readFileSync(path.join(root, '1', 'app', 'data.json'), 'utf8'), '{"kept":true}', 'the change keeps what it does not rewrite');
   assert.deepEqual(undoChange(dir, id, '1'), { n: 1, revision: 1 });
   assert.deepEqual(tree(), before);
+});
+
+// PL-408: a change to a concept with a demo is two agent runs, the screens and then the demo's taps. When the rebuild
+// fails, the screens reply that passed its checks is kept on this machine, so a retry repeats only the rebuild.
+const STALE = { start: 'ledger', taps: [{ screen: 'ledger', el: 'weekly-view' }] }; // misses the changed screen
+async function failedRebuild(t) {
+  const rebuild = { works: false };
+  const feature = await threeConcepts(t, { draw: weekly, app: () => (rebuild.works ? WIRING : STALE) });
+  fs.mkdirSync(path.join(feature.root, '1', 'app'));
+  fs.writeFileSync(path.join(feature.root, '1', 'app', 'index.html'), APP);
+  const change = 'add a weekly view';
+  const first = await changeConcept(feature.ctx, { ...planChange(feature.dir, feature.id, '1', change, null), change });
+  assert.equal(first.ok, false);
+  const draws = () => feature.agent.calls.filter((c) => c.stage === 'draw').length;
+  assert.equal(draws(), 1);
+  return { ...feature, rebuild, change, first, draws };
+}
+
+test('PL-408: a retry after the demo rebuild failed runs only the demo rebuild, from the screens already checked', async (t) => {
+  const { ctx, dir, id, root, files, agent, events, rebuild, change, first, draws } = await failedRebuild(t);
+  assert.match(first.error, /Runway is as it was\. Its changed screens are kept, so trying again rebuilds only the demo\.$/);
+  assert.equal(JSON.parse(files(1)['concept.json']).revision, 1, 'nothing landed');
+  assert.deepEqual(fs.readdirSync(autopilotDir(dir, id)).sort(), ['concepts'], 'nothing is kept in the repository');
+  assert.equal(fs.existsSync(path.join(root, '1', '.next')), false);
+
+  rebuild.works = true;
+  const plan = planChange(dir, id, '1', change, null);
+  assert.equal(plan.demoOnly, true, 'the job says only the demo is rebuilt');
+  const apps = agent.calls.filter((c) => c.stage === 'app').length;
+  const retry = await changeConcept(ctx, { ...plan, change });
+  assert.equal(retry.ok, true, retry.error);
+  assert.equal(draws(), 1, 'the screens were not asked for again');
+  assert.equal(agent.calls.filter((c) => c.stage === 'app').length, apps + 1, 'only the demo was asked for');
+  assert.match(agent.calls.at(-1).prompt, /## screen ledger: Ledger\n<!doctype html>.*data-el="week-toggle"/, 'from the kept changed screen');
+  assert.ok(events.some((e) => e.text === 'Rebuilding only the demo of Runway: its changed screens were checked by the last try'));
+
+  assert.equal(fs.readFileSync(path.join(root, '1', 'app', 'index.html'), 'utf8'), demoHtml([{ ...LEDGER_SCREEN, html: WEEKLY }], WIRING, 'Runway'));
+  assert.match(files(1)['screens/ledger.html'], /data-el="week-toggle"/);
+  assert.match(files(1)['spec.md'], /### week-toggle/);
+  assert.equal(JSON.parse(files(1)['concept.json']).revision, 2);
+  assert.equal(fs.readFileSync(path.join(root, '1', 'previous', 'app', 'index.html'), 'utf8'), APP, 'Undo still has the revision before');
+  assert.equal(fs.existsSync(path.join(root, '1', '.next')), false, 'the swap finished whole');
+  assert.equal(planChange(dir, id, '1', change, null).demoOnly, undefined, 'the kept reply went with the change that landed');
+});
+
+test('PL-408: the kept screens do not survive a different change, an Undo, Make a demo or an edit to the screens', async (t) => {
+  const retried = async (feature) => {
+    feature.rebuild.works = true;
+    const plan = planChange(feature.dir, feature.id, '1', feature.change, null);
+    assert.equal(plan.demoOnly, undefined);
+    const result = await changeConcept(feature.ctx, { ...plan, change: feature.change });
+    assert.equal(result.ok, true, result.error);
+    assert.equal(feature.draws(), 2, 'the screens were asked for again');
+  };
+
+  await t.test('a different change', async (t) => {
+    const feature = await failedRebuild(t);
+    const other = 'add a weekly toggle';
+    const plan = planChange(feature.dir, feature.id, '1', other, null);
+    assert.equal(plan.demoOnly, undefined);
+    await changeConcept(feature.ctx, { ...plan, change: other }); // fails at the rebuild again, with its own screens
+    assert.equal(feature.draws(), 2);
+    feature.rebuild.works = true;
+    await retried({ ...feature, draws: () => feature.draws() - 1 });
+  });
+
+  await t.test('an edit to the screens since', async (t) => {
+    const feature = await failedRebuild(t);
+    fs.appendFileSync(path.join(feature.root, '1', 'screens', 'ledger.html'), '\n');
+    await retried(feature);
+  });
+
+  await t.test('Make a demo', async (t) => {
+    const feature = await failedRebuild(t);
+    const folder = path.join(feature.root, '1');
+    feature.rebuild.works = true;
+    const concept = JSON.parse(fs.readFileSync(path.join(folder, 'concept.json'), 'utf8'));
+    const made = await runConceptApp(feature.ctx, { n: 1, root: feature.root, folder, concept, screens: [{ ...LEDGER_SCREEN, html: LEDGER }], spec: SPEC });
+    assert.equal(made.ok, false, 'the taps miss the drawn screen'); // whatever it built, it is the newer step
+    await retried(feature);
+  });
+
+  await t.test('an Undo', async (t) => {
+    const feature = await failedRebuild(t);
+    feature.rebuild.works = true;
+    const landed = await changeConcept(feature.ctx, { ...planChange(feature.dir, feature.id, '1', 'make it weekly', null), change: 'make it weekly' });
+    assert.equal(landed.ok, true, landed.error);
+    feature.rebuild.works = false;
+    await changeConcept(feature.ctx, { ...planChange(feature.dir, feature.id, '1', feature.change, null), change: feature.change });
+    assert.equal(planChange(feature.dir, feature.id, '1', feature.change, null).demoOnly, true);
+    assert.ok(undoChange(feature.dir, feature.id, '1', feature.ctx.jobId ?? null));
+    assert.equal(planChange(feature.dir, feature.id, '1', feature.change, null).demoOnly, undefined);
+  });
 });

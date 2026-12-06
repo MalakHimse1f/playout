@@ -345,3 +345,32 @@ test('PL-397 the other way round: a change and an Undo are refused while Make a 
   assert.equal(fs.readFileSync(path.join(folder, 'screens', 'ledger.html'), 'utf8'), WEEK_SCREEN, 'the changed screens stay');
   assert.deepEqual(fs.readdirSync(folder).sort(), ['app', 'concept.json', 'screens', 'spec.md'], 'Make a demo is the latest step: no previous/, no .next/');
 });
+
+// PL-408: Ask's Try again is a new change job. After a failed demo rebuild it says it rebuilds only the demo, and does.
+test('PL-408 Retry after the rebuild failed: the retry job rebuilds only the demo and says so', async (t) => {
+  const rebuild = { works: false };
+  const stale = { start: 'ledger', taps: [{ screen: 'ledger', el: 'week-view' }] };
+  const { server, base, folder, agent, dir } = await drawnConcept(t, { draw: weekDraw, app: () => reply(rebuild.works ? WIRING : stale) });
+  fs.mkdirSync(path.join(folder, 'app'));
+  fs.writeFileSync(path.join(folder, 'app', 'index.html'), DEMO);
+  const change = async () => {
+    const started = await call(server, 'POST', `${base}/concepts/1/change`, { body: { change: 'add a week toggle' } });
+    assert.equal(started.status, 200, started.text);
+    return { request: started.json.job.request, job: await finished(server, started.json.job.id) };
+  };
+  const failed = await change();
+  assert.equal(failed.request.demoOnly, undefined);
+  assert.equal(failed.job.state, 'failed');
+  assert.match(failed.job.error, /Its changed screens are kept, so trying again rebuilds only the demo\.$/);
+  assert.equal(fs.readFileSync(path.join(folder, 'app', 'index.html'), 'utf8'), DEMO, 'the demo is as it was');
+  assert.equal(fs.readdirSync(dir, { recursive: true }).some((f) => String(f).includes('concept-changes')), false, 'nothing kept for the retry is in the project folder');
+
+  rebuild.works = true;
+  const retried = await change();
+  assert.equal(retried.request.demoOnly, true, 'the retry says it rebuilds only the demo');
+  assert.equal(retried.job.state, 'done', retried.job.error);
+  assert.ok(retried.job.events.some((e) => e.text === 'Rebuilding only the demo of Runway: its changed screens were checked by the last try'));
+  assert.equal(agent.calls.filter((c) => c.stage === 'draw').length, 1, 'the screens were asked for once');
+  assert.equal(fs.readFileSync(path.join(folder, 'app', 'index.html'), 'utf8'), demoHtml([{ id: 'ledger', title: 'Ledger', html: WEEK_SCREEN }], WIRING, 'Runway'));
+  assert.deepEqual(fs.readdirSync(folder).sort(), ['app', 'concept.json', 'previous', 'screens', 'spec.md'], 'the swap left no .next/');
+});
