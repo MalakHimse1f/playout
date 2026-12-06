@@ -137,10 +137,21 @@ export function activityButton(cleanups) {
   const time = h('span.act-bc', { hidden: true });
   const count = h('b.act-n', { hidden: true });
   const dot = h('i.act-dot', { hidden: true });
+  // A press on this control while the panel is open, opened by another control or a link: the popover's press-outside
+  // closes it before the click, and the click must not open it again. (A keyboard's click has no press, detail 0.)
+  let pressedOpen = false;
   const btn = h('button.btn.sm.quiet.act-btn', {
     type: 'button', attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
-    onclick: () => (panel ? panel.close() : openActivity(btn)),
+    onclick: (e) => {
+      const pressed = pressedOpen;
+      pressedOpen = false;
+      if (panel) panel.close();
+      else if (!(pressed && e.detail)) openActivity(btn);
+    },
   }, sign, title, time, count, dot);
+  const press = (e) => { pressedOpen = Boolean(panel) && btn.contains(e.target); }; // the window hears it before the popover does
+  addEventListener('pointerdown', press, true);
+  cleanups.push(() => removeEventListener('pointerdown', press, true));
   let spinning = null;
   let asked = false;
   let timer = null;
