@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta charset="utf-8"><title>PL-499 After a demo tap opens another screen, the spec follows the screen now shown</title><style>body{font:14px -apple-system,system-ui,sans-serif;background:#f4f4f4;color:#222;margin:24px}
+h1{font-size:16px}.state{margin:0 0 32px}.label{font:600 12px ui-monospace,monospace;color:#555;margin:0 0 8px}
+.f{background:#fff;border:1px solid #bbb;border-radius:10px;padding:16px;max-width:900px}
+.row{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap}
+.ph{width:180px;height:340px;border:2px solid #444;border-radius:26px;padding:12px;background:#fff;display:flex;flex-direction:column;gap:8px;position:relative}
+.ph b{font-size:13px}.l{height:10px;background:#ddd;border-radius:3px}.card{height:60px;background:#e6e6e6;border-radius:6px}
+.tap{position:absolute;right:14px;bottom:18px;border:2px solid #222;border-radius:18px;padding:6px 12px;background:#d4d4d4;font-size:12px}
+.tap::after{content:"";position:absolute;right:-8px;top:-8px;width:16px;height:16px;border-radius:50%;border:2px dashed #555}
+.spec{flex:1;min-width:240px;border:1px solid #bbb;border-radius:8px;padding:12px;background:#fafafa}
+.spec h2{font-size:15px;margin:0 0 4px}.t{color:#777;font-size:12px;margin:0 0 10px}.item{border-top:1px solid #ddd;padding:6px 0;font-size:13px}
+.hl{background:#e0e0e0;outline:2px solid #888;border-radius:4px;padding:2px 4px}</style></head><body>
+<h1>PL-499 After a demo tap opens another screen, the spec follows the screen now shown</h1>
+<section class="state"><p class="label">1. Before the tap: the demo shows Home, the spec shows Home</p><div class="f"><div class="row">
+<div class="ph"><b>Home</b><div class="card"></div><div class="l"></div><div class="l"></div><div class="l" style="width:60%"></div><span class="tap">Add</span></div>
+<div class="spec"><h2>Home</h2><p class="t">Screen spec</p><div class="item">Balance card: shows this month's total</div><div class="item">Entry list: newest first</div><div class="item">Add: opens Add entry</div></div>
+</div></div></section>
+<section class="state"><p class="label">2. After the tap on Add: the demo shows Add entry, the spec follows to Add entry</p><div class="f"><div class="row">
+<div class="ph"><b>Add entry</b><div class="l"></div><div class="l" style="height:28px;background:#eee;border:1px solid #ccc"></div><div class="l" style="height:28px;background:#eee;border:1px solid #ccc"></div><div class="l" style="height:28px;background:#eee;border:1px solid #ccc"></div><span style="position:absolute;right:14px;bottom:18px;border:1px solid #999;border-radius:18px;padding:6px 12px;font-size:12px">Save</span></div>
+<div class="spec"><h2>Add entry</h2><p class="t"><span class="hl">Opened from Add on Home</span></p><div class="item">Amount: required, numbers only</div><div class="item">Category: picked from a list</div><div class="item">Save: adds the entry and returns to Home</div></div>
+</div></div></section>
+</body></html>
