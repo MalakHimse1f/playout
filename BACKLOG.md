@@ -18,9 +18,9 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-135](work/PL-135/) | Backlog offers Review the build on an unbuilt slice | Serious bugs | Bug | Queued |
 | [PL-136](work/PL-136/) | Some slice tags say slice 1 until their first update | Serious bugs | Bug | Queued |
 | [PL-145](work/PL-145/) | Project page shows features at Scope or Visual as still deciding | Serious bugs | Bug | Queued |
+| [PL-258](work/PL-258/) | Slice 1's review shows as the current review in slice 2 | Serious bugs | Bug | Queued |
 | [PL-129](work/PL-129/) | Inserting a list item flags existing layout problems as new | Serious bugs | Bug | Queued |
 | [PL-130](work/PL-130/) | Reloading the profile view drops focus and typed corrections | Serious bugs | Bug | Queued |
 | [PL-131](work/PL-131/) | Skipped-step requests carry into the next slice | Serious bugs | Bug | Queued |
@@ -117,6 +117,8 @@ Open work on the Playout web app.
 | [PL-255](work/PL-255/) | Outcomes delivery leaves out work stamped exactly at the round start | Minor bugs | Bug | Queued |
 | [PL-256](work/PL-256/) | Records with a round missing its start time split runs and exceptions by different rules | Minor bugs | Bug | Queued |
 | [PL-254](work/PL-254/) | Fix-round allowance and Outcomes round spend are tested only by reading source text | Minor bugs | Bug | Queued |
+| [PL-259](work/PL-259/) | A slice with no work orders shows Review the build disabled | Minor bugs | Bug | Queued |
+| [PL-257](work/PL-257/) | playout review on the command line runs on a slice with nothing built | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
