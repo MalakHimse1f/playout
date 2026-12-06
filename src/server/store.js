@@ -1218,7 +1218,8 @@ function realOrFuture(p) {
 export function writeTarget(root, file) {
   const base = path.resolve(root);
   const full = path.resolve(base, file);
-  const refuse = () => new StoreError(400, `Playout does not write in ${path.relative(base, path.dirname(full)) || path.basename(base)}: it is a link, or leads out of ${path.basename(base)}/.`);
+  // The folder is named with forward slashes on every system, as the rest of the message names it.
+  const refuse = () => new StoreError(400, `Playout does not write in ${path.relative(base, path.dirname(full)).split(path.sep).join('/') || path.basename(base)}: it is a link, or leads out of ${path.basename(base)}/.`);
   if (full === base || !insideDir(base, full)) throw refuse();
   let real;
   try {

@@ -4,6 +4,9 @@
 // each goes, and canned texts a tap changes); Playout builds the page from the drawn screens and that wiring.
 // It runs on the Visual design agent, as drawing does, and tells the job what it is doing in the shape of autopilot's
 // live list. It writes nothing but that one file in the concept's folder (and the run's entry, as every agent run does).
+// PL-211: it writes through the one swap a change and Undo use (concept-swap.js), which clears previous/: the rebuilt
+// demo is the latest step, so Undo is no longer offered for the change before it and cannot drop the rebuild. A change
+// to a concept with a demo rebuilds it the same way (askDemo).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -11,6 +14,7 @@ import { AUTOPILOT_SHAPES, demoHtml, demoProblems } from '../core/autopilot.js';
 import { conceptOf } from '../core/concept.js';
 import { deviceSize } from './autopilot.js';
 import { block, guide, steering } from './prompt.js';
+import { NEXT, RF, settleSwap, stageParts, swap } from './concept-swap.js';
 import { askForShape, emit, now, recordRun, routeFor, summary, useCore } from './stage.js';
 import { writeFileAtomic, writeTarget } from './store.js';
 
@@ -26,6 +30,43 @@ export function appTarget(root, folder) {
     const target = writeTarget(root, path.join(folder, APP_FILE));
     return fs.statSync(path.dirname(target), { throwIfNoEntry: false })?.isDirectory() === false ? null : target;
   } catch { return null; }
+}
+
+/**
+ * Asks the agent for the taps that tie `screens` into a demo (PL-208), checked against those screens: Make a demo asks
+ * with the drawn screens, a change (PL-211) with the screens it just changed. Returns the ask; demoHtml builds the page.
+ */
+export function askDemo(ctx, { label = 'app', route, core, concept, screens, spec }) {
+  return askForShape(ctx, {
+    label, route, system: `${steering()}\n\n${guide('stages/app.md')}`, shape: AUTOPILOT_SHAPES.demo,
+    check: (value) => demoProblems(value, screens),
+    prompt: [block('Brief', ctx.record.brief.text),
+      block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, direction: concept.direction }),
+      block('device', deviceSize(conceptOf(ctx.record)?.primary ?? 'iphone/portrait')),
+      ...screens.map((s) => block(`screen ${s.id}: ${s.title}`, s.html)),
+      block('spec', spec),
+      block('output shape', core.describe(AUTOPILOT_SHAPES.demo))].join('\n\n'),
+  });
+}
+
+/**
+ * Writes the demo into the concept's app/ through the one swap (PL-211), all or nothing, through no link: other files
+ * in app/ stay, and previous/ goes once the new demo is in. Throws (a StoreError for a link) and leaves the concept as
+ * it was when the disk refuses.
+ */
+export function writeDemo(root, folder, html) {
+  const at = (file) => writeTarget(root, path.join(folder, file));
+  for (const dir of ['app', 'previous', NEXT]) at(path.join(dir, '-'));
+  settleSwap(at); // a change or Undo interrupted earlier first
+  try {
+    stageParts(at, ['app']);
+    writeFileAtomic(at(`${NEXT}/${APP_FILE}`), html);
+    fs.mkdirSync(at(`${NEXT}/old`)); // where the demo it replaces goes, until the swap is made
+    swap(at, 'demo', ['app']);
+  } catch (error) {
+    if (!error.unsettled) fs.rmSync(at(NEXT), RF);
+    throw error;
+  }
 }
 
 /**
@@ -46,22 +87,16 @@ export async function runConceptApp(ctx, { n, root, folder, concept, screens, sp
   run.now = [{ worker: 'app', label: building, since: now() }];
   tell(building);
 
-  const primary = conceptOf(ctx.record)?.primary ?? 'iphone/portrait';
-  const ask = await askForShape(ctx, {
-    label: 'app', route, system: `${steering()}\n\n${guide('stages/app.md')}`, shape: AUTOPILOT_SHAPES.demo,
-    check: (value) => demoProblems(value, screens),
-    prompt: [block('Brief', ctx.record.brief.text),
-      block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, direction: concept.direction }),
-      block('device', deviceSize(primary)),
-      ...screens.map((s) => block(`screen ${s.id}: ${s.title}`, s.html)),
-      block('spec', spec),
-      block('output shape', core.describe(AUTOPILOT_SHAPES.demo))].join('\n\n'),
-  });
+  const ask = await askDemo(ctx, { route, core, concept, screens, spec });
   const stopped = Boolean(ctx.signal?.aborted);
   const target = ask.ok && !stopped ? appTarget(root, folder) : null; // checked again right before writing
-  const ok = Boolean(target);
-  if (ok) writeFileAtomic(target, demoHtml(screens, ask.value, concept.name));
+  let refused = null;
+  if (target) {
+    try { writeDemo(root, folder, demoHtml(screens, ask.value, concept.name)); } catch (error) { refused = error; }
+  }
+  const ok = Boolean(target) && !refused;
   const error = ok ? undefined : stopped ? 'Stopped'
+    : refused ? `The prototype was not written: ${refused.message}`
     : ask.ok ? 'The prototype was not written: app/ in the concept folder is a link or not a folder.'
     : `The prototype could not be built: ${ask.errors.at(-1) ?? 'no reply'}`;
   Object.assign(run.steps[1], { state: ok ? 'done' : stopped ? 'stopped' : 'failed', label: ok ? `Built concept ${n}: ${concept.name} as a clickable demo` : building });
