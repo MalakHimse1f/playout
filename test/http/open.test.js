@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 
+import { PROJECT_GITIGNORE } from '../../src/core/project-files.js';
 import { startServer } from '../../src/server/http.js';
 import { listProjects } from '../../src/server/store.js';
 import { makeFeature, projectFiles, tempDir, useHome, write } from '../server/helpers.js';
@@ -40,6 +41,9 @@ test('the habit-tracker sample serves as shipped and leaves its files unchanged'
   const [project] = (await call(server, 'GET', '/api/projects')).json;
   assert.equal(project.name, 'Habit tracker');
   for (const page of ['', '/history', '/outcomes', '/sizing']) assert.equal((await call(server, 'GET', `/api/projects/${project.id}${page}`)).status, 200);
+  // It ships the .gitignore Playout offers now, so it is not offered an update that would change the Playout checkout (PL-143).
+  assert.equal(fs.readFileSync(path.join(dir, '.playout', '.gitignore'), 'utf8'), PROJECT_GITIGNORE);
+  assert.equal((await call(server, 'GET', `/api/projects/${project.id}`)).json.olderGitignore, undefined);
   assert.equal(git('status', '--porcelain', '--untracked-files=all'), '');
 });
 
