@@ -147,7 +147,9 @@ const fence = (lines) => ['```', ...lines, '```'];
 /**
  * The text a person copies for one work order.
  * where: the files on this machine, { order, wires, spec, review, code: [{ label, dir }], project, updates, command },
- * each written fresh before the copy. Without it (a visitor, or files that could not be written) the order is
+ * each written fresh before the copy. With `outOfDate` (the order's file, which could not be written again) in place
+ * of `order`, the order is written into the text and the file is said to be out of date (PL-169). Without it (a
+ * visitor, or files that could not be written) the order is
  * written into the text, and the rest is named inside the project's `.playout` folder.
  * drawn: the current picture files in the feature's wires folder, by name; stale: those there that are older than the
  * layout. A drawing in neither is said to be missing, one in stale to be out of date.
@@ -163,7 +165,9 @@ export function renderHandoff(record, settings, orderId, { state, where = null, 
   const gaps = [linked.includes(NOT_RENDERED) && 'some did not render', linked.includes(OUT_OF_DATE) && 'some are out of date'].filter(Boolean);
   const read = where
     ? [
-      `- The work order: ${where.order}. It says what a person should be able to do and see, what not to build, and when it is done.`,
+      where.outOfDate
+        ? `- The work order is below. Its file, ${where.outOfDate}, is out of date: Playout could not write it again, so do not follow that file. The order says what a person should be able to do and see, what not to build, and when it is done.`
+        : `- The work order: ${where.order}. It says what a person should be able to do and see, what not to build, and when it is done.`,
       order.screens.length ? `- The drawings it names: ${where.wires}${gaps.length ? ` (${gaps.join(' and ')}, and the work order says which)` : ''}` : null,
       where.spec ? `- The spec of the whole feature: ${where.spec}` : null,
       where.review ? `- The last review: ${where.review}` : null,
@@ -198,6 +202,7 @@ export function renderHandoff(record, settings, orderId, { state, where = null, 
     `If a line of the order is wrong or cannot work, do not edit the order. Report it as its last section says, in \`${REPORT_FOLDER}/\`${where?.command ? ` or with \`${where.command} report\`` : ''}.`,
   ];
   if (!where) lines.push('', '## The work order', '', renderOrder(record, settings, orderId, { wires: `${out}/wires`, drawn, stale }));
+  else if (where.outOfDate) lines.push('', '## The work order', '', renderOrder(record, settings, orderId, { wires: where.wires.replace(/[\\/]+$/, ''), drawn, stale }));
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`;
 }
 

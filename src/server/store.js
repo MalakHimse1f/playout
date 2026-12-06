@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { canReadCode } from '../core/discovery.js';
+import { writeFailureWords } from '../core/legible.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import {
@@ -928,14 +929,6 @@ function linkDrafted(dir, given) {
 // Why the last write of a view failed, by file, until one succeeds: an error code, never the message (it names a path).
 const viewFailures = new Map();
 
-const failureWords = (code) => ({
-  EACCES: 'Playout may not write it: the file or its folder is read-only',
-  EPERM: 'Playout may not write it: the file or its folder is read-only',
-  EBUSY: 'another program has the file open',
-  ENOSPC: 'the disk is full',
-  EROFS: 'the disk is read-only',
-}[code] ?? `Playout could not write it (${code ?? 'unknown error'})`);
-
 /**
  * Where one of `record`'s view links stands, or null when it cannot be written at all: { file, now, plan } with the
  * file's text now (null when there is none yet) and what it should say (planView). A file the backlog answers, one
@@ -1006,7 +999,7 @@ export function viewProblem(dir, link, text) {
     if (view.plan.problem) return { open: true, why: view.plan.problem };
     if (view.plan.text === text) return null;
     const code = viewFailures.get(path.resolve(view.file));
-    return { open: false, why: code !== undefined ? failureWords(code) : 'it was changed since Playout wrote it, and the next save of the feature writes it again' };
+    return { open: false, why: code !== undefined ? writeFailureWords(code) : 'it was changed since Playout wrote it, and the next save of the feature writes it again' };
   } catch {
     return null;
   }

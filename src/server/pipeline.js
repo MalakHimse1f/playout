@@ -7,6 +7,7 @@ import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_FILE, renderPrototype } from './prot
 import { discoveryChoices, discoveryProblem } from '../core/discovery.js';
 import { workspace } from './folders.js';
 import { conceptOf } from '../core/concept.js';
+import { writeFailureWords } from '../core/legible.js';
 import { featureTargetStates } from '../core/targets.js';
 import { effectiveSteps, sliceNumber } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
@@ -323,35 +324,84 @@ export async function rebuildOutputs(dir, deps) {
   return rebuilt;
 }
 
+// The order files Playout could not write as the record now gives them, by name, with the system's error code: kept on
+// this Mac beside its manifest, never in the repository (PL-169).
+const OUT_OF_DATE_FILE = 'orders-out-of-date.json';
+
+/** The code to put in plain words: a folder where the file should be is said as such on every system. */
+function failureCode(error, target) {
+  try { if (fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) return 'EISDIR'; } catch { /* as the error says */ }
+  return error.code ?? null;
+}
+
 /**
  * Writes the work orders into out/orders/, each linking only the drawings the wires folder has. With `existing`
  * (pictures redrawn outside an export, as the review does), only orders already on disk are written again.
+ * The one writer of order files (an export, a rebuild, a review): a file that cannot be written or removed is left as
+ * it is and the others are still written (PL-169). The manifest is saved whatever happened, so a file Playout did
+ * write is never later taken for a hand edit. Returns the files left out of date, [{ file, order, code }], and keeps
+ * them on this Mac (ordersOutOfDate) until a write succeeds. Only a failed file system call is caught: a bug
+ * rendering an order still throws.
  */
 export function writeOrders(ctx, core, { existing = false } = {}) {
   const { project } = ctx;
   const record = { ...ctx.record, kitWork: kitMetadata(featureKit(project, ctx.record)) };
-  if (!record.stage.plan) return;
+  if (!record.stage.plan) return [];
   const file = (name) => path.join(folders(ctx).out, name);
   // Playout owns only the order files it wrote, by name and bytes, as its manifest on this Mac says. One that
   // left the plan is removed if it is still as written; anything else in orders/ (a saved snapshot, a note, an
   // order edited by hand, a file a clone brought) is kept.
-  const manifest = path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', 'generated.json');
+  const local = path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out');
+  const manifest = path.join(local, 'generated.json');
   const owned = readJson(manifest, {}) ?? {};
-  const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
-  for (const [rel, sha] of Object.entries(owned)) {
-    if (ids.has(rel)) continue;
-    const bytes = fs.existsSync(file(rel)) ? fs.readFileSync(file(rel)) : null;
-    if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
-    delete owned[rel];
+  const failed = new Map(); // rel -> the system's error code
+  const attempt = (rel, change) => {
+    try {
+      change();
+    } catch (error) {
+      if (!error.syscall) throw error;
+      failed.set(rel, failureCode(error, file(rel)));
+    }
+  };
+  try {
+    const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
+    for (const [rel, sha] of Object.entries(owned)) {
+      if (ids.has(rel)) continue;
+      attempt(rel, () => {
+        const bytes = fs.statSync(file(rel), { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(file(rel)) : null;
+        if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
+        delete owned[rel]; // kept when it could not be removed: removed by the next write
+      });
+    }
+    const { drawn, stale } = wirePictures(ctx);
+    for (const order of record.stage.plan.orders) {
+      const rel = `orders/${order.id}.md`;
+      if (existing && !fs.existsSync(file(rel))) continue;
+      const text = core.renderOrder(record, project.settings, order.id, { drawn, stale });
+      attempt(rel, () => {
+        writeFileAtomic(file(rel), text);
+        owned[rel] = digest(text);
+      });
+    }
+  } finally {
+    writeJson(manifest, owned);
+    if (failed.size) writeJson(path.join(local, OUT_OF_DATE_FILE), Object.fromEntries(failed));
+    else fs.rmSync(path.join(local, OUT_OF_DATE_FILE), { force: true });
   }
-  const { drawn, stale } = wirePictures(ctx);
-  for (const order of record.stage.plan.orders) {
-    if (existing && !fs.existsSync(file(`orders/${order.id}.md`))) continue;
-    const text = core.renderOrder(record, project.settings, order.id, { drawn, stale });
-    writeFileAtomic(file(`orders/${order.id}.md`), text);
-    owned[`orders/${order.id}.md`] = digest(text);
-  }
-  writeJson(manifest, owned);
+  const left = [...failed].map(([rel, code]) => ({ file: path.basename(rel), order: path.basename(rel, '.md'), code }));
+  for (const { file: name, code } of left) emit(ctx, 'note', 'export', `the work order ${name} was not written again: ${writeFailureWords(code)}`);
+  return left;
+}
+
+/**
+ * The feature's order files that are out of date because Playout could not write them again, as the last write of
+ * its orders left them: [{ file, order, why }], why in plain words (never a path or the system's message).
+ */
+export function ordersOutOfDate(dir, featureId) {
+  let marks;
+  try { marks = readJson(path.join(localFeatureDir(dir, featureId), 'out', OUT_OF_DATE_FILE), {}); } catch { return []; }
+  if (!marks || typeof marks !== 'object' || Array.isArray(marks)) return [];
+  return Object.entries(marks).map(([rel, code]) => ({ file: path.basename(rel), order: path.basename(rel, '.md'), why: writeFailureWords(code) }));
 }
 
 /** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */

@@ -1,6 +1,7 @@
 // The right pane of the Spec: the ready check first and always, then the hand-off for the seat you are in,
 // then the files. The check itself comes from record.js; nothing here decides whether a line passes.
 
+import { asSentence } from '/core/legible.js';
 import { conceptLayoutCurrent, settingsForSlice, sliceNumber, templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
@@ -37,6 +38,17 @@ const FILES = [
   ['out/mapped-orders.json', 'Work orders with mapped fields'],
   ['out/mapped-orders.md', 'Work orders in the playbook format'],
 ];
+
+/**
+ * The feature's order files Playout could not write again, from the feature's `ordersOutOfDate`: they say what an
+ * earlier plan said, so the feature shows its orders are out of date, each file with why in plain words (PL-169).
+ */
+export function ordersOutOfDateNote(stale) {
+  if (!stale?.length) return null;
+  return h('p.sp-err', h('b', `${plural(stale.length, 'work order')} out of date. `),
+    stale.map((o) => `${o.file} was not written again. ${asSentence(o.why)} `).join(''),
+    'Export again once that is fixed. An order copied from the Backlog carries its current text.');
+}
 
 export const dayOf = (at) => {
   const t = Date.parse(at);
@@ -203,6 +215,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
     const have = FILES.filter(([p]) => files.includes(p) && (p !== 'out/prototype.html' || (conceptLayoutCurrent(view.record, s.project?.settings) && s.feature?.prototypeRevision === view.specVersion)));
     const orders = files.filter((p) => p.startsWith('out/orders/'));
     const wires = files.filter((p) => p.startsWith('out/wires/'));
+    const stale = s.feature.ordersOutOfDate ?? [];
     const owner = s.me?.owner !== false;
     const link = (path, label, note) => h('li', h('a', { href: fileUrl(s, path), target: '_blank', rel: 'noopener' }, h('code', label)), note ? h('span', note) : null);
     const orderName = (path) => {
@@ -226,7 +239,8 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
         ? [
           h('p.sp-same', exported.same === false ? 'The spec file is older than what is on screen.' : exported.same ? 'The spec file matches what is on screen.' : 'In the feature folder:'),
           h('ul.sp-files', have.map(([p, note]) => link(p, p.slice(4), note))),
-          orders.length ? details('orders', plural(orders.length, 'work order'), h('ul.sp-files', orders.map((p) => link(p, p.slice(11), orderName(p))))) : null,
+          orders.length ? details('orders', plural(orders.length, 'work order'), h('ul.sp-files', orders.map((p) => link(p, p.slice(11), [orderName(p), stale.some((o) => o.file === p.slice(11)) ? 'out of date' : ''].filter(Boolean).join(' · '))))) : null,
+          ordersOutOfDateNote(stale),
           wires.length ? details('wires', plural(wires.length, 'wireframe picture'), h('ul.sp-files', wires.map((p) => link(p, p.slice(10))))) : null,
         ]
         : h('p', concept ? 'Export saves the spec, scenarios and any drawings in this project.' : 'Nothing is exported yet. Export writes the spec, the scenarios, the agent brief, the backlog and the wireframe pictures into the feature folder.'),
@@ -249,7 +263,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
     const { state: s, view, text, exported } = data;
     const seat = s.me?.seat ?? 'lead';
     const act = nextAct(ctx, view, seat, acts, s.project?.settings);
-    const key = JSON.stringify([view.ready, view.record.handoff, view.record.profilePendingCorrection, view.record.departures, seat, s.me?.owner, s.feature.files, exported, view.specVersion, view.record.comments, Boolean(text), view.scenarios[1].length, act?.label]);
+    const key = JSON.stringify([view.ready, view.record.handoff, view.record.profilePendingCorrection, view.record.departures, seat, s.me?.owner, s.feature.files, s.feature.ordersOutOfDate, exported, view.specVersion, view.record.comments, Boolean(text), view.scenarios[1].length, act?.label]);
     if (key === painted) return;
     const first = painted === '';
     painted = key;

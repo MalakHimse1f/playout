@@ -1,5 +1,6 @@
 // Legible text, shared by the Visual step's device sample, the prototype and the visual direction check (PL-147):
-// the text color that reads on a fill, and a font-family list kept as a list CSS can use.
+// the text color that reads on a fill, and a font-family list kept as a list CSS can use. Also the plain words for a
+// file Playout could not write (PL-168, PL-169).
 // No dependencies beyond color.js, so it loads in Node and in the browser alike.
 
 import { contrast } from './color.js';
@@ -43,3 +44,20 @@ export function fontStack(family) {
   if (!names.some((name) => GENERIC.has(name.toLowerCase()))) css.push('system-ui', 'sans-serif');
   return css.join(',');
 }
+
+/**
+ * Why a file could not be written, in plain words, from the system's error code: never the system's message, which
+ * names the file's full path on this machine. Said of one file ("it").
+ */
+export const writeFailureWords = (code) => ({
+  EACCES: 'Playout may not write it: the file or its folder is read-only',
+  EPERM: 'Playout may not write it: the file or its folder is read-only',
+  EBUSY: 'another program has the file open',
+  ENOSPC: 'the disk is full',
+  EROFS: 'the disk is read-only',
+  EISDIR: 'a folder has the name the file needs',
+  ENOTDIR: 'a file has the name of a folder it needs',
+}[code] ?? `Playout could not write it (${code ?? 'unknown error'})`);
+
+/** Words as a sentence of their own: "a folder has the name the file needs" gives "A folder has the name the file needs." */
+export const asSentence = (words) => (words ? `${words[0].toUpperCase()}${words.slice(1)}.` : '');
