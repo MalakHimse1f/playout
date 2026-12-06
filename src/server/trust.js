@@ -7,7 +7,8 @@ import path from 'node:path';
 
 import { visibleCommand } from '../core/command-text.js';
 import { AGENT_CONFIG_KEY, agentConfigsIn, loadsProjectConfig } from './agent-config.js';
-import { foldersFound, playoutHome, readJson, writeFileAtomic } from './store.js';
+import { foldersFound, listFeatures, playoutHome, readJson, writeFileAtomic } from './store.js';
+import { onSpace, readSpace } from './work-trees.js';
 
 export { visibleCommand };
 
@@ -144,11 +145,28 @@ function providersNamed(...values) {
   return [...found];
 }
 
-/** The agent settings in the project's folders, or above them in their repository: [{ file, key }]. */
-export const projectAgentConfigs = (project) => agentConfigsIn(foldersFound(project).map((f) => f.dir));
+/**
+ * The folders of the project's features' work trees (PL-047), where their builds' and reviews' agents work. They can
+ * hold agent settings the project's folders do not: an earlier build's agent may have left some there, and a work
+ * tree has the last commit's files, not uncommitted or ignored ones.
+ */
+function treeFolders(project) {
+  let features;
+  try { features = listFeatures(project.dir); } catch { return []; }
+  return features.flatMap(({ id }) => {
+    const space = readSpace(project.dir, id);
+    return space ? foldersFound(onSpace(project, space)).map((f) => f.dir) : [];
+  });
+}
 
 /**
- * The agent settings in the project's folders that an agent it chose could load and the owner has not trusted
+ * The agent settings in the project's folders and its features' work trees, or above them in their repository:
+ * [{ file, key }].
+ */
+export const projectAgentConfigs = (project) => agentConfigsIn([...foldersFound(project).map((f) => f.dir), ...treeFolders(project)]);
+
+/**
+ * The agent settings in the project's folders and work trees that an agent it chose could load and the owner has not trusted
  * (PL-316), as commandsHold lists them: { where: 'agent-config', command: <key>, file }, `file` named from the
  * project's folder when it is inside it. None when every agent the project or `crew` names ignores a folder's own
  * settings, as Claude and Codex do.
@@ -160,7 +178,10 @@ export function untrustedProjectAgentConfigs(project, crew) {
     const rel = path.relative(project.dir, file);
     return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : file;
   };
-  return projectAgentConfigs(project).filter((c) => !trusted.has(c.key)).map((c) => ({ where: 'agent-config', command: c.key, file: named(c.file) }));
+  const listed = new Set(); // the same content in the folder and its work tree is one thing to trust
+  return projectAgentConfigs(project)
+    .filter((c) => !trusted.has(c.key) && !listed.has(c.key) && listed.add(c.key))
+    .map((c) => ({ where: 'agent-config', command: c.key, file: named(c.file) }));
 }
 
 const listed = (commands) => commands.map((c) => (c.where === 'agent-config' ? `the agent settings in ${c.file}` : visibleCommand(c.command))).join(', ');
