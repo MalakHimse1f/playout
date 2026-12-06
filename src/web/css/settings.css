@@ -479,10 +479,6 @@ dl.hs-evidence { display: grid; grid-template-columns: auto minmax(0, 1fr); gap:
 .su-run-h { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: var(--fs-s); }
 .su-run-h .btn { margin-left: auto; }
 .su-clock { font-size: var(--fs-xs); color: var(--t3); }
-.su-pulse { display: inline-flex; gap: 3px; }
-.su-pulse i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink); animation: breathe .8s ease-in-out infinite alternate; }
-.su-pulse i:nth-child(2) { animation-delay: .18s; }
-.su-pulse i:nth-child(3) { animation-delay: .36s; }
 .su-run blockquote { font-size: var(--fs-s); line-height: 1.5; color: var(--t2); padding: 8px 11px; border-radius: var(--r-m); background: var(--f1); overflow-wrap: anywhere; max-height: 72px; overflow: auto; }
 .su-lines { font: 400 var(--fs-xs)/1.7 var(--mono); color: var(--t3); min-height: 40px; }
 .su-lines li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: rise .4s var(--glide) backwards; }

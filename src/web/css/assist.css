@@ -377,8 +377,8 @@
 .ak-fold:hover { border-color: var(--ink); }
 .ak-fold span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ak-fold small { flex: none; font-size: var(--fs-xs); color: var(--t3); }
-.ak-e .su-pulse { flex: none; }
 .ak-wait { display: flex; align-items: baseline; gap: 10px; font-size: var(--fs-s); line-height: 1.45; color: var(--t2); overflow-wrap: anywhere; }
+.ak-wait > .wk-spin { align-self: center; }
 .ak-run { display: flex; flex-direction: column; gap: 9px; }
 .ak-run-f { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .ak-clock { font: 500 var(--fs-xs) var(--mono); color: var(--t3); }

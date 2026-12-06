@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CATEGORIES, LEGACY_STATUSES, SHARED_STATUSES, headerLinesOf, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
+import { CATEGORIES, HEADER_KEYS, LEGACY_STATUSES, SHARED_STATUSES, headerLinesOf, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
 
 const work = path.dirname(fileURLToPath(import.meta.url));
 const backlog = fs.readFileSync(path.join(work, '..', 'BACKLOG.md'), 'utf8');
@@ -126,6 +126,8 @@ function isLight(item, id, title, type) {
 function checkHeader(id, item, category) {
   if (!categorized) return;
   const head = headerLinesOf(item);
+  const order = Object.keys(head).map((key) => HEADER_KEYS.indexOf(key));
+  if (order.some((at, i) => i && at < order[i - 1])) errors.push(id + ': item.md header lines must run in this order: ' + HEADER_KEYS.join(', '));
   if (head.Category !== category) errors.push(id + ': item.md needs "Category: ' + category + '" right after the type line');
   if (!head.Serves) errors.push(id + ': item.md needs a "Serves: <goal>" line');
   if (!head.Changes) errors.push(id + ': item.md needs a "Changes: <screen>/<region>" or "Changes: flow <name>" line');

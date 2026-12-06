@@ -167,7 +167,7 @@ function foldersCleanupWords(c, commits) {
   return `${kept}${[...each, ...plain].join(' ')} Your own changes were not touched.`;
 }
 
-// ---------- the job strip's words ----------
+// ---------- the words for the open feature's job (the job strip's, now Agent activity's, PL-229) ----------
 
 const STAGES = { ground: 'Ground', research: 'Research', facts: 'Facts', decisions: 'Decisions', layout: 'Layout', plan: 'Plan', export: 'Export', speckit: 'Spec Kit' };
 const KINDS = { build: 'Build', review: 'Review', ask: 'Ask', draft: 'Draft', setup: 'Set-up', redraw: 'Changing the drawing', arrange: 'Drawing alternatives',
@@ -186,6 +186,9 @@ const some = (list) => (list.length > 2 ? `${list.slice(0, 2).join(', ')} +${lis
 
 /** "form, history: no reply" with each work order id as the Backlog writes it. */
 const keyed = (text, keyOf) => String(text).replace(/(^|; )([\w-]+(?:, [\w-]+)*): /g, (all, before, ids) => `${before}${ids.split(', ').map(keyOf).join(', ')}: `);
+
+/** Whether stripWords names this kind of job in its own words: a run's stages, and the kinds in KINDS. */
+export const stripNames = (job) => job?.kind === 'run' || Object.hasOwn(KINDS, job?.kind ?? '');
 
 /**
  * What the job strip says of a store job: { title, what, agent, line }. `title` names the job and how it stands,

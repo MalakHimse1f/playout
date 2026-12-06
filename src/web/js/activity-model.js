@@ -1,5 +1,5 @@
-// Agent activity (PL-216), what the top bar's activity button and panel show, from the rows the server sends
-// (src/server/activity.js). No imports: node tests it as it is.
+// Agent activity (PL-216, PL-229), what the top bar's one activity control and its panel show, from the rows the
+// server sends (src/server/activity.js). No imports: node tests it as it is.
 
 const RECENT = 10;
 const RECENT_MS = 60 * 60 * 1000;
@@ -25,8 +25,37 @@ export function merge(rows, data, now = Date.now()) {
   return ordered([...(rows ?? []).filter((r) => r.id !== job.id), job], now);
 }
 
-/** Jobs that ended after `seen` (an ISO time): the button's dot until the panel is opened. */
-export const unseen = (rows, seen) => (rows ?? []).filter((r) => r.state !== 'running' && r.ended && (!seen || r.ended > seen));
+/**
+ * Jobs that ended after `seen` (an ISO time): the control's dot until the panel is opened. `watched` are the ids of
+ * jobs whose ending was watched on their own page: those are not news (PL-229).
+ */
+export const unseen = (rows, seen, watched = []) => (rows ?? []).filter((r) => r.state !== 'running' && r.ended && (!seen || r.ended > seen) && !watched.includes(r.id));
+
+/**
+ * The job the top bar's control names (PL-229): the open feature's own job (`here.job`, its id) first, even when it
+ * failed or stopped (a job done gives way to one that runs), then a running one of the open feature, of the open project, then the oldest running anywhere. `count`: how many
+ * run. `row` is null when none does and the feature has no job of its own: the control is a quiet icon then.
+ */
+export function headline(rows, here = {}) {
+  const list = rows ?? [];
+  const running = list.filter((r) => r.state === 'running');
+  const mine = here.job ? list.find((r) => r.id === here.job) : null;
+  const row = (mine && !(mine.state === 'done' && running.length) ? mine : null)
+    ?? running.find((r) => here.feature && r.project === here.project && r.feature === here.feature)
+    ?? running.find((r) => here.project && r.project === here.project)
+    ?? running[0]
+    ?? null;
+  return { row, count: running.length };
+}
+
+/**
+ * Where Stop goes for a row: a build of a backlog item from the phone to its own stop, confirmed (the owner may call it
+ * without the key); any other job to its job.
+ */
+export function stopRoute(row) {
+  if (row.kind === 'backlog-build') return { url: `/api/builds/${encodeURIComponent(String(row.id).replace(/^backlog-build-/, ''))}/stop`, body: { confirm: true } };
+  return { url: `/api/jobs/${encodeURIComponent(row.id)}/stop`, body: {} };
+}
 
 /** "40s", "3m 05s", "1h 12m". */
 export function elapsed(ms) {
@@ -51,7 +80,8 @@ const OUTCOME = { done: 'Done', failed: 'Failed', stopped: 'Stopped' };
 export function rowWords(row, now = Date.now()) {
   const where = [row.projectName || row.project, row.feature].filter(Boolean).join(' / ');
   if (row.state === 'running') {
-    const doing = row.stopping ? 'Stopping' : row.step || 'Starting';
+    // never "Starting" all through: the agent it runs on, else that it works (PL-229)
+    const doing = row.stopping ? 'Stopping' : row.step || (row.agent ? `Working with ${row.agent}` : 'Working');
     return { where, doing, time: elapsed(now - Date.parse(row.started)) };
   }
   const outcome = OUTCOME[row.state] ?? row.state;

@@ -227,8 +227,10 @@ export function closePopover() {
 /**
  * Opens a popover under `anchor`. `content` is a node or a function (close) => node.
  * Closes on Escape, on a click outside, and when another opens. Returns { el, close }.
+ * It closes when the window resizes too, unless `follow`: then it moves with its anchor, and stays open while a
+ * phone's address bar comes and goes (PL-229).
  */
-export function popover(anchor, content, { align = 'end', cls = '', minWidth } = {}) {
+export function popover(anchor, content, { align = 'end', cls = '', minWidth, follow = false } = {}) {
   if (openPop?.anchor === anchor) { closePopover(); return null; }
   closePopover();
   const el = h(`div.pop${cls ? `.${cls}` : ''}`, { attrs: { role: 'dialog' } });
@@ -247,6 +249,7 @@ export function popover(anchor, content, { align = 'end', cls = '', minWidth } =
   };
   const esc = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); anchor.focus?.(); } };
   const resize = () => {
+    if (follow && anchor.isConnected) { place(el, anchor, align); return; }
     const held = el.contains(document.activeElement);
     close();
     if (held) anchor.focus({ preventScroll: true });
