@@ -140,6 +140,23 @@ test('the Platforms card quotes its own answer, not another fact\'s about target
   assert.deepEqual(out.fold, ['The answer “Only the open Duo” did not change this feature\'s devices. The devices picked for this feature win.']);
 });
 
+// PL-171 review: the answer list and the device switches sit on one card, so the switches say how they relate to it.
+test('the device switches say whether they follow the answer above or win over it', { skip }, async (t) => {
+  const record = fixture();
+  record.facts.platforms = { state: 'confirmed', answer: 'iphone', by: 'Lane', at: '2026-12-05T10:00:00Z' };
+  const out = await run(t, record, `
+    const read = () => {
+      const group = card().querySelector('.fa-tg');
+      const id = group.getAttribute('aria-describedby');
+      return { head: text(card().querySelector('.tp-fact .tp-k')), says: id ? text(document.getElementById(id)) : null };
+    };
+    const follow = read();
+    record = { ...record, targets: ['iphone', 'duo'] }; paint();
+    return { follow, own: read() };`);
+  assert.deepEqual(out.follow, { head: 'Devices for this feature', says: 'They follow the answer above until you switch one.' });
+  assert.deepEqual(out.own, { head: 'Devices for this feature', says: 'Picked for this feature, so they win over the answer above.' });
+});
+
 test('a device switch\'s toast says the device was added only when it ended up on, and why not otherwise', { skip }, async (t) => {
   const record = fixture();
   record.targets = ['iphone'];

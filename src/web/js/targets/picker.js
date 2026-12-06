@@ -142,10 +142,16 @@ export function factTargetPicker(env) {
   const locked = Boolean(why);
   const groups = groupedFeatureTargets(record, settings, R.effects);
   const items = groups.flatMap((g) => g.targets.map((t) => ({ ...t, platform: g.name })));
+  // PL-171 review: one sentence ties the switches to the answer above them, as featureTargetIds decides between them.
+  const own = Array.isArray(record.targets) && projectTargets(settings).some((t) => record.targets.includes(t.id));
 
   return h('div.tp-fact',
-    h('small.tp-k', 'Devices for this feature'),
-    h('div.fa-tg', { attrs: { role: 'group', 'aria-label': 'Devices this feature ships to' } }, items.map((t) => h(`button.fa-t${t.on ? '.on' : ''}`, {
+    h('div.tp-fh',
+      h('small.tp-k', 'Devices for this feature'),
+      h('small.tp-fp', { attrs: { id: 'tp-fact-why' } }, own
+        ? 'Picked for this feature, so they win over the answer above.'
+        : 'They follow the answer above until you switch one.')),
+    h('div.fa-tg', { attrs: { role: 'group', 'aria-label': 'Devices this feature ships to', 'aria-describedby': 'tp-fact-why' } }, items.map((t) => h(`button.fa-t${t.on ? '.on' : ''}`, {
       type: 'button',
       disabled: locked,
       data: { target: t.id },
