@@ -49,3 +49,17 @@ test('an exception the record no longer holds is not counted from the log', () =
   const out = outcomesOf(record, [...log, { op: 'exception', by: 'Eve', at: '2026-12-04T13:00:00Z', args: { why: 'Gone.' } }]);
   assert.equal(out.chart.bars[0].hasException, false);
 });
+
+test('an exception for less than the slice is now over does not make the bar "over with an exception"', () => {
+  // The ready check and the allowance line count an exception only when it covers how far over the slice is
+  // (R.exceptionFor); Outcomes says the same.
+  const { record, log } = secondRound();
+  const small = R.grantException(record, 'Half a day.', { ...eve, at: '2026-12-04T13:00:00Z' }, { ...settings, allowance: { n: 2 } });
+  assert.equal(small.record.exceptions.at(-1).over, 0.5);
+  const out = outcomesOf(small.record, [...log, small.log]);
+  assert.equal(out.chart.bars[0].over, true);
+  assert.equal(R.exceptionFor(small.record, 1.5), undefined, 'the ready check sees no exception for 1.5 over');
+  assert.equal(out.chart.bars[0].hasException, false);
+  assert.equal(out.slices[0].hasException, false);
+  assert.deepEqual(out.slices[0].sliceExceptions.map((x) => x.why), ['Half a day.'], 'it is still listed for slice 2');
+});

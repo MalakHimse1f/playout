@@ -143,9 +143,11 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
     featureId: id, featureTitle: record.title || id, by: x.by, at: x.at, why: x.why, over: x.over ?? null,
     slice: x.slice ?? R.sliceAt(record, x.at),
   });
-  const exceptions = (record.exceptions ?? []).map(entry);
-  const sliceExceptions = R.sliceExceptions({ ...record, exceptions: record.exceptions ?? [] }).map(entry);
-  const hasException = sliceExceptions.length > 0;
+  // Over the limit, an exception counts only when it covers how far over the slice is, as for the ready check.
+  const withExceptions = { ...record, exceptions: record.exceptions ?? [] };
+  const exceptions = withExceptions.exceptions.map(entry);
+  const sliceExceptions = R.sliceExceptions(withExceptions).map(entry);
+  const hasException = over > 0 ? Boolean(R.exceptionFor(withExceptions, over)) : sliceExceptions.length > 0;
   const spendUsd = sumSpend(record, metrics);
   // The current slice is round pastSlices + 1; its delivery counts only what came after that round started.
   const sliceN = (record.pastSlices?.length ?? 0) + 1;
