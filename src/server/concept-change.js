@@ -97,8 +97,9 @@ function planSwap(at, kind, parts) {
 
 /** A marker as a swap wrote it, or null: only the renames a change or an Undo makes, between the concept's own parts. */
 function readMarker(at) {
-  const marker = readJson(at(`${NEXT}/${MARKER}`), null);
-  const kind = KINDS[marker?.kind];
+  let marker;
+  try { marker = readJson(at(`${NEXT}/${MARKER}`), null); } catch { return null; } // cut short or not JSON
+  const kind = Object.hasOwn(KINDS, marker?.kind) ? KINDS[marker.kind] : null; // not __proto__, constructor and the like
   if (!kind || !Array.isArray(marker.moves) || !['moving', 'swapped'].includes(marker.state)) return null;
   const allowed = (a, b) => APP_PARTS.some((part) => (a === part && b === `${kind.aside}/${part}`) || (a === `${kind.from}/${part}` && b === part));
   return marker.moves.every((m) => Array.isArray(m) && m.length === 2 && allowed(...m)) ? marker : null;
@@ -148,7 +149,9 @@ function swap(at, kind, parts) {
     } catch { error.unsettled = true; }
     throw error;
   }
-  writeJson(marker, { kind, moves, state: 'swapped' });
+  // Every rename is made, so the change or Undo is in from here on and is never reported as failed. A marker that
+  // cannot say so stays "moving" with .next/: settleSwap reads every rename as made on disk and finishes the swap.
+  try { writeJson(marker, { kind, moves, state: 'swapped' }); } catch { return; }
   try { finish(at, kind); } catch { /* the swap is made: settleSwap finishes it */ }
 }
 
