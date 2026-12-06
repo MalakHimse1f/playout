@@ -18,7 +18,7 @@ Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): the curren
 
 Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): before the slice has a build, Review the build is hidden, not shown disabled: the slice pane offers only the build, and the Review page drops its Run review button and keeps its "Build first, then review." line. A review reached another way (the keyboard, a verdict's send-back) is turned away with "Nothing is built in slice N yet. Build first, then review."
 
-Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): the server refuses every review of an unbuilt slice with that same sentence (409), both a person's and the automatic one after a build, so a page that skips the check cannot start one.
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): the server refuses every review of an unbuilt slice with that same sentence (409), both a person's and the automatic one after a build, so a page that skips the check cannot start one. The check sits where every app review passes (the server's review job), not in the review itself: `playout review` on the command line still runs when the owner types it, as the review's own tests do before any build.
 
 ## Definition of done
 
