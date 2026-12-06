@@ -23,6 +23,12 @@ Once any route (Feature, Improvement, Fix, Concept, Refactor UI/UX) has its spec
 
 Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): PL-222 and PL-199 stay as their own items and become children of this one (`Parent: PL-528`), built after it. This item builds the shared step: the one list, the proposal from every route, edit, drop, confirm, the single write, the item shape with its five scope lines, and work orders derived from items. PL-222 then makes the scope lines faithful for every route (assumptions with owner and disposition from `run.json` or the record's assumptions, size in the team's unit, a revision that survives later edits, a blocker held as Needs decision with a `decisions/D-01.md`). PL-199 adds Accept refactor on the board and the links from each item back to its board section; its "the Backlog step does not change" line is replaced by this step. Three pieces, each buildable and judged alone, instead of one item too large to review.
 
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): A Feature, Improvement or Fix proposes its items from the spec with no agent run: one item per slice, the slice being built and, when Scope moved scenarios out, one for the next slice that waits on it. Its scenarios are the spec's own, so its work orders (one per scenario) come from the item. A Concept slices with an agent run, as Make a backlog did. Finer items than a slice would mean a second decomposition the spec never decided.
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): The category follows the route: Feature and Concept go in New features, Improvement in Enhancements, Fix in Moderate bugs, Refactor UI/UX in UI/UX. `Serves:` names the feature or concept; `Changes:` is `<screen>/screen` for an item on one screen and `flow <title>` otherwise; `Blocks:` comes from the items it waits on. Header lines are written only when the backlog has a Category column.
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): The refactor hook is the refactor run's `accepted` mark in its `run.json`: once set, a Refactor UI/UX feature proposes on the Backlog step as a Feature does. PL-199 adds the Accept refactor button that sets it.
+
 ```gherkin
 Scenario: A feature ends in proposed backlog items
   Given the feature "Daily streak" has an accepted spec and wireframes in two slices
@@ -36,6 +42,8 @@ Scenario: A feature ends in proposed backlog items
 The Backlog step's center is one item list. Before confirm it shows the proposal: a line naming the source ("Proposed from the spec at revision 7f3a2c1, 3 items"), then one card per item with its title, screens, scenario count and the scope lines Size, Waits on, Assumptions, Not in this item. Each card has Edit and Drop. Edit opens the item in the right pane: title, scenarios and scope lines as fields, with Save and Cancel. A dropped card folds to one line with Undo. The footer names where it goes and how many: "Write 2 items to BACKLOG.md in app" and Cancel.
 
 After confirm the same list shows the written items with their IDs and status, each expandable to its work orders with their build state. The concept canvas's Make a backlog and an accepted refactor's board open this step. See wireframe.html.
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): A feature proposes its items when its Backlog step opens with nothing proposed or written, also when its plan already ran. Cancel discards the proposal, and the step then does not propose again on its own: the order list says the orders belong to no item yet and offers Propose items.
 
 ## Definition of done
 
