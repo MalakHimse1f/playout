@@ -289,6 +289,61 @@ test('a feature\'s sizes are in the team\'s unit from the work orders each item 
   assert.equal(readProject(dir).settings.unit, 'points');
 });
 
+test('a split whose work orders would make two items wait on each other is sent back to the agent', async (t) => {
+  // missed-day's order waits on week-boundary's, in the second item, whose orders wait on the app shell the first
+  // item builds: the two items would wait on each other, and nothing could be written until someone untangled it.
+  let calls = 0;
+  const split = (opts) => {
+    calls++;
+    const ids = promptScenarios(opts).map((s) => s.id);
+    assert.ok(ids.includes('missed-day'));
+    return calls === 1
+      ? { items: [agentItem('Check in on Today', ['check-in', 'missed-day']), agentItem('Repeat a habit on some days', ['frequency', 'week-boundary']), agentItem('Log a habit to avoid', ['avoid-logging'])] }
+      : { items: [agentItem('Check in on Today', ['check-in']), agentItem('Repeat a habit on some days', ['frequency', 'week-boundary', 'missed-day']), agentItem('Log a habit to avoid', ['avoid-logging'])] };
+  };
+  const { server, base, agent } = await habit(t, { over: { repo: '.', unit: 'points' }, script: split });
+  const view = await propose(server, base);
+  assert.equal(calls, 2, 'the crossing split was sent back');
+  assert.match(agent.calls.at(-1).prompt, /waits on a later item/);
+  assert.equal(view.proposal.result.note, undefined, 'the agent\'s second split is kept, not the fallback');
+  assert.ok(view.problems.every((list) => !list.length), JSON.stringify(view.problems));
+});
+
+test('a written item\'s spec link reads only inside its backlog folder, not through a link that leads out of it', async (t) => {
+  const { server, base, dir, f } = await streakConcept(t);
+  const { job } = (await get(server, `${base}/backlog-items`)).json.proposal;
+  const wrote = await post(server, `${base}/backlog-items/write`, { job });
+  assert.equal(wrote.status, 200, wrote.text);
+  const copy = readRecord(dir, f).backlogItems[0].spec;
+  // The copy's folder is swapped for a link to a folder outside the backlog (as a cloned repository could ship it).
+  const outside = fs.mkdtempSync(path.join(path.dirname(dir), 'outside-'));
+  t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(outside, 'spec.md'), 'A file of this machine outside the backlog folder.');
+  const folder = path.join(dir, ...path.dirname(copy).split('/'));
+  fs.rmSync(folder, { recursive: true, force: true });
+  fs.symlinkSync(outside, folder, process.platform === 'win32' ? 'junction' : 'dir');
+  const opened = await get(server, `${base}/backlog-items/spec?item=${wrote.json.items[0].id}`);
+  assert.notEqual(opened.status, 200);
+  assert.doesNotMatch(opened.text, /outside the backlog folder/);
+});
+
+test('a feature\'s spec copy is the spec at the proposal\'s revision, not an export left from before', async (t) => {
+  const { server, base, dir, f } = await habit(t, { script: () => ({ items: [] }) });
+  // out/spec.md is exported when a stage runs, not on every edit of the record, so it can lag behind the spec.
+  const out = path.join(dir, '.playout', 'features', f, 'out');
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, 'spec.md'), '# An export from an earlier revision\n\nNothing here is current.\n');
+  const view = await propose(server, base);
+  const shown = await get(server, `${base}/backlog-items/spec?job=${view.proposal.job}`);
+  assert.equal(shown.status, 200, shown.text);
+  assert.doesNotMatch(shown.text, /earlier revision/, 'a proposed card opens the spec as it is at its revision');
+  const wrote = await post(server, `${base}/backlog-items/write`, { job: view.proposal.job });
+  assert.equal(wrote.status, 200, wrote.text);
+  const copy = readRecord(dir, f).backlogItems[0].spec;
+  assert.doesNotMatch(read(dir, ...copy.split('/')), /earlier revision/);
+  assert.match(read(dir, ...copy.split('/')), new RegExp(fixture().title));
+});
+
 test('an open question\'s decision file asks it once and offers what the spec does now as the default', async () => {
   const { assumptionDecision } = await import('../../src/server/concept-backlog.js');
   const text = assumptionDecision('D-01', { text: 'After westward travel, a check-in can be dated tomorrow. Should Today count it before that date arrives? The plan waits until then.', owner: 'Lane', disposition: 'decision', note: 'an open question' }, 'Handle new days');

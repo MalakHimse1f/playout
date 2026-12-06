@@ -23,13 +23,14 @@ import { DV } from '../../kits/devices/devices.js';
 import { conceptFolder } from './concept-change.js';
 import { MAX_SCENARIOS, changeProposal, conceptRevision, conceptSource, fromAgent, keptProposal, latestProposal, markProposalWritten, scopeProblems, targetRules, writeBacklog } from './concept-backlog.js';
 import { backlogFolderView } from './backlog-folder.js';
-import { block, guide, steering } from './prompt.js';
+import { block, featureKit, guide, steering } from './prompt.js';
+import { kitMetadata } from './component-kits.js';
 import { readRefactorRun } from './refactor-run.js';
 import { drawing } from './review.js';
 import { backlogFolder } from './repository.js';
 import { wireInput } from './sheets.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
-import { StoreError, featureDir, readText } from './store.js';
+import { StoreError, featureDir, readText, resolveSafePath } from './store.js';
 
 const fail = (status, message) => { throw new StoreError(status, message); };
 const esc = (text) => String(text ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -102,8 +103,17 @@ function featureSource(projectDir, featureId, record, project, revision) {
     name: record.title,
     screens,
     specPath,
-    // out/spec.md is rebuilt from the record; before it is, the copy is rendered from the record, never left empty.
-    docsFiles: () => [['spec.md', readText(specPath)?.trim() ? readText(specPath) : renderSpec(record, project.settings)]],
+    // PL-222: the copy is rendered from the record as it is now, which Write has checked is at the proposal's revision,
+    // with the component kit as out/spec.md names it. out/spec.md itself is exported only when a stage runs, so it can
+    // lag behind an edit of the record; it is the copy only when the spec cannot be rendered (a team template missing).
+    docsFiles: () => {
+      let text;
+      try { text = renderSpec({ ...record, kitWork: kitMetadata(featureKit(project, record)) }, project.settings); } catch (error) {
+        text = readText(specPath);
+        if (!text?.trim()) throw error;
+      }
+      return [['spec.md', text]];
+    },
     from: (specFile) => `From the feature ${String(record.title).replace(/\s+/g, ' ').trim()}, spec \`${specFile}\` at revision ${revision}.`,
     wireframe: (id, item) => layoutWireframe(id, item, drawn, titleOf),
   };
@@ -209,6 +219,16 @@ export function slicingProblems(value, scenarioIds, screenIds, rules = { forbidd
   });
   const missed = scenarioIds.filter((id) => !owner.has(id));
   if (missed.length && value.items.length) report('items', `every scenario is in an item; ${missed.map((id) => `"${id}"`).join(', ')} is in no item`);
+  // PL-222: with a plan, Playout takes the waits from the work orders, so a split where an item holds a scenario whose
+  // order waits on a later item's would wait forward, or two items on each other, and could not be written.
+  if (!problems.length && scope.orders?.length) {
+    const waits = orderWaits(value.items.map((item) => ({ scenarios: [...new Set(item.scenarios)].map((id) => ({ id })) })), scope.orders);
+    (waits ?? []).forEach((list, i) => {
+      for (const j of list.filter((x) => x > i)) {
+        report(`items[${i}].scenarios`, `"${oneLine(value.items[i].title)}" waits on a later item, "${oneLine(value.items[j].title)}", through the work orders of its scenarios; move the scenario whose order waits on it into that item or later, so each item waits only on items before it`);
+      }
+    });
+  }
   return problems;
 }
 
@@ -249,7 +269,7 @@ export async function proposeFeatureItems(ctx, { by } = {}) {
   ctx.onEvent?.({ type: 'status', stage: 'backlog', text: `Slicing ${record.title} into backlog items` });
   const ask = await askForShape(ctx, {
     label: 'backlog items', route, system: `${steering()}\n\n${guide('stages/items.md')}`, shape: ITEMS_SHAPE,
-    check: (value) => slicingProblems(value, now.map((s) => s.id), screens.map((s) => s.id), rules, { assumed }),
+    check: (value) => slicingProblems(value, now.map((s) => s.id), screens.map((s) => s.id), rules, { assumed, orders: R.planOrders(record) }),
     prompt: [
       block('Brief', record.brief?.text ?? record.title),
       block('Feature', { title: record.title }),
@@ -327,8 +347,9 @@ export function itemSpec(projectDir, featureId, record, project, { item, job } =
     if (!w) fail(404, `${item} was not written by this feature.`);
     if (!w.spec) fail(404, `${item} was written before items named their spec copy; open its folder instead.`);
     const dir = backlogFolder(project, w.repo).dir;
-    const file = path.resolve(dir, ...w.spec.split('/'));
-    if (path.relative(dir, file).startsWith('..') || path.isAbsolute(path.relative(dir, file))) fail(404, 'That spec is not in the backlog folder.');
+    // The record and the folder are repository files: a path or a link that leads out of the folder is not read.
+    let file;
+    try { file = resolveSafePath(dir, w.spec, { mustExist: false, maxBytes: 4 * 1024 * 1024, allowedExtensions: ['.md'] }); } catch { fail(404, 'That spec is not in the backlog folder.'); }
     const text = readText(file);
     if (text === null || text === undefined) fail(404, `${w.spec} is not in the backlog folder any more.`);
     return { file: w.spec, revision: w.revision, text };
