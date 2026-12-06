@@ -76,12 +76,16 @@ export const heldBy = (item) => assumptionsOf(item).filter((a) => a.disposition 
  */
 export function featureAssumptions(record, { by } = {}) {
   const drawn = Boolean(record.stage?.layout);
-  const footing = (a) => !a.changesBuild && !a.call && (a.kind === 'convention' || a.kind === 'settled' || (drawn && a.kind === 'component'));
+  // The project's footing: its stack, what the platform supports and what is fixed, and lines that only restate a
+  // convention, a settled rule or a drawn component. The spec lists them for engineering; no one item builds them.
+  const footing = (a) => !a.changesBuild && !a.call && (['convention', 'settled', 'stack', 'support', 'fixed'].includes(a.kind) || (drawn && a.kind === 'component'));
   return recordAssumptions(record).filter((a) => !footing(a)).map((a, i) => {
-    const base = { id: `A${i + 1}`, key: a.key, text: one(a.text) };
+    const base = { id: `A${i + 1}`, key: a.key, text: one(a.text).replace(/^assumed(?: \(changes the build\))?[\s:,-]+/i, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase()) };
     if (a.call?.action === 'answer') return { ...base, answer: one(a.call.answer), owner: one(a.call.by), disposition: 'answered', by: `${one(a.call.by)} (${a.call.seat})`, note: `answer: ${one(a.call.answer)}` };
     if (a.call) return { ...base, owner: one(a.call.by), disposition: 'default', by: `${one(a.call.by)} (${a.call.seat})`, note: 'on the Spec' };
     if (a.changesBuild) return { ...base, owner: one(by) || 'product', disposition: 'decision', note: 'it changes the build' };
+    // A stage's open question is not a default: it waits for an answer.
+    if (a.kind === 'note' && /^open question\b/i.test(a.text)) return { ...base, text: base.text.replace(/^open question[\s:.,-]*/i, '').replace(/^\p{Ll}/u, (c) => c.toUpperCase()), owner: one(by) || 'product', disposition: 'decision', note: 'an open question' };
     return { ...base, owner: 'engineering', disposition: 'default', note: 'for engineering to confirm' };
   });
 }
@@ -135,14 +139,16 @@ function orderOwners(items, orders) {
 }
 
 /**
- * Each item's size in the team's unit (PL-222), as numbers: with a plan whose orders cover the items, the sum of the
- * orders it holds (orderWaits' ownership, foundations included); otherwise its scenarios' share of Scope's size for
- * their slice. `basis` says which, for the person: { sizes: [n], unit, basis: 'plan' | 'scope' }.
+ * Each item's size in the team's unit (PL-222), as numbers: in a counted unit with a plan whose orders cover the
+ * items, the sum of the orders it holds (orderWaits' ownership, foundations included); otherwise, and always in agent
+ * time, its scenarios' share of Scope's size for their slice. `basis` says which, for the person: { sizes: [n], unit, basis: 'plan' | 'scope' }.
  */
 export function featureSizes(record, project, items) {
   const t = totals(record, project);
   const orders = planOrders(record);
-  const owner = orderOwners(items, orders);
+  // In agent time Scope's size is the calibrated model and a plan's minutes are the planning agent's guess (PL-533),
+  // so the plan's orders count only in a unit the team estimates in itself.
+  const owner = isAgentTime(t.unit) ? null : orderOwners(items, orders);
   if (owner && orders.every((o) => !owner.has(o.id) || Number.isFinite(o.est))) {
     return { sizes: items.map((_, i) => round(orders.filter((o) => owner.get(o.id) === i).reduce((n, o) => n + o.est, 0))), unit: t.unit, basis: 'plan' };
   }

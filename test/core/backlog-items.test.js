@@ -68,6 +68,17 @@ test('assumptions say their owner and disposition; a disposition is set without 
   assert.match(editItem(item, { disposition: { at: 3, to: 'decision' } }, 1).problem, /Name the assumption/);
 });
 
+test('a feature\'s open question needs a decision, and the project\'s stack and platform lines stay off its items', async () => {
+  const { featureAssumptions } = await import('../../src/core/backlog-items.js');
+  const record = fixture();
+  record.stage.plan.notes = ['Open question: after westward travel, should Today count a check-in dated tomorrow?', 'Assumed the week starts on Sunday in these drawings.'];
+  record.stage.ground.supports = { rtl: { v: 'SwiftUI mirrors layouts.', footing: 'assumed' } };
+  const list = featureAssumptions(record, { by: 'Lane' });
+  assert.deepEqual(list.find((a) => a.text.startsWith('After westward')), { id: list.find((a) => a.text.startsWith('After westward')).id, key: list.find((a) => a.text.startsWith('After westward')).key, text: 'After westward travel, should Today count a check-in dated tomorrow?', owner: 'Lane', disposition: 'decision', note: 'an open question' });
+  assert.equal(list.find((a) => a.text.startsWith('The week starts')).disposition, 'default', '"Assumed" is not repeated in the line');
+  assert.ok(!list.some((a) => /^rtl/.test(a.text)), 'what the platform supports is the project\'s footing');
+});
+
 test('a size reads in the team\'s unit', () => {
   assert.equal(sizeIn('2 points', 'points'), 2);
   assert.equal(sizeIn('1 pt', 'points'), 1);
