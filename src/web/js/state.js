@@ -220,12 +220,19 @@ export function trackJob(job, data, settings, record = state.feature?.record) {
   } else if (!same) job = metJob(data, data.request, settings, record);
   const next = { ...job, stages: { ...job.stages } };
   if (data.kind) next.kind = data.kind;
+  // What a run waits for people for (PL-370): told by its note, and kept in the result of a whole job. The stage it
+  // waits before does not run in this job, so it is never running, nor done when the job moves on or ends (PL-373).
+  if (data.waiting ?? data.result?.waiting) next.waiting = data.waiting ?? data.result.waiting;
+  const waited = next.waiting?.stage;
+  if (waited && next.stages[waited] === 'running') next.stages[waited] = 'waiting';
   if (data.stage && data.stage !== next.stage) {
-    if (next.stages[next.stage] === 'running') next.stages[next.stage] = 'done';
+    // Moving on is not an end: a stage that ran says so in its own end entry, and one left without it (the stage asked
+    // for, while Ground runs again first) has not run yet (PL-373).
+    if (next.stages[next.stage] === 'running') next.stages[next.stage] = 'waiting';
     next.stage = data.stage;
     if (!next.plan.includes(data.stage)) next.plan = [...next.plan, data.stage];
   }
-  if (data.stage && next.state === 'running' && next.stages[data.stage] !== 'done') next.stages[data.stage] = 'running';
+  if (data.stage && data.stage !== waited && next.state === 'running' && next.stages[data.stage] !== 'done') next.stages[data.stage] = 'running';
   const text = lastLine(data.text);
   // A stage says which route it runs on when it starts: "claude sonnet medium".
   const route = (data.type === 'status' || data.type === 'stage-start') && /^([a-z][\w-]*)(?: (\S*))?(?: (low|medium|high|max|xhigh|minimal))?$/.exec(text);
@@ -250,7 +257,9 @@ export function trackJob(job, data, settings, record = state.feature?.record) {
     next.state = data.state;
     if (data.state !== 'running') {
       next.ended = data.ended ?? new Date().toISOString();
-      if (data.state === 'done') for (const s of next.plan) if (next.stages[s] !== 'failed') next.stages[s] = 'done';
+      // Only the stage it was in when it ended is done by the ending: each earlier stage it ran said so as it ended, and a
+      // stage it never reached (waited before, skipped) stays as it was (PL-373).
+      if (data.state === 'done' && next.stages[next.stage] === 'running') next.stages[next.stage] = 'done';
       if (data.state === 'failed' && next.stages[next.stage] === 'running') next.stages[next.stage] = 'failed';
       if (data.state === 'stopped' && next.stages[next.stage] === 'running') next.stages[next.stage] = 'waiting';
     }
@@ -260,8 +269,6 @@ export function trackJob(job, data, settings, record = state.feature?.record) {
   if (data.autopilot) next.autopilot = data.autopilot; // the concept autopilot's live list (PL-181)
   if (data.refactor) next.refactor = data.refactor; // refactor research's live list (PL-196)
   if (data.app) next.app = data.app; // Make a demo's live list (PL-185)
-  // What a run waits for people for (PL-370): told by its note, and kept in the result of a whole job.
-  if (data.waiting ?? data.result?.waiting) next.waiting = data.waiting ?? data.result.waiting;
   if (data.result?.entry && !next.entries.length) next.entries = [data.result.entry];
   if (data.state === 'failed' && !next.error) next.error = text || 'The agent stopped without saying why.';
   next.tokens = tokensOf(next.entries) ?? next.tokens;

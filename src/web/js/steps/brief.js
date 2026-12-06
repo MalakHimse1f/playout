@@ -60,7 +60,8 @@ export function stageState(stage, s) {
   // Ground the targets put out of date is not done: the next run reads the project again.
   if (stage === 'ground' && s.view?.has.ground && s.view.groundCurrent === false) return 'stale';
   if (s.view?.has[stage]) return 'done';
-  if (job?.state === 'done' && job.plan?.includes(stage)) return 'done';
+  // A finished job's stage is done only when the job ran it, not when it waited before it or never reached it (PL-373).
+  if (job?.state === 'done' && job.stages?.[stage] === 'done') return 'done';
   return 'idle';
 }
 
