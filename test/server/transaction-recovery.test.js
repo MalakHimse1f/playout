@@ -118,7 +118,11 @@ for (const [step, where] of Object.entries(PUT_BACK_STEPS)) {
     assert.throws(() => commit(p), /simulated crash/);
     t.mock.restoreAll();
     const recorded = step !== 'recording the put-back';
-    if (recorded) assert.equal(JSON.parse(read(p.staged)).putBack, true, 'the put-back is recorded before anything goes back');
+    if (recorded) {
+      const record = JSON.parse(read(p.staged));
+      assert.ok(Array.isArray(record.putBack), 'the put-back is recorded before anything goes back');
+      assert.deepEqual([record.files, record.audit], [[], undefined], 'naming nothing to write, so an older Playout drops it unapplied');
+    }
     if (step === 'putting back the first file, the second already back') {
       assert.equal(read(p.b), 'old b\n', 'one of the two files is back');
       assert.equal(read(p.a), 'new a\n', 'the other is not yet');

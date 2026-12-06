@@ -1383,8 +1383,9 @@ export function applyTransaction(dir, staged, { where, done = () => false, finis
   const save = `A save cut short by a crash${name ? ` (${name})` : ''}`;
   let entries;
   try {
-    entries = txn.files.map(([rel, content, prior]) => {
-      if (typeof rel !== 'string' || (content !== null && typeof content !== 'string') || (prior !== undefined && !validPrior(prior))) throw new StoreError(400, 'Not a file of a transaction.');
+    const putting = Array.isArray(txn.putBack);
+    entries = (putting ? txn.putBack : txn.files).map(([rel, content, prior]) => {
+      if (typeof rel !== 'string' || (content !== null && typeof content !== 'string') || ((putting || prior !== undefined) && !validPrior(prior))) throw new StoreError(400, 'Not a file of a transaction.');
       const file = where(rel);
       // One an older Playout staged holds no revisions: the files as they are now stand in for them (PL-153).
       return { rel, content, file, prior: prior ?? priorOf(file) };
@@ -1396,7 +1397,7 @@ export function applyTransaction(dir, staged, { where, done = () => false, finis
     noteRecovery(dir, `${save} was dropped: it names a file Playout does not write. Nothing of it was written.`);
     return null;
   }
-  if (txn.putBack) {
+  if (Array.isArray(txn.putBack)) {
     putBack(dir, staged, txn, entries);
     noteRecovery(dir, `Putting back a refused save${name ? ` (${name})` : ''} was cut short by a crash; it was finished now.`);
     return null;
@@ -1438,7 +1439,8 @@ export function applyTransaction(dir, staged, { where, done = () => false, finis
  * and the rest still goes back.
  */
 function putBack(dir, staged, txn, entries) {
-  if (!txn.putBack) writeJson(staged, { ...txn, files: entries.map(({ rel, content, prior }) => [rel, content, prior]), putBack: true });
+  // Its files go under putBack, and it names no file to write, audit entry or event: an older Playout drops it unapplied.
+  if (!Array.isArray(txn.putBack)) writeJson(staged, { v: 2, id: txn.id ?? txn.event?.id ?? null, files: [], putBack: entries.map(({ rel, content, prior }) => [rel, content, prior]) });
   for (const { rel, file, content, prior } of [...entries].reverse()) {
     // Only a file still holding what this save wrote goes back: one it never wrote, or that was put back already, or
     // that another writer changed since, stays as it is.
