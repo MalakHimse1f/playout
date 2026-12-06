@@ -384,15 +384,21 @@ function trapFocus(e, box) {
 // ---------- toasts ----------
 
 let toastBox;
-/** A short message at the bottom. `quiet` is the white one used for refusals. `action` = { label, on }. */
-export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
+/**
+ * A short message at the bottom. `quiet` is the white one used for refusals. `action` = { label, on }. A later toast
+ * takes its place. `keep`: it stays, beside later toasts, until Dismiss is pressed (then `onDismiss`); its action
+ * leaves it up.
+ */
+export function toast(message, { quiet = false, action, ms = 3200, keep = false, onDismiss } = {}) {
   toastBox ??= stack().appendChild(h('div.toasts', { attrs: { role: 'status', 'aria-live': 'polite' } }));
-  for (const old of [...toastBox.children]) old.remove();
-  const t = h(`div.toast${quiet ? '.quiet' : ''}`, h('span', message), action ? h('button', { type: 'button', onclick: () => { action.on(); out(); } }, action.label) : null);
+  for (const old of [...toastBox.children]) if (!old.classList.contains('keep')) old.remove();
+  const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
+  const t = h(`div.toast${quiet ? '.quiet' : ''}${keep ? '.keep' : ''}`, h('span', message),
+    action ? h('button', { type: 'button', onclick: () => { action.on(); if (!keep) out(); } }, action.label) : null,
+    keep ? h('button', { type: 'button', onclick: () => { out(); onDismiss?.(); } }, 'Dismiss') : null);
   toastBox.append(t);
   clearActions(toastBox);
-  const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
-  setTimeout(out, action ? ms + 2000 : ms);
+  if (!keep) setTimeout(out, action ? ms + 2000 : ms);
   return t;
 }
 

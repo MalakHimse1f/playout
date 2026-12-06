@@ -1,11 +1,13 @@
 // Live by default, in the browser. A change made elsewhere is applied by itself, at a moment the person is not in the
-// middle of something; it keeps scroll, focus, the caret and the focused field's words, and a short note says what
+// middle of something; it keeps scroll, focus, the caret and the words typed in any field, and a short note says what
 // happened.
 // The standard is in docs/ARCHITECTURE.md, "Live by default".
 //
 //   whenCalm(key, fn, since) runs fn now, or as soon as the person is not typing, pressing, selecting or in a dialog.
 //                            A later fn with the same key replaces a waiting one.
-//   keepPlace(fn)            runs fn (a repaint) and puts scroll positions, focus, the caret and the typed words back
+//   keepPlace(fn)            runs fn (a repaint) and puts scroll positions, focus, the caret and the typed words back;
+//                            while a word is being composed (an input method) it runs once the word is finished
+//   keepWords(fn)            the same for focus, the caret and the typed words only, for a view that keeps its own scroll
 //   updatedNote(by)          the short note after a change from elsewhere
 //   connection(state)        'lost' or 'back': says that Playout stopped, and that the page caught up
 //   reloadWhenCalm()         takes up a newer Playout: reloads when nothing typed would be lost, keeping the place
@@ -21,6 +23,10 @@ const EDITABLE = 'textarea, input:not([type=button]):not([type=submit]):not([typ
 let pressed = false;
 let composing = false;
 const typed = new Set(); // fields the person typed in, while they are on the page
+// Fields with words the person typed that no paint has drawn yet: typed in, or given their words back by a repaint.
+const edited = new WeakSet();
+const settled = new WeakSet(); // fields gone whose words a repaint inside another one already gave back or showed
+let restoring = false; // the input event a repaint sends when it puts words back is not the person typing
 
 export const trackDraft = (field) => { typed.add(field); };
 
@@ -109,16 +115,38 @@ const IDENTITY = ['id', 'name', 'placeholder', 'aria-label', 'data-k'];
 const sameField = (a, b) => Boolean(b?.matches?.(EDITABLE)) && IDENTITY.some((n) => a.getAttribute?.(n) != null)
   && IDENTITY.every((n) => a.getAttribute?.(n) === b.getAttribute?.(n));
 
-/**
- * Words a repaint took off the page with the field they were typed in, unless the page still shows them (an answer
- * just saved, a reply just sent): said in a toast, with Copy, so they are not lost.
- */
-function keptWords(text) {
+/** The page's words outside the fields, a space between texts and spaces folded: what a person can read on it. */
+function pageText() {
   const app = document.getElementById('app');
-  const words = text.trim();
-  // ponytail: "still shown" is any text on the page that contains the words, so a one-word answer like "Yes" is
-  // likely taken as shown; mark saved and sent words if that matters.
-  if (app.textContent.includes(words) || [...app.querySelectorAll(EDITABLE)].some((f) => textOf(f).trim() === words)) return;
+  if (!app) return '';
+  let text = '';
+  if (typeof document.createTreeWalker === 'function') {
+    const walk = document.createTreeWalker(app, 4); // NodeFilter.SHOW_TEXT
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) if (!node.parentElement?.closest?.('textarea, script, style')) text += ` ${node.data}`;
+  } else text = app.textContent ?? '';
+  return text.replace(/\s+/g, ' ');
+}
+
+/** How many times the page shows the words as words of their own: "Yes" is not in "Yesterday", nor "Mon" in "Monday". */
+function timesShown(text, words) {
+  const needle = words.replace(/\s+/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.match(new RegExp(`(?<![\\p{L}\\p{N}_])${needle}(?![\\p{L}\\p{N}_])`, 'gu'))?.length ?? 0;
+}
+
+let keptList = []; // the words of fields gone, shown until the person dismisses them
+let keptToast = null;
+
+/**
+ * Words a repaint took off the page with the field they were typed in, unless the repaint itself put them on the page
+ * (an answer just saved, a reply just sent): said in a toast that stays until it is dismissed, with Copy, so they are
+ * not lost. A later toast shows beside it, and the words of several fields gather in the one toast.
+ */
+function keptWords(list) {
+  if (!keptToast?.isConnected) keptList = [];
+  const fresh = list.map((t) => t.trim()).filter((t) => t && !keptList.includes(t));
+  if (!fresh.length) return;
+  keptList = [...keptList, ...fresh];
+  const text = keptList.join('\n\n');
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -129,38 +157,93 @@ function keptWords(text) {
       dialog({ title: 'What you typed', sub: `This browser would not write to the clipboard. Press ${modKey()} C to copy the selected text.`, body: area, actions: [{ label: 'Done' }] });
     }
   };
-  toast(`The field you were typing in closed when the page changed. You wrote: “${words}”`, { ms: 12_000, action: { label: 'Copy', on: copy } });
+  const quoted = keptList.map((t) => `“${t}”`).join(' ');
+  keptToast?.remove();
+  keptToast = toast(`${keptList.length === 1 ? 'The field you were typing in' : 'The fields you were typing in'} closed when the page changed. You wrote: ${quoted}`,
+    { keep: true, action: { label: 'Copy', on: copy }, onDismiss: () => { keptList = []; keptToast = null; } });
 }
 
-/** Runs a repaint and puts scroll positions, focus, the caret and the focused field's words back where they were. */
+// A word being composed (an input method) in a field on the page: drawing the field again would lose it.
+const wordInProgress = () => composing && Boolean(document.activeElement?.matches?.(EDITABLE))
+  && Boolean(document.getElementById('app')?.contains?.(document.activeElement));
+const afterWord = []; // repaints waiting for that word
+
+/**
+ * Runs a repaint and puts scroll positions, focus, the caret and the typed words back where they were. Every live
+ * change, save and job update repaints through here, so while a word is being composed in a field on the page the
+ * repaint waits until the word is finished.
+ */
 export function keepPlace(fn) {
   if (typeof document === 'undefined') return fn();
+  if (wordInProgress()) { afterWord.push(fn); return undefined; }
   const kept = placeNow();
   const page = [scrollX, scrollY];
+  try {
+    return keepWords(fn);
+  } finally {
+    putBack(kept);
+    requestAnimationFrame(() => putBack(kept)); // some panes paint their content a frame later
+    if (scrollX !== page[0] || scrollY !== page[1]) scrollTo(page[0], page[1]);
+  }
+}
+
+/**
+ * Runs a repaint and puts focus, the caret and the words typed in any field back: the focused field's, and those of
+ * every field typed in and left. A field drawn again with other words (from the record, or empty) gets the person's
+ * words back, unless the repaint put those words on the page (sent or saved); a field drawn again with exactly their
+ * words holds them by itself. The words of a field the repaint removed are shown until dismissed (keptWords).
+ */
+export function keepWords(fn) {
+  if (typeof document === 'undefined') return fn();
   const active = document.activeElement;
   const app = document.getElementById('app');
   const focus = active && active !== document.body && app?.contains(active)
     ? { el: active, path: pathOf(active), caret: 'selectionStart' in active ? [active.selectionStart, active.selectionEnd] : null, text: active.matches?.(EDITABLE) ? textOf(active) : null }
     : null;
+  const drafts = focus?.text != null ? [{ ...focus, focused: true }] : [];
+  for (const el of typed) {
+    if (!el.isConnected) { typed.delete(el); continue; }
+    if (el !== focus?.el && edited.has(el) && app?.contains(el) && textOf(el).trim()) drafts.push({ el, path: pathOf(el), text: textOf(el) });
+  }
+  const before = drafts.some((d) => d.text.trim()) ? pageText() : '';
   try {
     return fn();
   } finally {
-    putBack(kept);
-    requestAnimationFrame(() => putBack(kept)); // some panes paint their content a frame later
-    if (scrollX !== page[0] || scrollY !== page[1]) scrollTo(page[0], page[1]);
-    const field = focus?.text != null;
-    const next = !focus || focus.el.isConnected ? focus?.el ?? null
-      : !field ? find(focus.path)
-      : [focus.el.id && document.getElementById(focus.el.id), find(focus.path)].find((el) => sameField(focus.el, el)) ?? null;
-    // What the person typed stays: a field drawn again from the record, or replaced by the repaint, gets it back, and
-    // the words of a field the repaint removed are shown (keptWords).
-    if (field && !next && typed.has(focus.el) && focus.text.trim()) keptWords(focus.text);
-    const draft = field && next && textOf(next) !== focus.text;
-    if (draft) {
-      if (next.matches('[contenteditable]')) next.textContent = focus.text;
-      else next.value = focus.text;
-      next.dispatchEvent(new Event('input', { bubbles: true })); // the view's own state (a draft, a Send button) follows
+    let after = null;
+    const refilled = new Set();
+    // The repaint put the words on the page, or into another field: they were sent or saved.
+    const shown = (d, now) => {
+      const words = d.text.trim();
+      after ??= pageText();
+      return timesShown(after, words) > timesShown(before, words)
+        || [...(app?.querySelectorAll?.(EDITABLE) ?? [])].some((f) => f !== now && f !== d.el && !refilled.has(f) && textOf(f).trim() === words);
+    };
+    const lost = [];
+    let next = focus && !focus.el.isConnected && focus.text == null ? find(focus.path) : focus?.el ?? null;
+    let draft = false;
+    for (const d of drafts) {
+      const now = d.el.isConnected ? d.el
+        : [d.el.id && document.getElementById(d.el.id), find(d.path)].find((el) => sameField(d.el, el)) ?? null;
+      if (d.focused) next = now;
+      if (settled.has(d.el)) continue; // a repaint inside this one dealt with it
+      if (!now) {
+        settled.add(d.el);
+        // A focused field counts when it was typed in at all, one typed in and left when typed since it was drawn.
+        if (d.text.trim() && (!d.focused || typed.has(d.el)) && !shown(d, null)) lost.push(d.text);
+        continue;
+      }
+      if (textOf(now) === d.text) continue; // left as it was, or drawn with the person's words
+      if (d.text.trim() && shown(d, now)) { edited.delete(now); continue; } // sent with Enter: drawn empty, it stays empty
+      if (now.matches('[contenteditable]')) now.textContent = d.text;
+      else now.value = d.text;
+      refilled.add(now);
+      if (typed.has(d.el)) { typed.add(now); edited.add(now); }
+      if (now !== d.el) settled.add(d.el);
+      restoring = true;
+      try { now.dispatchEvent(new Event('input', { bubbles: true })); } finally { restoring = false; } // the view's own state (a draft, a Send button) follows
+      if (d.focused) draft = true;
     }
+    if (lost.length) keptWords(lost);
     if (next && (next !== focus.el || draft) && next.tabIndex >= 0) {
       if (next !== document.activeElement) next.focus({ preventScroll: true });
       if (focus.caret && 'setSelectionRange' in next) { try { next.setSelectionRange(...focus.caret); } catch { /* not a text field */ } }
@@ -351,8 +434,14 @@ if (typeof window !== 'undefined') {
   addEventListener('blur', () => { pressed = false; });
   addEventListener('focusout', soon, true);
   addEventListener('compositionstart', () => { composing = true; }, true);
-  addEventListener('compositionend', () => { composing = false; }, true);
-  addEventListener('input', (e) => { if (e.target instanceof Element && e.target.matches(EDITABLE)) typed.add(e.target); }, true);
+  // The repaints that waited for a word, in order, once its last input has landed or its field was left.
+  const afterTheWord = () => setTimeout(() => {
+    if (wordInProgress()) return;
+    for (const fn of afterWord.splice(0)) { try { keepPlace(fn); } catch (error) { console.error(error); } }
+  }, 0);
+  addEventListener('compositionend', () => { composing = false; afterTheWord(); }, true);
+  addEventListener('focusout', afterTheWord, true);
+  addEventListener('input', (e) => { if (!restoring && e.target instanceof Element && e.target.matches(EDITABLE)) { typed.add(e.target); edited.add(e.target); } }, true);
   addEventListener('scroll', (e) => { if (e.target instanceof Element) scrolled.add(e.target); }, { capture: true, passive: true });
   document.addEventListener('selectionchange', () => { if (waiting.size) attempt(); });
   document.addEventListener('visibilitychange', soon);

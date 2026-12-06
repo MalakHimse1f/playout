@@ -323,6 +323,8 @@ body:has(.dc-dock:not([hidden]):not(.in-bar)) .toasts { bottom: 76px; }
 .toast.quiet { background: var(--paper); color: var(--ink); border: 1px solid var(--ink); box-shadow: var(--sh-pop); }
 .toast button { flex: none; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .toast.out { opacity: 0; transform: translateY(6px); filter: blur(5px); }
+/* Words kept from a field the page closed (live.js): they stay until dismissed, and long words scroll inside it. */
+.toast.keep > span { flex: 1 1 auto; min-width: 0; max-height: calc(1.4em * 6); overflow-y: auto; overflow-wrap: anywhere; white-space: pre-line; }
 
 /* ---------- live: a change made elsewhere (live.js) ---------- */
 /* A short note under the top bar. It never takes a press: what it says needs no answer. */
