@@ -158,16 +158,6 @@ function featureOf(dir, id) {
   return id;
 }
 
-/** Where a feature is, in the playbook's words. */
-function stepOf(record) {
-  if (record.handoff) return record.handoff.accepted ? 'accepted' : 'handed-off';
-  const { stage } = record;
-  if (stage.plan) return 'backlog';
-  if (stage.layout) return conceptOf(record) ? 'spec' : 'layout';
-  if (stage.decisions || stage.facts) return 'decide';
-  return stage.ground || stage.research ? 'research' : 'brief';
-}
-
 function projectSummary({ dir, name }) {
   const base = { id: projectId(dir), dir };
   try {
@@ -186,7 +176,7 @@ function projectDetail(dir, receipt) {
   const project = projectOf(dir);
   const features = listFeatures(dir).map(({ id, title, updated }) => {
     const record = readRecord(dir, id);
-    return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), steps: R.effectiveSteps(record, project.settings), updated };
+    return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: R.currentStep(record, project.settings), steps: R.effectiveSteps(record, project.settings), updated };
   });
   const { name, settings, projectMd, teamMd, repoAgentsMd, revision, revisions, absent, moveProblem } = project;
   // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.
