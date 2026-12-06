@@ -15,7 +15,7 @@ import { noteLine, notesOf } from './layout-notes.js';
 import { describeEdit } from './layout-studio.js';
 import { blockers, schedule } from './plan.js';
 import {
-  aboutWords, actor, allDecisions, sliceNumber, allFacts, assumptions, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine, sliceExceptions, layoutMatchesChoices,
+  aboutWords, actor, allDecisions, sliceNumber, allFacts, assumptions, assumptionWords, effectivePlaybook, commentSubjects, conceptLayoutCurrent, conventionLines, effects, exceptionFor, footingLine, sliceExceptions, layoutMatchesChoices,
   approvedVisual, measure, orderComments, planOrders, readyCheck, scenarios, settingsForSlice, shippedLayout, slicePath, sourceWords, specVersion, standsOn, targetStates, templateMissing, totals, wirePartIds,
 } from './record.js';
 import { deviceName, excludedTargets, featureTargets } from './targets.js';
@@ -388,10 +388,11 @@ const counted = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function confirmList(record) {
   const all = assumptions(record);
   const drawn = Boolean(record.stage.layout);
-  const repeated = (a) => a.kind === 'convention' || a.kind === 'settled' || (drawn && a.kind === 'component');
-  const lines = all.filter((a) => !repeated(a)).map((a) => ({ text: oneLine(a.text) }));
+  // One that changes the build, or that an owner decided, is always listed in full with its decision (PL-219).
+  const repeated = (a) => !a.changesBuild && !a.call && (a.kind === 'convention' || a.kind === 'settled' || (drawn && a.kind === 'component'));
+  const lines = all.filter((a) => !repeated(a)).map((a) => ({ text: oneLine(assumptionWords(a)) }));
   const parts = drawn ? record.stage.layout.parts.filter((p) => p.footing === 'assumed').length : 0;
-  const rules = all.filter((a) => a.kind === 'convention' || a.kind === 'settled').length;
+  const rules = all.filter((a) => repeated(a) && (a.kind === 'convention' || a.kind === 'settled')).length;
   if (parts) lines.push({ text: `${counted(parts, 'part')} marked assumed in the parts table: the component is named from the platform's defaults, not read from this repository.` });
   if (rules) lines.push({ text: `${counted(rules, 'rule')} marked assumed where the conventions are listed: general practice, not stated by this project.` });
   return lines;
@@ -570,7 +571,7 @@ function conceptSpec(record, context, project) {
     ...visualSection(record),
     ...section('Notes', bullets(notesOf(record).map((note) => noteLine(record, note)))),
     ...section('Open decisions', bullets(context.open.map(({ title, choices }) => `${title} · ${choices}`))),
-    ...section('Assumptions to validate', bullets([...new Set(assumptions(record).map(({ text }) => oneLine(text)))])),
+    ...section('Assumptions to validate', bullets([...new Set(assumptions(record).map((a) => oneLine(assumptionWords(a))))])),
     ...researchSources(record),
   ];
   return tidy(lines.join('\n'));
@@ -978,9 +979,14 @@ export function changeWords(x) {
 
 // ---------- backlog.json ----------
 
-function sliceStatus(record, ready) {
+// "ready to hand off" only when the ready check passed and the team set whether engineering accepts a hand-off
+// (playbook `acceptance`, PL-219). Until it is set the slice says so.
+function sliceStatus(record, ready, project) {
   if (Object.values(record.orders).some((o) => o.state === 'question')) return 'question open';
-  if (!record.handoff) return ready === 'passed' ? 'ready to hand off' : 'drafted';
+  if (!record.handoff) {
+    if (ready !== 'passed') return 'drafted';
+    return typeof effectivePlaybook(record, project).acceptance === 'boolean' ? 'ready to hand off' : 'acceptance not set';
+  }
   return record.handoff.accepted || record.handoff.released ? 'released' : 'waiting for engineering';
 }
 
@@ -1003,7 +1009,7 @@ export function renderBacklog(record, project = {}, opts = {}) {
       allowance: size.allowance,
       unit: size.unit,
       ready_check: c.readyResult,
-      status: sliceStatus(record, c.readyResult),
+      status: sliceStatus(record, c.readyResult, project),
       handed_off: record.handoff ? { by: record.handoff.by, at: record.handoff.at } : null,
       accepted: record.handoff?.accepted ?? null,
       spec_version: specVersion(record),

@@ -1197,6 +1197,25 @@ function usedNodes(record) {
 }
 
 const ASSUMED_NOTE = /^(assumed|open question)\b/i;
+// A stage marks an assumption that changes what gets built (PL-219): a note that begins "Assumed (changes the build)",
+// or `changes_build: true` on an assumed line. Lines written before the flag existed do not change the build.
+const BUILD_NOTE = /^assumed \(changes the build\)/i;
+
+/** Stable key of one assumption: its kind and words. New words are a new assumption and need a new decision. */
+export const assumptionKey = (kind, text) => `${kind}-${hash(`${kind}\n${text}`)}${hash2(text)}`;
+
+/** One assumption in the words every output uses: with the owner's decision when there is one (PL-219). */
+export function assumptionWords(a) {
+  const text = String(a.text).replace(/\s+/g, ' ').trim();
+  if (!a.call) return text;
+  const end = /[.!?]$/.test(text) ? '' : '.';
+  return a.call.action === 'answer'
+    ? `${text}${end} Answered by ${a.call.by} (${a.call.seat}): ${a.call.answer.replace(/\s+/g, ' ').trim()}`
+    : `${text}${end} Accepted as the default by ${a.call.by} (${a.call.seat}).`;
+}
+
+/** The assumptions that change the build and that no owner has accepted or answered yet. */
+export const heldAssumptions = (record) => assumptions(record).filter((a) => a.changesBuild && !a.call);
 
 /** The notes in which a stage says what it assumed where the brief was silent, or asks: a person should see them. */
 export const assumedNotes = (record, stages = ['decisions', 'layout', 'plan']) =>
@@ -1206,10 +1225,14 @@ export const assumedNotes = (record, stages = ['decisions', 'layout', 'plan']) =
 export function assumptions(record) {
   const { ground, research, decisions, layout } = record.stage;
   const found = [];
-  const add = (kind, id, text) => found.push({ kind, id, text });
+  const calls = record.assumptionCalls ?? {};
+  const add = (kind, id, text, changesBuild = false) => {
+    const key = assumptionKey(kind, text);
+    found.push({ kind, id, text, key, changesBuild: Boolean(changesBuild), ...(calls[key] ? { call: calls[key] } : {}) });
+  };
   const assumed = (list) => (list ?? []).filter((x) => x.footing === 'assumed');
 
-  assumedNotes(record).forEach((text, i) => add('note', `note-${i + 1}`, text));
+  assumedNotes(record).forEach((text, i) => add('note', `note-${i + 1}`, text, BUILD_NOTE.test(text)));
 
   for (const fact of allFacts(record)) {
     const entry = record.facts[fact.id];
@@ -1232,10 +1255,12 @@ export function assumptions(record) {
   for (const [builtWith, names] of components) add('component', builtWith, `Components for: ${names.join(', ')}`);
 
   for (const line of assumed(ground?.conventions)) add('convention', line.id, line.text);
-  for (const screen of assumed(ground?.existing_screens)) add('screen', screen.name, `${screen.name}: ${screen.layout}`);
+  for (const screen of assumed(ground?.existing_screens)) {
+    add('screen', screen.name, `${screen.name}: ${screen.layout}${screen.unsupported ? ` (${screen.unsupported})` : ''}`, screen.changes_build);
+  }
   for (const [k, line] of Object.entries(ground?.supports ?? {})) if (line?.footing === 'assumed') add('support', k, `${k.replaceAll('_', ' ')}: ${line.v}`);
   for (const [k, line] of Object.entries(ground?.fixed ?? {})) if (line?.footing === 'assumed') add('fixed', k, `${k.replaceAll('_', ' ')}: ${line.v}`);
-  for (const line of assumed([...(research?.settled ?? []), ...(decisions?.settled ?? [])])) add('settled', line.id, line.text);
+  for (const line of assumed([...(research?.settled ?? []), ...(decisions?.settled ?? [])])) add('settled', line.id, line.text, line.changes_build);
   return found.filter((a, i) => found.findIndex((b) => b.text === a.text) === i);
 }
 
@@ -1430,7 +1455,11 @@ export function readyCheck(record, project = {}, opts = {}) {
 
   const footing = !record.stage.ground ? ['Nothing says how the project is known: run the ground stage']
     : groundCurrent(record, project) ? [] : ['The targets changed which kit builds this feature: run ground again'];
-  const toConfirm = assumptions(record).length;
+  const assumed = assumptions(record);
+  const toConfirm = assumed.length;
+  const accepted = assumed.filter((a) => a.call).length;
+  const held = assumed.filter((a) => a.changesBuild && !a.call)
+    .map((a) => `"${a.text.replace(/\s+/g, ' ').trim()}" changes the build: accept it as the default or answer it`);
 
   const comments = record.comments.filter((c) => c.state === 'open'
     && (['fact', 'slice'].includes(c.on.kind) || commentSubjects(record, c).some((id) => decided.some((s) => s.id === id))))
@@ -1447,7 +1476,8 @@ export function readyCheck(record, project = {}, opts = {}) {
     line('then', 'Every Then present', silent, `${decided.length} of ${decided.length}`),
     layoutLine(record, project, decided, line, opts),
     line('footing', 'Footing stated', footing, footingLine(record)),
-    line('assumptions', 'Assumptions listed', [], toConfirm ? `${toConfirm} for engineering to confirm` : 'Nothing is assumed'),
+    line('assumptions', 'Assumptions listed', held, toConfirm
+      ? `${toConfirm} for engineering to confirm${accepted ? `, ${accepted} decided by an owner` : ''}` : 'Nothing is assumed'),
     line('comments', `No open comment on slice ${sliceNumber(record)}`, comments, 'None'),
   ];
   for (const extraCheck of READY_CHECK_EXTENSIONS.values()) {
@@ -1457,10 +1487,35 @@ export function readyCheck(record, project = {}, opts = {}) {
   return coreLines;
 }
 
+const SCREEN_WORD = /\b(screens?|pages?|views?|tabs?|dialogs?|forms?|ui)\b/gi;
+const NEGATED = /\b(no|not|without|never|zero)\b(\s+(a|an|any|new|extra|visible))?\s*$/i;
+
+/**
+ * Whether a brief asks for a screen (PL-219): it names a screen word (screen, page, view, tab, dialog, form, UI) that
+ * is not negated by the words just before it ("no screen", "without a new page"). Deterministic: no agent reads it.
+ */
+export function briefAsksForScreen(text) {
+  const words = String(text ?? '');
+  for (const match of words.matchAll(SCREEN_WORD)) {
+    if (!NEGATED.test(words.slice(Math.max(0, match.index - 24), match.index))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the slice is screen work (PL-219): a concept, any scenario that is not system work, a brief that asks for a
+ * screen, or a layout with drawings. Only when none of those holds does the layout line say "No screen in this slice".
+ */
+export function screenWork(record, decided = scenarios(record, 1)) {
+  if (conceptOf(record) || decided.some((s) => s.kind !== 'system')) return true;
+  if (briefAsksForScreen(record.brief?.text)) return true;
+  return (record.stage.layout?.screens ?? []).some((screen) => (screen.states ?? []).some((pose) => pose.screen || pose.same_as));
+}
+
 function layoutLine(record, project, decided, line, opts = {}) {
   const label = 'Layouts cover every scenario and every state';
   const skipped = !effectiveSteps(record, project, opts).includes('layout');
-  if (skipped || (!conceptOf(record) && !decided.some((s) => s.kind !== 'system'))) return line('layout', label, [], skipped ? 'This team skips layout' : 'No screen in this slice');
+  if (skipped || !screenWork(record, decided)) return line('layout', label, [], skipped ? 'This team skips layout' : 'No screen in this slice');
   const layout = record.stage.layout;
   if (!layout) return line('layout', label, ['There is no layout yet'], '');
   // A layout stored before this was recorded counts as current.
@@ -1585,6 +1640,8 @@ export const specVersion = (record, project) => {
     if (project?.targets && !layout) values.push(['poses', targetStates(record, project)]);
   }
   if (record.notes?.length) values.push(['notes', record.notes.map((n) => [n.on.ref, n.pin?.part ?? null, n.text])]);
+  const calls = Object.entries(record.assumptionCalls ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (calls.length) values.push(['assumptions', calls.map(([key, c]) => [key, c.action, c.answer ?? null])]);
   if (record.corrections?.length) values.push(['corrections', record.corrections.map((c) => [c.order ?? null, c.field, c.before, c.after])]);
   if (studio?.edits?.length || Object.keys(studio?.components ?? {}).length) values.push([studio.edits ?? [], studio.components ?? {}]);
   const library = record.stage.layout?.screens.flatMap((screen) => {
@@ -2297,6 +2354,25 @@ export function signOff(record, decisionId, optionId, flag, who) {
   if (!option.flags.includes(flag)) refuse(`"${option.name}" does not touch ${flag}.`);
   return operate(record, who, 'sign-off', { decision: decisionId, option: optionId, flag }, (next) => {
     if (!isSigned(next, decisionId, optionId, flag)) next.signoffs.push({ decision: decisionId, option: optionId, flag, by: who.by, at: who.at });
+  });
+}
+
+/**
+ * An owner decides an assumption that changes the build (PL-219): `accept` keeps it as the default, `answer` replaces
+ * it with the owner's words. Both stay listed in every output with the owner's name. `reopen` takes the decision back.
+ */
+export function decideAssumption(record, key, action, answer, who) {
+  requireSeat(who, ['product', 'engineering'], 'Product or engineering decides an assumption.');
+  if (record.handoff) refuse('This slice is already handed off.');
+  if (!['accept', 'answer', 'reopen'].includes(action)) refuse(`"${action}" is not a decision: accept, answer or reopen.`);
+  const found = assumptions(record).find((a) => a.key === key);
+  if (!found) refuse('That assumption is no longer listed. Look at the ready check again.');
+  if (action === 'answer') requireText(answer, 'The answer');
+  return operate(record, who, 'decide-assumption', { key, action, ...(action === 'answer' ? { answer: answer.trim() } : {}) }, (next) => {
+    next.assumptionCalls = { ...(next.assumptionCalls ?? {}) };
+    if (action === 'reopen') delete next.assumptionCalls[key];
+    else next.assumptionCalls[key] = { action, text: found.text, ...(action === 'answer' ? { answer: answer.trim() } : {}), by: who.by, seat: who.seat, at: who.at };
+    if (!Object.keys(next.assumptionCalls).length) delete next.assumptionCalls;
   });
 }
 

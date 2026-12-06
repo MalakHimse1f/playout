@@ -25,6 +25,16 @@ A claim about existing behavior must point at evidence that contains it. When th
 
 `backlog.json` says `ready to hand off` only when the ready check passed and acceptance is set.
 
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): the brief asks for a screen when its text names a screen word (screen, page, view, tab, dialog, form, UI) that the words just before it do not negate ("no screen", "without a new page"). The layout has drawings when any screen has a drawn or same-as pose. A concept or any scenario that is not `system` is screen work as before.
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): a stage marks an assumption that changes build behavior with a note that begins "Assumed (changes the build)", or with `changes_build: true` on an assumed settled line or existing screen. The steering guide tells every stage so. Assumptions in records written before the flag existed carry no mark and count as not changing the build, so a slice already handed off or released is not pulled back by this change.
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): the person decides on the ready check's "Assumptions listed" line in the Spec. Each held assumption has Accept as default and Answer. Product, engineering and the lead may decide; agents may not. The decision is stored in `assumptionCalls` keyed by the assumption's kind and words, so new words need a new decision. It counts in the spec version, cannot change after hand-off, and every output lists the assumption with "Accepted as the default by NAME (seat)" or "Answered by NAME (seat): ANSWER".
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): the evidence rule applies to the ground stage's existing-screen claims, the claims the work order prints under "Existing screen evidence". When ground is applied, Playout reads the cited file from the code folders, the project folder or its `.playout` folder. Every key word of the screen's name has to appear in that file as a whole word, in any case. Words shorter than three letters and generic words such as "screen" are skipped. When the file is missing or leaves a key word out, the claim is marked assumed and as changing the build, and it says why. Web links are not checked. No agent runs in this check.
+
+Decided 2026-12-06 by the orchestrator for Lane (Lane may change it): "acceptance is set" means the playbook in effect states `acceptance` as true or false. A slice whose ready check passed while it is unset says `acceptance not set` in `backlog.json`.
+
 ## Definition of done
 
 ```gherkin

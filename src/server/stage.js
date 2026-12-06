@@ -12,6 +12,7 @@ import { buildPrompt, catalogFor, editsPrompt, featureKit, kitCatalog, loadCore,
 import { kitMetadata, resolveKit } from './component-kits.js';
 import { addMetric, localFeatureDir, playoutHome, readProject, readRecord, recordRevision, saveRecord } from './store.js';
 import { workspace } from './folders.js';
+import { holdUnsupportedClaims } from '../core/evidence.js';
 import { onSpace, readSpace } from './work-trees.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
@@ -473,6 +474,28 @@ function access(ctx, stage) {
 }
 
 /** Runs one record stage and applies its output. Returns the stored RunEntry; `ok: false` leaves the stage as it was. */
+/**
+ * Reads a file a stage cited, relative to the project's code folders, then the project folder and its `.playout`
+ * folder (PL-219). Null when no such file is inside them. Only reads: a cited path never leaves those folders.
+ */
+export function citedReader(ctx) {
+  let folders = [];
+  try { folders = (workspace(ctx.project, { sources: false })?.folders ?? []).map((f) => f.dir); } catch { /* no code folders */ }
+  const bases = [...folders, ctx.projectDir, ctx.projectDir && path.join(ctx.projectDir, '.playout')]
+    .filter(Boolean).map((dir) => path.resolve(dir));
+  return (file) => {
+    if (!file || path.isAbsolute(file)) return null;
+    for (const base of bases) {
+      const full = path.resolve(base, file);
+      if (full !== base && !full.startsWith(base + path.sep)) continue;
+      try {
+        if (fs.statSync(full).isFile()) return fs.readFileSync(full, 'utf8').slice(0, 1_000_000);
+      } catch { /* not in this folder */ }
+    }
+    return null;
+  };
+}
+
 export async function runStage(ctx, stageName) {
   if (!RECORD_STAGES.includes(stageName)) throw new Error(`unknown stage "${stageName}": use one of ${RECORD_STAGES.join(', ')}`);
   const started = Date.now();
@@ -531,6 +554,7 @@ export async function runStage(ctx, stageName) {
             ...(grounded.fixed ? { fixed: { ...value.fixed, ...grounded.fixed } } : {}),
           };
         }
+        if (stageName === 'ground') output = holdUnsupportedClaims(output, citedReader(ctx));
         const changed = core.applyStage(record, stageName, output, actor('agent', 'agent'), given);
         if (profile && !record.handoff && (stageName === 'ground' || record.profileRef)) {
           changed.record.profileRef = profileRefFor(profile, collectUsedProfileEntries(changed.record, profile).used);

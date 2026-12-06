@@ -2,7 +2,7 @@
 // then the files. The check itself comes from record.js; nothing here decides whether a line passes.
 
 import { asSentence } from '/core/legible.js';
-import { conceptLayoutCurrent, settingsForSlice, sliceNumber, templateMissing } from '/core/record.js';
+import { conceptLayoutCurrent, heldAssumptions, settingsForSlice, sliceNumber, templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
 import { api } from '../api.js';
 import { getState } from '../state.js';
@@ -125,7 +125,37 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
   let painted = '';
   const open = new Set(); // disclosures left open
 
-  function readyRow(view, l) {
+  // The assumptions that change the build, each with its owner decision (PL-219): the one place a person decides them.
+  function heldRow(view, l, seat) {
+    const held = heldAssumptions(view.record);
+    const decide = (a, action, answer) => ctx.actions.applyOp('decideAssumption', a.key, action, ...(answer ? [answer] : []));
+    const answer = (a) => {
+      const words = h('textarea.ta', { rows: 3, maxLength: 1000, attrs: { 'aria-label': 'Your answer' } });
+      dialog({
+        title: 'Answer the assumption',
+        sub: a.text,
+        body: h('label.field', h('span.lbl', 'What should be built instead?'), words),
+        actions: [{ label: 'Cancel' }, { label: 'Answer', primary: true, on: async () => {
+          if (!words.value.trim()) { words.focus(); throw new Error('Write the answer first.'); }
+          return (await decide(a, 'answer', words.value.trim())) ? true : null;
+        } }],
+      });
+    };
+    const person = ['product', 'engineering', 'lead'].includes(seat);
+    return h('li.sp-check.fail', { data: { check: l.id } },
+      h('i.sp-mark', { attrs: { role: 'img', 'aria-label': 'Does not pass' } }),
+      h('div',
+        h('b', l.label),
+        h('p.sp-held-k', `${plural(held.length, 'assumption')} ${held.length === 1 ? 'changes' : 'change'} the build and ${held.length === 1 ? 'needs' : 'need'} an owner`),
+        h('ul.sp-held', held.map((a) => h('li', { data: { assumption: a.key } },
+          h('span', a.text),
+          person ? h('div.sp-held-acts',
+            h('button.btn.sm', { type: 'button', data: { k: 'accept-default' }, onclick: () => decide(a, 'accept') }, 'Accept as default'),
+            h('button.lk', { type: 'button', data: { k: 'answer' }, onclick: () => answer(a) }, 'Answer')) : null)))));
+  }
+
+  function readyRow(view, l, seat) {
+    if (l.id === 'assumptions' && !l.pass && heldAssumptions(view.record).length) return heldRow(view, l, seat);
     const items = l.pass ? [] : commentWords(view.record, l.detail).split('; ');
     const comments = l.id === 'comments' ? view.record.comments.filter((c) => c.state === 'open')
       .sort((a, b) => Number(b.on.kind === 'slice') - Number(a.on.kind === 'slice')) : [];
@@ -277,7 +307,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
         h('div.sec-k', h('span', 'Ready check'), h('b.mono', `${passed} of ${view.ready.length}`)),
         h('h3', passed === view.ready.length ? 'Ready' : `${plural(view.ready.length - passed, 'line')} to fix`),
         h('div.meter', h('i', { style: { '--v': view.ready.length ? passed / view.ready.length : 0 } })),
-        h('ul.sp-checks', [...view.ready].sort((a, b) => Number(a.pass) - Number(b.pass)).map((l) => readyRow(view, l)))),
+        h('ul.sp-checks', [...view.ready].sort((a, b) => Number(a.pass) - Number(b.pass)).map((l) => readyRow(view, l, seat)))),
       view.record.brief?.concept ? null : handoffSection(view, seat),
       fileSection(data),
       h('div.sec-act',
