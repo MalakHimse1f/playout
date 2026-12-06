@@ -463,3 +463,77 @@ test('PL-229: the owner stops a build from the phone in Agent activity, at the M
   const unkeyed = await phone('POST', `/api/builds/${build.json.id}/stop`, { confirm: true }, { withKey: null });
   assert.equal(unkeyed.status, 401, 'anyone else still needs the key');
 });
+
+// ---------- PL-154: phone builds seen, merged and discarded from the desktop Backlog ----------
+
+test('PL-154: a phone build whose checks fail goes back to waiting, not Done, and the owner discards it at the Mac', async (t) => {
+  const { dir, p, phone, server } = await setUp(t, { checks: { test: 'node -e "process.exit(3)"' } });
+  const owner = (method, url, body) => call(server, method, url, { body });
+  const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  const done = await until(phone, started.json.id, (b) => b.state !== 'running');
+  assert.equal(done.ready, false);
+  assert.equal(statusIn(dir, 'SS-001'), 'Queued', 'failing checks keep the item out of Done');
+  assert.equal(done.status, 'Queued');
+  assert.match(done.note, /It is not offered for merge\. It goes back to Queued\./);
+
+  // The owner lists it at the Mac without the key, sees why it is not ready, and discards it.
+  const listed = await owner('GET', '/api/builds');
+  assert.equal(listed.status, 200, listed.text);
+  assert.deepEqual(listed.json.builds.map((b) => [b.id, b.ready]), [[done.id, false]]);
+  assert.equal((await phone('GET', '/api/builds', undefined, { withKey: null })).status, 401, 'anyone else still needs the key');
+  const info = (await owner('GET', `/api/builds/${done.id}/merge`)).json;
+  assert.equal(info.ready, false);
+  assert.match(info.why, /Its test check failed/);
+  assert.equal(info.needsPerson, null);
+  const tree = path.join(treesHome(), p, fs.readdirSync(path.join(treesHome(), p))[0]);
+  assert.equal((await phone('GET', `/api/builds/${done.id}/discard`)).json.reason, 'not-owner');
+  const visitor = await phone('POST', `/api/builds/${done.id}/discard`, { confirm: true });
+  assert.equal(visitor.status, 403, visitor.text);
+  assert.ok(fs.existsSync(tree), 'a visitor discards nothing');
+  const what = (await owner('GET', `/api/builds/${done.id}/discard`)).json.discard;
+  assert.equal(what.why, null, JSON.stringify(what));
+  assert.equal(what.parts[0].commits, 1);
+  assert.equal((await owner('POST', `/api/builds/${done.id}/discard`, {})).json.reason, 'no-confirmation');
+  const gone = await owner('POST', `/api/builds/${done.id}/discard`, { confirm: true });
+  assert.equal(gone.status, 200, gone.text);
+  assert.equal(fs.existsSync(tree), false, 'the work tree is removed');
+  assert.equal(git(dir, 'branch', '--list', done.branch), '', 'and its branch');
+  assert.ok(gone.json.build.discarded);
+  assert.match(gone.json.build.note, /Discarded at the Mac/);
+  assert.equal((await owner('GET', `/api/builds/${done.id}/merge`)).json.why, 'it was discarded');
+  assert.equal(git(dir, 'log', '--format=%s', 'main'), 'start');
+});
+
+test('PL-154: a build with no build or test command says so before Merge, on the phone and at the Mac', async (t) => {
+  const { p, phone, server } = await setUp(t, { checks: { test: '' } });
+  const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  const done = await until(phone, started.json.id, (b) => b.state !== 'running');
+  assert.equal(done.ready, true, done.note);
+  assert.equal(done.unchecked, true);
+  assert.match(done.note, /No checks ran: .+ names no build or test command, so only the agent's commits were checked\./);
+  const info = (await call(server, 'GET', `/api/builds/${done.id}/merge`)).json;
+  assert.equal(info.ready, true);
+  assert.equal(info.unchecked, true);
+  assert.match(info.checked, /^No checks ran/);
+  assert.match(info.workTree.instructions, /No checks ran/);
+});
+
+test('PL-154: a build from before PL-096, with no work tree record, is listed as needing a person', async (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+  write(dir, { ...projectFiles(), 'BACKLOG.md': BACKLOG, 'work/SS-001/item.md': BUG('SS-001', 'Tiny change') });
+  addProject(dir);
+  const p = projectId(dir);
+  const old = {
+    id: '20261201000000-1', scope: `${p}/x/SS-001`, project: p, projectDir: dir, repo: path.basename(dir), item: 'SS-001', title: 'Tiny change',
+    state: 'done', branch: 'playout/ss-001-20261201000000', base: 'abc', tree: path.join(dir, 'gone'), started: '2026-12-01T00:00:00.000Z',
+    ended: '2026-12-01T00:10:00.000Z', status: 'Done', note: 'The agent finished.', device: { address: null, name: 'Lane phone' }, agents: [],
+  };
+  write(path.dirname(runsFile()), { 'runs.json': JSON.stringify({ [old.id]: old }) });
+  const { server } = await start(t);
+  const listed = (await call(server, 'GET', '/api/builds')).json.builds;
+  assert.deepEqual(listed.map((b) => b.id), [old.id], 'it is listed, not silently missing');
+  const info = (await call(server, 'GET', `/api/builds/${old.id}/merge`)).json;
+  assert.equal(info.ready, false);
+  assert.equal(info.needsPerson, 'It has no work tree record, as it was built before Playout offered merge back, so Playout cannot merge or discard it. Its branch playout/ss-001-20261201000000 needs a person.');
+});

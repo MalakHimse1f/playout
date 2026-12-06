@@ -72,6 +72,20 @@
 .pj-bl-st { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .tag.pj-ro { border-color: var(--bl-warn-bd); color: var(--bl-warn-ink); }
 .pj-bl-none { padding: 14px; font-size: var(--fs-s); color: var(--t3); }
+/* builds of its items from the phone (PL-154): each with the feature Review's own Ready to merge block (backlog/merge.js) */
+.pj-pbs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pj-pbs > .pj-lh { margin-bottom: 0; }
+.pj-pbs .pj-lh h3 { font-size: var(--fs-m); font-weight: 600; }
+.pj-pb-c { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; min-width: 0; overflow-wrap: anywhere; }
+.pj-pb-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; min-width: 0; }
+.pj-pb-h strong { font-size: var(--fs-m); font-weight: 600; min-width: 0; }
+.pj-pb-h .dimmer { font-size: var(--fs-xs); margin-left: auto; }
+.pj-pb { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pj-pb:empty { display: none; }
+.pj-pb > h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 9px; font-size: var(--fs-l); letter-spacing: var(--track-tight); }
+.pj-pb > h2 em { font: 500 var(--fs-xs) var(--mono); font-style: normal; color: var(--t3); letter-spacing: 0; overflow-wrap: anywhere; }
+.pj-pb p { margin: 0; font-size: var(--fs-s); line-height: 1.5; }
+.pj-pb .bl-act { margin-top: 2px; }
 @container pj (max-width: 600px) {
   .pj-bl-lst .lst-t > :is(strong, span) { white-space: normal; overflow-wrap: anywhere; }
 }

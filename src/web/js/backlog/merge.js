@@ -1,6 +1,7 @@
 // Ready to merge (PL-047): a feature is built in its own work tree and branch (src/server/work-trees.js). Once the
 // review finds it matches the spec, the owner copies instructions for another harness, or merges it back after a
-// warning that Playout cannot see all other work.
+// warning that Playout cannot see all other work. A build from the phone (PL-096) is merged or discarded through the
+// same block, dialogs and words, from the project's Backlog (PL-154): only the calls behind them differ (`ops`).
 
 import { api } from '../api.js';
 import { copyText } from '../settings/parts.js';
@@ -8,6 +9,26 @@ import { clear, dialog, h, toast } from '../ui.js';
 import { discardMergedWords, discardSub, mergeState, mergedWords } from './merge-words.js';
 
 const WARNING = 'Playout cannot see all other work. If anything else is happening on this branch, in another agent, thread, harness or window, wait and merge later. Agents look for other work and threads before they merge.';
+
+/** The calls behind the block and dialogs for a feature's build. */
+export const featureOps = (s) => ({
+  workTree: () => api.workTree(s.project.id, s.feature.id),
+  merge: (seen) => api.mergeBuild(s.project.id, s.feature.id, seen),
+  discardInfo: () => api.discardInfo(s.project.id, s.feature.id),
+  discard: () => api.discardBuild(s.project.id, s.feature.id),
+});
+
+/** The same for a build of a backlog item from the phone, by its run id (PL-154). */
+export const phoneOps = (run) => ({
+  workTree: () => api.phoneMergeInfo(run),
+  merge: (seen) => api.mergePhoneBuild(run, seen),
+  discardInfo: () => api.phoneDiscardInfo(run),
+  discard: () => api.discardPhoneBuild(run),
+});
+
+/** Said before Merge when the build's folder names no build or test command (PL-154). */
+export const UNCHECKED = 'No checks ran. This folder names no build or test command, so only the agent\'s commits were checked. Look at the work before you merge it.';
+const uncheckedBox = (k) => h('p.bl-warn-box', { data: { k } }, h('i.bl-warn-m', '!'), h('span', h('b', 'Not checked. '), UNCHECKED));
 
 const targets = (tree) => [...new Set(tree.parts.map((p) => p.target ?? 'no branch'))].join(' and ');
 
@@ -40,14 +61,14 @@ const factsOf = (tree) => tree.parts.flatMap((p) => (p.merged
  * `onTree` hands the page the same facts (PL-152). Resolves with the merge's reply, { review: true } when the owner
  * asks for a new review, or null.
  */
-export function confirmMerge(s, tree, { onTree } = {}) {
+export function confirmMerge(ops, tree, { onTree, unchecked = false } = {}) {
   const later = tree.unreviewed?.length > 0;
   const facts = h('dl.bl-facts', { data: { k: 'mg-facts' } }, factsOf(tree));
   const merge = async () => {
     try {
-      return await api.mergeBuild(s.project.id, s.feature.id, later ? tree.seen : null);
+      return await ops.merge(later ? tree.seen : null);
     } catch (error) {
-      const now = (await api.workTree(s.project.id, s.feature.id).catch(() => null))?.workTree;
+      const now = (await ops.workTree().catch(() => null))?.workTree;
       if (now) {
         clear(facts, factsOf(now));
         onTree?.(now);
@@ -61,6 +82,7 @@ export function confirmMerge(s, tree, { onTree } = {}) {
     cls: 'mg-dlg',
     body: h('div.mg-b',
       facts,
+      unchecked ? uncheckedBox('mg-unchecked-dlg') : null,
       later ? laterBlock(tree) : null,
       h('p.bl-warn-box', { data: { k: 'mg-warn' } }, h('i.bl-warn-m', '!'), h('span', h('b', 'Check first. '), WARNING)),
       h('p.dimmer', 'Your uncommitted changes are left as they are. If the merge would change them, or conflicts, ', tree.parts.length > 1 ? 'that repository is not merged, and the ones merged before it stay merged.' : 'nothing is merged.')),
@@ -93,9 +115,9 @@ function commitsOf(parts, partly) {
  * The confirmation before a work tree is discarded (PL-093): what goes, and the build's uncommitted files it loses. A
  * work tree with changes made outside Playout is refused, and the dialog says why. Resolves with the reply or null.
  */
-export async function confirmDiscard(s, tree) {
+export async function confirmDiscard(ops, tree) {
   // Read when the dialog opens, not with the page: it looks through the work tree (PL-093).
-  const discard = (await api.discardInfo(s.project.id, s.feature.id)).discard ?? {};
+  const discard = (await ops.discardInfo()).discard ?? {};
   const { parts = [], why = null } = discard;
   // What is merged as the record says now, not as the page last read it (PL-152).
   const state = discard.merged ? { merged: discard.merged, rest: discard.rest ?? [] } : mergeState(tree.parts);
@@ -114,30 +136,32 @@ export async function confirmDiscard(s, tree) {
           : h('p.dimmer', 'The work tree has no uncommitted changes.')),
     actions: [
       { label: 'Cancel' },
-      ...(why ? [] : [{ label: 'Discard', primary: true, on: () => api.discardBuild(s.project.id, s.feature.id) }]),
+      ...(why ? [] : [{ label: 'Discard', primary: true, on: () => ops.discard() }]),
     ],
   });
 }
 
-/** On the Review page: where the work was built and, once it matches the spec, the two ways to bring it back. */
-export function mergeBlock(vs, ctx) {
-  const s = ctx.s;
-  if (!vs.built || s.me?.owner === false) return null;
-  const host = h('section.bl-rv-s.mg', { data: { k: 'merge' } });
-  const paint = ({ workTree: tree, ready } = {}) => {
-    if (!tree) return clear(host);
+/**
+ * Where the work was built and, once it is ready, the ways to bring it back: Merge back, Copy instructions and Discard.
+ * `ready(info)` says why it is ready, `waiting(info)` why not yet; `onReview` is the dialog's Review again.
+ */
+function workTreeBlock(ops, { k = 'merge', cls = 'section.bl-rv-s.mg', ready: readyWords, waiting, onReview } = {}) {
+  const host = h(`${cls}`, { data: { k } });
+  const paint = (info = {}) => {
+    const { workTree: tree, ready } = info;
+    if (!tree) return clear(host, waiting?.(info) ?? []);
     const where = treesOf(tree.parts);
     const copy = h('button.btn', { type: 'button', data: { k: 'mg-copy' }, onclick: async () => toast((await copyText(tree.instructions)) ? 'Instructions copied' : 'Could not copy', { quiet: true }) }, 'Copy instructions');
     const merge = h('button.btn.pri', { type: 'button', data: { k: 'mg-merge' }, onclick: async () => {
       // As it is now: anything edited since the page loaded is named in the dialog.
-      const done = await confirmMerge(s, (await api.workTree(s.project.id, s.feature.id).catch(() => null))?.workTree ?? tree, { onTree: (now) => paint({ workTree: now, ready }) });
+      const done = await confirmMerge(ops, (await ops.workTree().catch(() => null))?.workTree ?? tree, { unchecked: info.unchecked, onTree: (now) => paint({ ...info, workTree: now }) });
       if (!done) return;
-      if (done.review) return ctx.review();
+      if (done.review) return onReview?.();
       toast(`Merged into ${[...new Set(done.merged.map((m) => m.target))].join(' and ')}${done.left?.length ? `. Edits made during the merge are kept in ${done.left.map((l) => l.tree).join(' and ')}` : ''}`);
       load();
     } }, 'Merge back');
     const discard = h('button.btn', { type: 'button', data: { k: 'mg-discard' }, onclick: async () => {
-      const done = await confirmDiscard(s, tree).catch((error) => { toast(error.message); return null; });
+      const done = await confirmDiscard(ops, tree).catch((error) => { toast(error.message); return null; });
       if (!done) return;
       toast(`Discarded ${tree.branch}`);
       load();
@@ -152,12 +176,40 @@ export function mergeBlock(vs, ctx) {
     }
     clear(host,
       h('h2', ready ? 'Ready to merge' : 'Built in its own work tree', h('em', tree.branch)),
-      h('p.bl-p', ready ? [h('b', 'Done and reviewed. '), 'It matches the spec. '] : null,
+      h('p.bl-p', ready ? readyWords(info) : null,
         'Built in its own work tree ', where, '. Your branch and files were not touched.'),
+      ready && info.unchecked ? uncheckedBox('mg-unchecked') : null,
       mergedNote(mergedWords(mergeState(tree.parts)), 'mg-partial'),
-      ready ? h('div.bl-act', merge, copy, discard) : [h('p.dimmer', 'Merge and instructions for another harness are offered once the review finds it matches the spec.'), h('div.bl-act', discard)]);
+      ready ? h('div.bl-act', merge, copy, discard) : [waiting(info), h('div.bl-act', discard)]);
   };
-  const load = () => api.workTree(s.project.id, s.feature.id).then(paint, () => clear(host));
+  const load = () => ops.workTree().then(paint, () => clear(host));
   load();
   return host;
+}
+
+/** On the Review page: where the work was built and, once it matches the spec, the two ways to bring it back. */
+export function mergeBlock(vs, ctx) {
+  const s = ctx.s;
+  if (!vs.built || s.me?.owner === false) return null;
+  return workTreeBlock(featureOps(s), {
+    ready: () => [h('b', 'Done and reviewed. '), 'It matches the spec. '],
+    waiting: (info) => (info.workTree ? h('p.dimmer', 'Merge and instructions for another harness are offered once the review finds it matches the spec.') : []),
+    onReview: () => ctx.review(),
+  });
+}
+
+/**
+ * A build of a backlog item from the phone, on the project's Backlog at the Mac (PL-154): the same Ready to merge,
+ * Copy instructions, Merge back and Discard as a feature's Review. Owner only: the server refuses anyone else.
+ */
+export function phoneBuildBlock(build) {
+  return workTreeBlock(phoneOps(build.id), {
+    k: `pb-${build.id}`,
+    cls: 'div.mg.pj-pb',
+    ready: (info) => [h('b', 'Built from the phone. '), info.unchecked ? 'It has no review. ' : `It has no review. ${info.checked ?? ''} `],
+    // Not ready: why, and a build from before PL-096 with no work tree record is left to a person, said so (PL-154).
+    waiting: (info) => (info.needsPerson
+      ? h('p.bl-warn-box', { data: { k: 'pb-person' } }, h('i.bl-warn-m', '!'), h('span', h('b', 'Needs a person. '), info.needsPerson))
+      : info.why ? h('p.dimmer', { data: { k: 'pb-why' } }, `${info.why[0].toUpperCase()}${info.why.slice(1).replace(/\.$/, '')}.`) : []),
+  });
 }

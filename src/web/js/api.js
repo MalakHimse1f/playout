@@ -70,6 +70,7 @@ const API_BUILTINS = new Set([
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
   'trialKit', 'history', 'writeProjectFile', 'trustCommands', 'readTemplate', 'writeTemplate', 'setup',
   'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'autopilot', 'build', 'buildRepo', 'workTree', 'mergeBuild', 'discardInfo', 'discardBuild',
+  'phoneBuilds', 'phoneMergeInfo', 'mergePhoneBuild', 'phoneDiscardInfo', 'discardPhoneBuild',
   'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
 ]);
 
@@ -169,6 +170,12 @@ export const api = {
   mergeBuild: (p, f, seen) => post(`${F(p, f)}/build/merge`, { confirm: true, ...(seen ? { seen } : {}) }),
   discardInfo: (p, f) => get(`${F(p, f)}/build/discard`),
   discardBuild: (p, f) => post(`${F(p, f)}/build/discard`, { confirm: true }),
+  // Builds of backlog items from the phone (PL-096), merged or discarded from the project's Backlog at the Mac (PL-154).
+  phoneBuilds: () => get('/api/builds'),
+  phoneMergeInfo: (run) => get(`/api/builds/${enc(run)}/merge`),
+  mergePhoneBuild: (run, seen) => post(`/api/builds/${enc(run)}/merge`, { confirm: true, ...(seen ? { seen } : {}) }),
+  phoneDiscardInfo: (run) => get(`/api/builds/${enc(run)}/discard`),
+  discardPhoneBuild: (run) => post(`/api/builds/${enc(run)}/discard`, { confirm: true }),
   review: (p, f, body = {}) => post(`${F(p, f)}/review`, body),
   exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
   /** A file of the feature folder: out/…, shots/…, compare/… */
