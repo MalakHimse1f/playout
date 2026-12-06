@@ -689,7 +689,9 @@ export function writeCanonical(dir, file, text, { base } = {}) {
 
 /** Refuses with 409 when the record's file is not the revision `base` (null: there is no file yet). */
 export function assertRecordRevision(dir, id, base) {
-  if (fileRevision(path.join(featureDir(dir, id), 'record.json')) !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
+  const { prior } = readForTransaction(path.join(featureDir(dir, id), 'record.json'));
+  if (prior.revision !== base) throw Object.assign(new StoreError(409, STALE_MESSAGE), { fields: { reason: 'stale' } });
+  return prior; // the bytes checked, for staging the record's save with (stageTransaction)
 }
 
 // ---------- decisions a linked backlog file answers ----------
@@ -1342,12 +1344,22 @@ function readAuditEntries(dir) {
 
 const RECOVERY_LOG = 'recovery.log';
 
-/** A file's revision and bytes now: { revision, text }, or { revision, base64 } for bytes that are not UTF-8; revision null when absent. */
-function priorOf(file) {
-  const bytes = readBytes(file);
+/** A file's revision and `bytes` (null when absent): { revision, text }, or { revision, base64 } for bytes that are not UTF-8; revision null when absent. */
+function priorFrom(bytes) {
   if (bytes === null) return { revision: null };
   const text = bytes.toString('utf8');
   return Buffer.from(text).equals(bytes) ? { revision: digest(bytes), text } : { revision: digest(bytes), base64: bytes.toString('base64') };
+}
+
+const priorOf = (file) => priorFrom(readBytes(file));
+
+/**
+ * Reads a file a transaction will rewrite from what it holds: its text (null when absent) and, from the same bytes, the
+ * prior to stage it with, so a change made after this read, even before staging, refuses the save (PL-153 review).
+ */
+export function readForTransaction(file) {
+  const bytes = readBytes(file);
+  return { text: bytes === null ? null : bytes.toString('utf8').replace(/^﻿/, ''), prior: priorFrom(bytes) };
 }
 
 const priorBytes = (prior) => (prior.text !== undefined ? prior.text : Buffer.from(prior.base64, 'base64'));
@@ -1364,9 +1376,12 @@ function noteRecovery(dir, line) {
   } catch { /* the log only tells: recovery goes on without it */ }
 }
 
-/** Stages a transaction at `staged`: each of `files` ([path, text | null]) with the revision and bytes `where(path)` has now. */
+/**
+ * Stages a transaction at `staged`: each of `files` ([path, text | null, prior?]) with the revision and bytes its new
+ * text was built from (`prior`, from readForTransaction), else those `where(path)` has now.
+ */
 export function stageTransaction(staged, where, { files, ...rest }) {
-  writeJson(staged, { v: 2, ...rest, files: files.map(([rel, content]) => [rel, content, priorOf(where(rel))]) });
+  writeJson(staged, { v: 2, ...rest, files: files.map(([rel, content, prior]) => [rel, content, prior ?? priorOf(where(rel))]) });
 }
 
 /**
@@ -1377,8 +1392,19 @@ export function stageTransaction(staged, where, { files, ...rest }) {
  * Any failure but another writer's (a crash, a full disk) leaves it staged, to be applied whole by the next read.
  */
 export function applyTransaction(dir, staged, { where, done = () => false, finish = () => {}, afterFiles, live = false }) {
-  const txn = readJson(staged, null);
-  if (!txn) return null; // another process finished it first
+  const raw = readText(staged);
+  if (raw === null) return null; // another process finished it first
+  let txn;
+  try {
+    txn = JSON.parse(raw);
+    if (!txn || typeof txn !== 'object') throw new Error('not a transaction');
+  } catch (error) {
+    // Not one Playout wrote whole (its writes are atomic): one hand-made, or come with a cloned repository. Dropped.
+    fs.rmSync(staged, { force: true });
+    if (live) throw error;
+    noteRecovery(dir, `A save cut short by a crash could not be read (not valid JSON) and was dropped: ${path.basename(staged)}. Nothing more of it was written.`);
+    return null;
+  }
   const name = txn.id ?? txn.event?.id;
   const save = `A save cut short by a crash${name ? ` (${name})` : ''}`;
   let entries;
@@ -1518,20 +1544,25 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
   if (featureRecord) {
     const { id, record, logEntry, base = recordRevision(record) } = featureRecord;
     if (!ID.test(id ?? '')) throw new StoreError(400, 'A valid feature ID is required.');
-    if (base !== undefined) assertRecordRevision(dir, id, base);
-    stagedFiles.push([`features/${id}/record.json`, recordJson(clean(record))]);
+    // Each file is staged with the bytes its new text was built from, so a change made since refuses the save.
+    const checked = base !== undefined ? assertRecordRevision(dir, id, base) : undefined;
+    stagedFiles.push([`features/${id}/record.json`, recordJson(clean(record)), checked]);
     const lines = [logEntry].flat().filter(Boolean).map((e) => `${JSON.stringify(clean(e))}\n`);
     if (lines.length) {
       const logRel = `features/${id}/log.jsonl`;
-      const prev = readText(path.join(dotDir(dir), logRel)) ?? '';
+      const { text, prior } = readForTransaction(path.join(dotDir(dir), logRel));
+      const prev = text ?? '';
       const prefix = prev && !prev.endsWith('\n') ? `${prev}\n` : prev;
-      stagedFiles.push([logRel, `${prefix}${lines.join('')}`]);
+      stagedFiles.push([logRel, `${prefix}${lines.join('')}`, prior]);
     }
   }
   if (request) {
     if (!isValidRequestId(request.requestId)) throw new StoreError(400, 'Give the request a valid request ID.');
     const rel = ledgerRelPath(request.scope);
-    const items = readLedger(dir, request.scope).filter((item) => item.requestId !== request.requestId);
+    const ledgerFile = path.join(dotDir(dir), rel);
+    const { text, prior } = readForTransaction(ledgerFile);
+    const data = text === null ? null : parseJson(ledgerFile, text);
+    const items = (Array.isArray(data?.items) ? data.items : []).filter((item) => item.requestId !== request.requestId);
     items.push({
       requestId: request.requestId,
       payloadHash: request.payloadHash,
@@ -1542,7 +1573,7 @@ function commitTransactionLocked(dir, { files = [], featureRecord = null, audit 
       version: request.version ?? null,
       response: request.response,
     });
-    stagedFiles.push([rel, `${JSON.stringify({ v: 1, items: items.slice(-MAX_REQUESTS) }, null, 2)}\n`]);
+    stagedFiles.push([rel, `${JSON.stringify({ v: 1, items: items.slice(-MAX_REQUESTS) }, null, 2)}\n`, prior]);
   }
   const auditEntry = audit ? clean({
     id: audit.id ?? randomUUID(),

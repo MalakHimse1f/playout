@@ -6,7 +6,7 @@ import { isDeepStrictEqual as equal } from 'node:util';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import { formatSize } from '../core/record.js';
 import { prepareKitChange } from './component-kits.js';
-import { NO_BASE_MESSAGE, STALE_MESSAGE, applyTransaction, assertRecordRevision, recordJson, assertWritten, dotRelativeSafe, readJson, readText, recoveryFiles, stageTransaction, withProjectLock, writeFileAtomic } from './store.js';
+import { NO_BASE_MESSAGE, STALE_MESSAGE, applyTransaction, assertRecordRevision, recordJson, assertWritten, dotRelativeSafe, readForTransaction, readJson, readText, recoveryFiles, stageTransaction, withProjectLock, writeFileAtomic } from './store.js';
 import { isCredentialKey, localChecks, localFolders, localText, localTools, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
 
 const SETTINGS = 'playout.json';
@@ -220,11 +220,12 @@ function commitKitTrialLocked(dir, given, logEntry, base) {
   const record = clean(given);
   const entry = clean(logEntry);
   recoverSettings(dir);
-  if (base !== undefined) assertRecordRevision(dir, record.id, base);
+  // Each file is staged with the bytes its new text was built from, so a change made since refuses the save.
+  const checked = base !== undefined ? assertRecordRevision(dir, record.id, base) : undefined;
   const recordFile = `features/${record.id}/record.json`;
   const logFile = `features/${record.id}/log.jsonl`;
-  const log = readText(target(dir, logFile)) ?? '';
-  stageAndApply(dir, { files: [[recordFile, recordJson(record)], [logFile, log + JSON.stringify(entry) + '\n']] });
+  const log = readForTransaction(target(dir, logFile));
+  stageAndApply(dir, { files: [[recordFile, recordJson(record), checked], [logFile, (log.text ?? '') + JSON.stringify(entry) + '\n', log.prior]] });
 }
 
 const readFiles = (dir) => {

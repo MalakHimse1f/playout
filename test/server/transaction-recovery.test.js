@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-import { commitSettings, prepareSettingsWrite, settingsRevision } from '../../src/server/settings-log.js';
-import { addProject, commitTransaction, localDir, readAuditLog, readProject } from '../../src/server/store.js';
+import { commitKitTrial, commitSettings, prepareSettingsWrite, settingsRevision } from '../../src/server/settings-log.js';
+import { addProject, commitTransaction, fileRevision, localDir, readAuditLog, readProject } from '../../src/server/store.js';
 import { tempDir, useHome, write } from './helpers.js';
 
 const crash = () => Object.assign(new Error('simulated crash'), { code: 'EIO' });
@@ -269,3 +269,68 @@ test('PL-153: a crash while a refused settings save is put back is finished by t
   assert.ok(read(p.history).startsWith(theirs), 'the newer history stays');
   assert.deepEqual(leftovers(p.dir), []);
 });
+
+// ---------- found by the PL-153 review ----------
+
+for (const [name, where] of [
+  ['.transaction.json', 'home'], ['.settings-transaction.json', 'home'],
+  ['.transaction.json', 'repository'], ['.settings-transaction.json', 'repository'],
+]) {
+  test(`PL-153: a staged ${name} in the ${where} that is not valid JSON is dropped and told, and reads go on`, (t) => {
+    const p = project(t);
+    const staged = where === 'home' ? path.join(localDir(p.dir), name) : path.join(p.dir, '.playout', name);
+    fs.mkdirSync(path.dirname(staged), { recursive: true });
+    fs.writeFileSync(staged, '{"files": [["a.json", "new a\\n"]');
+    readProject(p.dir);
+    readAuditLog(p.dir);
+    assert.equal(read(p.a), 'old a\n');
+    assert.ok(!fs.existsSync(staged), 'dropped, so no later read fails on it');
+    assert.match(logOf(p.dir), /could not be read \(not valid JSON\) and was dropped/);
+  });
+}
+
+const RECORD_AT = '2026-12-05T10:00:00Z';
+const chartsRecord = { v: 1, id: 'charts', title: 'charts', created: RECORD_AT, updated: RECORD_AT, brief: { text: 'x', size: 'feature' }, stage: {}, facts: {}, choices: {}, comments: [], runs: [] };
+
+/** Runs `save` with `outside()` run right after the save's first read of `file`: a writer without the lock, in between. */
+function outsideAfterFirstRead(t, file, outside, save) {
+  const readFile = fs.readFileSync;
+  let reads = 0;
+  t.mock.method(fs, 'readFileSync', (at, ...rest) => {
+    const out = readFile(at, ...rest);
+    if (typeof at === 'string' && path.resolve(at) === file && ++reads === 1) outside();
+    return out;
+  });
+  try {
+    save();
+  } catch (error) {
+    assert.equal(error.fields?.reason, 'changed-while-saving', `refused as another writer, not: ${error.message}`);
+  } finally {
+    t.mock.restoreAll();
+  }
+}
+
+for (const [via, save] of [
+  ['commitTransaction', (dir, record, base) => commitTransaction(dir, { featureRecord: { id: 'charts', record, logEntry: { op: 'mine' }, base } })],
+  ['commitKitTrial', (dir, record, base) => commitKitTrial(dir, record, { op: 'mine' }, { base })],
+]) {
+  test(`PL-153: ${via}: a log line written outside after the log was read for the save is never written over`, (t) => {
+    const p = project(t);
+    write(p.dir, { '.playout/features/charts/record.json': chartsRecord, '.playout/features/charts/log.jsonl': '{"op":"new"}\n' });
+    const log = path.join(p.dir, '.playout/features/charts/log.jsonl');
+    outsideAfterFirstRead(t, log, () => fs.appendFileSync(log, '{"op":"outside"}\n'), () => save(p.dir, { ...chartsRecord, title: 'Mine' }));
+    assert.match(read(log), /"op":"outside"/, 'the line written outside stays');
+    assert.deepEqual(leftovers(p.dir), []);
+  });
+
+  test(`PL-153: ${via}: a record edited outside after its revision was checked is never written over`, (t) => {
+    const p = project(t);
+    write(p.dir, { '.playout/features/charts/record.json': chartsRecord, '.playout/features/charts/log.jsonl': '{"op":"new"}\n' });
+    const file = path.join(p.dir, '.playout/features/charts/record.json');
+    const base = fileRevision(file);
+    const theirs = `${JSON.stringify({ ...chartsRecord, title: 'Theirs' }, null, 2)}\n`;
+    outsideAfterFirstRead(t, file, () => fs.writeFileSync(file, theirs), () => save(p.dir, { ...chartsRecord, title: 'Mine' }, base));
+    assert.equal(read(file), theirs, 'the record edited outside stays');
+    assert.deepEqual(leftovers(p.dir), []);
+  });
+}
