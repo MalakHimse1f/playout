@@ -16,7 +16,7 @@ import {
 import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile, projectGitignoreState } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, backlogFolder, linkableOptions, listFeatures, ownRevision, projectDecisionLinks, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, backlogFolder, linkableOptions, listFeatures, ownRevision, projectDecisionLinks, readProject, readRecord, readText, recordRevision, saveRecord, viewProblem, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
 import { Refused, linkedItems, recordFingerprint, requireLinkable } from '../core/record.js';
@@ -127,12 +127,18 @@ function decisionLinksOf(projectDir, label, id) {
   return links;
 }
 
-/** The item's decisions, each with who answers it (section 8): { ...decision, authority, writable, conflict, links }. */
+/**
+ * The item's decisions, each with who answers it (section 8): { ...decision, authority, writable, conflict, links,
+ * view }. `view`: for a read-only view Playout keeps (authority "record", no conflict), why it does not hold the
+ * feature's answer, { open, why }, else null (PL-168).
+ */
 function readLinkedDecisions(projectDir, folder, id) {
   const links = decisionLinksOf(projectDir, folder.label, id);
   return readDecisions(folder, id).map((d) => {
     const linked = links.get(d.id) ?? [];
-    return { ...d, ...decisionAuthority(d, linked), links: linked.map(({ feature, decision, title, authority }) => ({ feature, decision, title, authority })) };
+    const who = decisionAuthority(d, linked);
+    const view = who.authority === 'record' && !who.conflict && linked.length === 1 && d.outcome !== 'invalid' ? viewProblem(projectDir, linked[0], d.text) : null;
+    return { ...d, ...who, links: linked.map(({ feature, decision, title, authority }) => ({ feature, decision, title, authority })), view };
   });
 }
 
