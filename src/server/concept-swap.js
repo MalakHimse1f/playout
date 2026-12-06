@@ -4,6 +4,9 @@
 // rename it will make; once all are made it says so. If Playout is killed partway, settleSwap puts the concept back
 // together the next time Playout starts or writes the concept: wholly old or wholly new.
 //
+// Two steps never overlap on a concept (PL-397): a change and Make a demo are jobs, and one job runs per feature
+// (jobs.js start); Undo is refused while one runs. So a demo is never built from screens a change then replaces.
+//
 // previous/ holds the revision before the latest change, which Undo puts back. A change makes it; Undo and Make a
 // demo clear it (PL-211): a rebuilt demo is the latest step, so the change before it is no longer undone, and Undo can
 // never bring back a demo older than the one on screen.

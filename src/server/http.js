@@ -23,7 +23,7 @@ import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { olderLeavesMovedOut, projectGitignoreState } from '../core/project-files.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
-import { activityFeed, activityList, activityRow, agentWords, buildRow, byAudience, describeJob } from './activity.js';
+import { activityFeed, activityList, activityRow, agentWords, buildRow, byAudience, busyText, describeJob } from './activity.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
@@ -1222,7 +1222,8 @@ function createApp({ share, deps }) {
     try {
       return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}), ...(agent ? { agent } : {}) })) };
     } catch (error) {
-      if (error instanceof Busy) throw conflict(error.message);
+      // PL-397: what runs, in the owner's words; the running job's id and kind go beside them, for a page to follow it.
+      if (error instanceof Busy) throw new HttpError(409, busyText(error.job), { job: { id: error.job.id, kind: error.job.kind } });
       throw error;
     }
   }
@@ -1822,7 +1823,8 @@ function createApp({ share, deps }) {
       const { params } = request;
       const { dir, f, record } = about(request);
       if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
-      if (runningOf({ project: params.p, feature: f }).length) throw conflict('Wait for the run on this feature to finish, then undo.');
+      const running = runningOf({ project: params.p, feature: f })[0];
+      if (running) throw conflict(busyText(running, 'undo')); // PL-397: a change or Make a demo on the concept first
       const job = request.body?.job ?? null;
       if (job !== null && typeof job !== 'string') throw bad('Name the change to undo as "job".');
       const undone = undoChange(dir, f, params.n, job);

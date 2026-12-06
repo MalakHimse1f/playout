@@ -282,9 +282,12 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     clear(acts,
       concept.app ? segmented('cx-view', 'Show', [{ id: 'screens', name: 'Screens' }, { id: 'prototype', name: 'Prototype' }], view, (id) => { views.set(concept.n, id); show(on); }) : null,
       concept.app && view === 'prototype' ? h('button.btn.sm.cx-reload', { type: 'button', title: 'Run the prototype again from its start', onclick: reloadApp }, icon('replay'), 'Reload') : null,
-      owner && concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}`, {
-        type: 'button', disabled: busy,
-        title: concept.app ? 'Make the demo again from the screens and spec' : 'Have an agent turn the screens and spec into a clickable demo of the happy paths',
+      // PL-397: held, not dead, while a step runs on the feature: pressing it shows the server's refusal, which says
+      // what is running (a change to this concept, say) and to wait for it or stop it.
+      owner && concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}${busy ? '.held' : ''}`, {
+        type: 'button', attrs: { 'aria-disabled': busy ? 'true' : null },
+        title: busy ? 'Wait for the step running on this feature to finish, or stop it'
+          : concept.app ? 'Make the demo again from the screens and spec' : 'Have an agent turn the screens and spec into a clickable demo of the happy paths',
         onclick: () => makeItWork(concept),
       }, concept.app ? 'Rebuild' : 'Make a demo') : null);
     const done = run?.steps.filter((x) => x.state !== 'running') ?? [];

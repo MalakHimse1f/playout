@@ -106,3 +106,21 @@ test('the prototype is locked only while a change to its own concept runs, and o
   assert.equal(landedText(runway, 'screens'), 'Concept updated');
   assert.equal(landedText(null, 'prototype'), 'Concept updated');
 });
+
+// PL-397: while a step runs on the feature, Make a demo (and Rebuild) is held, not dead: it reads as unavailable, and
+// pressing it shows the server's refusal. Its description says what to do, never that it waits: the step is refused,
+// not queued.
+import { readFileSync } from 'node:fs';
+
+test('PL-397 Make a demo is held, not dead, while a step runs, and says to wait or stop rather than that it queues', () => {
+  const canvas = readFileSync(new URL('../../src/web/js/concepts/canvas.js', import.meta.url), 'utf8');
+  const button = canvas.slice(canvas.indexOf("owner && concept.screens.length ? h(`button.btn.sm"), canvas.indexOf("concept.app ? 'Rebuild' : 'Make a demo'"));
+  assert.ok(button.length > 0, 'the Make a demo button');
+  assert.doesNotMatch(button, /disabled: busy/, 'pressable while held');
+  assert.match(button, /'\.held'/);
+  assert.match(button, /'aria-disabled': busy \? 'true' : null/);
+  assert.match(button, /onclick: \(\) => makeItWork\(concept\)/, 'pressing it asks the server, which says what runs');
+  const title = /title: busy \? '([^']+)'/.exec(button)?.[1] ?? '';
+  assert.match(title, /^Wait for the step running on this feature to finish, or stop it/, 'what to do, as the refusal says it');
+  assert.doesNotMatch(title, /\bwaits\b/i, 'a held step is refused, never queued');
+});

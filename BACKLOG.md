@@ -24,6 +24,8 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-459](work/PL-459/) | A visitor refused while a step runs is told to stop it, which only its starter can do | UI/UX | Bug | Queued |
+| [PL-458](work/PL-458/) | Undo stays offered while Make a demo runs, and is gone once the demo lands | UI/UX | Bug | Queued |
 | [PL-455](work/PL-455/) | After a demo tap on a shared id the selection outline lands on the next screen | UI/UX | Bug | Queued |
 | [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
 | [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
@@ -140,8 +142,8 @@ Open work on the Playout web app.
 | [PL-386](work/PL-386/) | Linking a chosen decision to a file that can't hold its answer is allowed | Moderate bugs | Bug | Queued |
 | [PL-393](work/PL-393/) | The opened-before-pinning flag is wrong for some gaps | Moderate bugs | Bug | Queued |
 | [PL-396](work/PL-396/) | A killed autopilot run says running forever | Moderate bugs | Bug | Queued |
-| [PL-397](work/PL-397/) | Make a demo writes the prototype directly and may mix with a concept change | Moderate bugs | Bug | Queued |
 | [PL-399](work/PL-399/) | Two Playouts on one project can settle each other's live swaps and runs | Moderate bugs | Bug | Queued |
+| [PL-457](work/PL-457/) | Two Playouts on one project, or a git pull, can still mix a concept during a change or Make a demo | Moderate bugs | Bug | Queued |
 | [PL-400](work/PL-400/) | A swap that can't replace previous/ loses Undo without a word | Moderate bugs | Bug | Queued |
 | [PL-401](work/PL-401/) | An autopilot run that can't put its earlier concepts back hides them until the next start | Moderate bugs | Bug | Queued |
 | [PL-405](work/PL-405/) | A stuck git command in a work tree request hangs it forever | Moderate bugs | Bug | Queued |
@@ -175,6 +177,8 @@ Open work on the Playout web app.
 | [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
+| [PL-464](work/PL-464/) | The repository format says a change, an Undo and Make a demo never run together on a concept | Enhancements | Enhancement | Queued |
+| [PL-463](work/PL-463/) | A test covers the setup page following the running setup job from the reply | Enhancements | Enhancement | Queued |
 | [PL-456](work/PL-456/) | A test opens the concepts canvas and checks that the demo passes its shown screen to the spec | Enhancements | Enhancement | Queued |
 | [PL-260](work/PL-260/) | Slice labels share one wording helper | Enhancements | Enhancement | Queued |
 | [PL-222](work/PL-222/) | Concept backlog items carry assumptions, exclusions, size, dependencies and the approved revision | Enhancements | Enhancement | Queued |
@@ -194,6 +198,9 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-461](work/PL-461/) | The Undo refusal does not name the running job beside its words | Minor bugs | Bug | Queued |
+| [PL-460](work/PL-460/) | Refactor research and layout alternatives keep their own words when a step is running | Minor bugs | Bug | Queued |
+| [PL-462](work/PL-462/) | Make a demo while the autopilot draws a concept says it has no screens instead of what is running | Minor bugs | Bug | Queued |
 | [PL-450](work/PL-450/) | The settings base test doubles the drive letter on Windows and always fails there | Minor bugs | Bug | Queued |
 | [PL-451](work/PL-451/) | The comment on APP_POLICY still credits appProblems, which nothing calls since PL-208 | Minor bugs | Bug | Queued |
 | [PL-452](work/PL-452/) | A failed Make a demo write and an Autopilot failure still show the raw file system message | Minor bugs | Bug | Queued |
