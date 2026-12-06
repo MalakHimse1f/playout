@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-136](work/PL-136/) | Some slice tags say slice 1 until their first update | Serious bugs | Bug | Queued |
 | [PL-145](work/PL-145/) | Project page shows features at Scope or Visual as still deciding | Serious bugs | Bug | Queued |
 | [PL-258](work/PL-258/) | Slice 1's review shows as the current review in slice 2 | Serious bugs | Bug | Queued |
 | [PL-129](work/PL-129/) | Inserting a list item flags existing layout problems as new | Serious bugs | Bug | Queued |
@@ -53,6 +52,7 @@ Open work on the Playout web app.
 | [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
 | [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
+| [PL-261](work/PL-261/) | The Runs and cost link under Measured so far hides under the sticky Build button | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -89,6 +89,7 @@ Open work on the Playout web app.
 | [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
+| [PL-260](work/PL-260/) | Slice labels share one wording helper | Enhancements | Enhancement | Queued |
 | [PL-222](work/PL-222/) | Concept backlog items carry assumptions, exclusions, size, dependencies and the approved revision | Enhancements | Enhancement | Queued |
 | [PL-220](work/PL-220/) | Every action and state in a slice traces to an acceptance example | Enhancements | Enhancement | Queued |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | New features | Enhancement | In progress |
