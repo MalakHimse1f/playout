@@ -1,4 +1,4 @@
-// The workspace's tools in the top bar: the running total of slice 1, the team rules, and the log with Restore.
+// The workspace's tools in the top bar: the running total of the current slice, the team rules, and the log with Restore.
 // On a narrow bar they fold into one menu.
 
 import * as R from '/core/record.js';
@@ -30,10 +30,10 @@ export function mountTools({ state, actions, frame, flow }) {
   const sure = h('i');
   const maybe = h('i.t');
   const meter = h('span.bud-m', { attrs: { 'aria-hidden': 'true' } }, maybe, sure);
-  const sliceK = h('em', 'slice 1');
+  const sliceK = h('em'); // names the slice once sizes() knows it
   const total = h('button.bud.fb-total', { type: 'button', hidden: true, onclick: () => openTotal() }, totalN, meter, sliceK);
 
-  // Slice 1 as it stands, and as it would with the option being looked at.
+  // The current slice as it stands, and as it would with the option being looked at.
   function sizes() {
     const { view, project } = S();
     const t = view?.totals;
@@ -69,7 +69,7 @@ export function mountTools({ state, actions, frame, flow }) {
       totalN.textContent = text;
       if (had) bump(total);
     }
-    sliceK.textContent = `slice ${s.n}`;
+    sliceK.textContent = R.sliceWords(s.n);
     total.classList.toggle('over', s.over);
     meter.hidden = s.lim === null;
     if (s.lim) {

@@ -1995,6 +1995,12 @@ export function agentCount(value) {
 export const sliceNumber = (record) => (record.pastSlices?.length ?? 0) + 1;
 
 /**
+ * The slice in words: "slice 2" for the current slice `n` (from sliceNumber), "slice 3" with `later` 1. Before a record says
+ * which slice it is, "the slice" or "the next slice": a placeholder names no number rather than guess slice 1.
+ */
+export const sliceWords = (n, later = 0) => (Number.isInteger(n) && n > 0 ? `slice ${n + later}` : later ? 'the next slice' : 'the slice');
+
+/**
  * Keeps a deeper estimate of the slice for `agents` agents (before its hand-off), made by an agent that read the code. Every estimate is kept,
  * with the slice it was for, so the project can hold each one against what that slice took (server/sizing.js).
  */
@@ -2661,7 +2667,7 @@ export function startNextRound(record, who) {
   const signoff = signoffOf(record);
   if (!signoff) refuse('Sign off the built slice before starting the next round.');
   if (!scenarios(record, 2).length) refuse(`Nothing waits in slice ${sliceNumber(record) + 1}.`);
-  const n = (record.pastSlices?.length ?? 0) + 1;
+  const n = sliceNumber(record);
   const outcome = sliceOutcome(record);
   const built = scenarios(record, 1).map((s) => ({ id: s.id, title: s.title, option: s.option ?? null }));
   return operate(record, who, 'next-round', { slice: n + 1 }, (next) => {

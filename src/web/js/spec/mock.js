@@ -1,8 +1,9 @@
-// The compiled mock (spec 7.5): slice 1 as plain slides on the device and pose the reader picks. Each scenario
+// The compiled mock (spec 7.5): the current slice as plain slides on the device and pose the reader picks. Each scenario
 // is three slides: its Given and its When on the screen as it stands, its Then on the screen it leaves. Any of
 // the three can be picked, and Play walks the slides in order. Nothing moves on the slides themselves.
 // `mock-model.js` says what each scenario draws and `mock-clock.js` keeps the slide.
 
+import { sliceWords } from '/core/record.js';
 import { frameEl } from '../decide/draw.js';
 import { clear, h, icon } from '../ui.js';
 import { BEATS, createClock } from './mock-clock.js';
@@ -49,10 +50,20 @@ export function createMock({ onStep, onView } = {}) {
     playButton,
     button('next', 'Next slide', icon('chev'), () => next()));
   const body = h('div.pmk-body', stage, caption, bar, controls);
-  const empty = h('p.pmk-none', 'Nothing to show yet. The mock shows the scenarios of slice 1 once decisions are made.');
-  const sliceTag = h('span.tag', 'slice 1');
-  const el = h('div.pmk', { attrs: { role: 'group', 'aria-label': 'Compiled mock of slice 1' } },
+  const empty = h('p.pmk-none');
+  const sliceTag = h('span.tag');
+  const el = h('div.pmk', { attrs: { role: 'group' } },
     h('div.pmk-h', h('h3', 'Compiled mock ', sliceTag), count), view, body, empty);
+  name();
+
+  /** Names the current slice `n` in the tag and the words; before it is known, no number and no tag. */
+  function name(n) {
+    const words = sliceWords(n);
+    sliceTag.textContent = n ? words : '';
+    sliceTag.hidden = !n;
+    el.setAttribute('aria-label', `Compiled mock of ${words}`);
+    empty.textContent = `Nothing to show yet. The mock shows the scenarios of ${words} once decisions are made.`;
+  }
 
   // ---------- the device and pose ----------
   const poseName = (key) => {
@@ -189,11 +200,9 @@ export function createMock({ onStep, onView } = {}) {
     return true;
   }
 
-  /** `n` is the current slice, named in the tag and the words. */
-  function set(list, n = 1) {
-    sliceTag.textContent = `slice ${n}`;
-    el.setAttribute('aria-label', `Compiled mock of slice ${n}`);
-    empty.textContent = `Nothing to show yet. The mock shows the scenarios of slice ${n} once decisions are made.`;
+  /** `n` is the current slice (core/record.js, sliceNumber), named in the tag and the words. */
+  function set(list, n) {
+    name(n);
     const nextKey = JSON.stringify(list);
     if (nextKey === stepsKey) return;
     stepsKey = nextKey;

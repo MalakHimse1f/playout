@@ -151,7 +151,7 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
   const hasException = over > 0 ? Boolean(R.exceptionFor(withExceptions, over)) : sliceExceptions.length > 0;
   const spendUsd = sumSpend(record, metrics);
   // The current slice is round pastSlices + 1; its delivery counts only what came after that round started.
-  const sliceN = (record.pastSlices?.length ?? 0) + 1;
+  const sliceN = R.sliceNumber(record);
   const roundSince = roundStart(record);
   const inRound = (list) => (Array.isArray(list) ? list : []).filter((x) => inSlice(record, x?.at));
   const roundSpendUsd = roundSince ? sumSpend({ runs: sliceRuns(record) }, inRound(metrics)) : spendUsd;

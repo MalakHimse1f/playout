@@ -225,11 +225,11 @@ export const VIEWS = [
   { id: 'person', label: 'A person first', group: 'Work', test: (x) => x.person },
   { id: 'agent', label: 'Agent-ready', group: 'Work', test: (x) => !x.person },
   { id: 'questions', label: 'Questions', group: 'Work', test: (x) => x.state === 'question' },
-  { id: 'slice2', label: 'Slice 2', group: 'Later', test: () => false },
+  { id: 'slice2', label: 'Next slice', group: 'Later', test: () => false },
   { id: 'review', label: 'Review', group: 'Build', page: true },
   { id: 'runs', label: 'Runs and cost', group: 'Build', page: true },
 ];
-/** A view's name: the later slice is named by its number, the one after the current slice `n`. */
+/** A view's name: the later slice is named by its number, the one after the current slice `n`; with no record, by no number. */
 export const viewLabel = (v, n) => (v.id === 'slice2' && n ? `Slice ${n + 1}` : v.label);
 
 export const viewById = (id) => VIEWS.find((v) => v.id === id) ?? VIEWS[0];
