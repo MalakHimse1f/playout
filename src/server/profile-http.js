@@ -1152,10 +1152,17 @@ export function resolveProfileForPrompt(project, record) {
     try {
       profile = readProfileRevision(project.dir, digest)?.profile ?? null;
     } catch (err) {
-      throw new Error(`The profile revision "${digest}" can no longer be read (${err.message}). Restore it in .playout/profile/revisions/ and run the stage again.`);
+      // Said in plain words: a run's stop reaches visitors, and the file-system error names this machine's folders (PL-177).
+      const why = typeof err?.code === 'string' ? 'its files could not be opened' : 'its files are damaged';
+      throw new Error(`The profile revision "${digest}" can no longer be read: ${why}. Restore it in .playout/profile/revisions/ and run the stage again.`);
     }
     if (!profile && R.briefOrigin(record)) {
       throw new Error(`The profile revision "${digest}" this gap pinned from its parent release can no longer be read. Restore it in .playout/profile/revisions/ and run the stage again.`);
+    }
+    // A handed-off feature works from the revision it was handed off with: a missing one stops the stage instead of
+    // leaving the profile out of the prompt unsaid (PL-177).
+    if (!profile && record?.handoff) {
+      throw new Error(`The profile revision "${digest}" this feature was handed off with can no longer be read, so the agent would work without the project profile. Restore it in .playout/profile/revisions/ and run the stage again.`);
     }
     return profile;
   };
