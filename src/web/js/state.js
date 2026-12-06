@@ -177,7 +177,8 @@ export function routingFor(settings, stage) {
 /*
  * A job as the store keeps it:
  * { id, kind, state: 'running'|'done'|'failed'|'stopped', stage, plan: [stage], stages: { [stage]: 'waiting'|'running'|'done'|'failed' },
- *   line, lines: [last 40 lines], started, ended, entries: [RunEntry], tokens, error, provider, model, effort, request,
+ *   line, lines: [last 40 lines], started, ended, entries: [RunEntry], tokens, error, request,
+ *   provider, model, effort: the agent the job last said it started, else null (PL-239),
  *   waiting?: { stage, reason, why } }
  */
 function newJob(id, request, settings, record) {
@@ -186,7 +187,7 @@ function newJob(id, request, settings, record) {
     id, kind: 'run', state: 'running', stage: plan[0], plan,
     stages: Object.fromEntries(plan.map((s, i) => [s, i === 0 ? 'running' : 'waiting'])),
     line: 'Starting', lines: [], started: new Date().toISOString(), ended: null, entries: [], tokens: null, error: null,
-    ...routingFor(settings, plan[0]), request,
+    provider: null, model: null, effort: null, request, // the agent is the one the job says it started (PL-239), never a guess
   };
 }
 
@@ -223,7 +224,6 @@ export function trackJob(job, data, settings, record = state.feature?.record) {
     if (next.stages[next.stage] === 'running') next.stages[next.stage] = 'done';
     next.stage = data.stage;
     if (!next.plan.includes(data.stage)) next.plan = [...next.plan, data.stage];
-    Object.assign(next, routingFor(settings, data.stage));
   }
   if (data.stage && next.state === 'running' && next.stages[data.stage] !== 'done') next.stages[data.stage] = 'running';
   const text = lastLine(data.text);
@@ -235,11 +235,15 @@ export function trackJob(job, data, settings, record = state.feature?.record) {
     next.line = text;
     next.lines = [...job.lines, text].slice(-40);
   }
+  // The agent the job has just started, or runs on now, as the server keeps it (PL-239).
+  if (data.runsOn?.provider) Object.assign(next, { provider: data.runsOn.provider, model: data.runsOn.model ?? null, effort: data.runsOn.effort ?? null });
   if (data.entry) {
     next.entries = [...job.entries, data.entry];
     next.tokens = tokensOf(next.entries);
     if (data.entry.stage) next.stages[data.entry.stage] = data.entry.ok === false ? 'failed' : 'done';
-    if (data.entry.provider) Object.assign(next, { provider: data.entry.provider, model: data.entry.model, effort: data.entry.effort });
+    // A stage that ended names its agent only when the job has not said one: with several agents at work, the one that
+    // ended is not the one the job started last, which the server's list names (PL-239).
+    if (data.entry.provider && !next.provider) Object.assign(next, { provider: data.entry.provider, model: data.entry.model ?? null, effort: data.entry.effort ?? null });
     if (data.entry.ok === false && data.entry.errors?.length) next.error = data.entry.errors.at(-1);
   }
   if (data.state && data.state !== next.state) {

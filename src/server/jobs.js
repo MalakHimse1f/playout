@@ -15,12 +15,13 @@ export class Busy extends Error {
 }
 
 /** What a client sees of a job. */
-const view = ({ id, kind, stage, state, stopping, started, ended, request, events, result, error }) => ({
+const view = ({ id, kind, stage, state, stopping, started, ended, request, runsOn, events, result, error }) => ({
   id,
   kind,
   stage,
   state,
   ...(stopping && state === 'running' ? { stopping: true } : {}),
+  ...(runsOn ? { runsOn } : {}),
   started,
   ...(ended ? { ended } : {}),
   ...(request ? { request } : {}),
@@ -33,8 +34,8 @@ const view = ({ id, kind, stage, state, stopping, started, ended, request, event
  * A running job as a client that has just arrived needs it, in a feature reply and replayed on the event
  * stream: the fields of a `job` event, when it started, what was asked, and its events so far.
  */
-const snapshot = ({ id, kind, stage, state, stopping, started, request, events }) =>
-  ({ id, kind, stage, state, ...(stopping ? { stopping: true } : {}), type: 'status', started, ...(request ? { request } : {}), events: [...events] });
+const snapshot = ({ id, kind, stage, state, stopping, started, request, runsOn, events }) =>
+  ({ id, kind, stage, state, ...(stopping ? { stopping: true } : {}), ...(runsOn ? { runsOn } : {}), type: 'status', started, ...(request ? { request } : {}), events: [...events] });
 
 /**
  * @param {{ publish: (job: object, event: object) => void, changed?: (job: object) => void }} options
@@ -95,7 +96,7 @@ export function createJobs({ publish, changed = () => {} }) {
 
     /**
      * @param {{ scope: string, kind: string, stage: string, project?: string, feature?: string, by?: string,
-     *   request?: object, run: (job: { id: string, signal: AbortSignal, event: Function }) => Promise<{ ok: boolean, result?: any, error?: string }> }} spec
+     *   request?: object, run: (job: { id: string, signal: AbortSignal, event: Function, startsAgent: Function }) => Promise<{ ok: boolean, result?: any, error?: string }> }} spec
      */
     start({ run, ...spec }) {
       const busy = live().find((j) => j.scope === spec.scope);
@@ -104,7 +105,18 @@ export function createJobs({ publish, changed = () => {} }) {
       const job = { ...spec, id: crypto.randomBytes(6).toString('hex'), state: 'running', started: new Date().toISOString(), events: [], controller };
       jobs.set(job.id, job);
       changed(job);
-      const handle = { id: job.id, signal: controller.signal, event: (type, fields) => job.state === 'running' && record(job, type, fields) };
+      const handle = {
+        id: job.id,
+        signal: controller.signal,
+        event: (type, fields) => job.state === 'running' && record(job, type, fields),
+        // The agent the job has just started (PL-239): kept on the job, so what it says of its agent is the one that
+        // runs, never one guessed from the routing. Told as an `agent-start` event, so a page that follows it knows too.
+        startsAgent: ({ provider, model, effort } = {}) => {
+          if (job.state !== 'running' || !provider) return;
+          job.runsOn = { provider, ...(model ? { model } : {}), ...(effort ? { effort } : {}) };
+          record(job, 'agent-start', { runsOn: job.runsOn });
+        },
+      };
       job.settled = Promise.resolve()
         .then(() => run(handle))
         .then(

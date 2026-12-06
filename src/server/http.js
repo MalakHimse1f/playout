@@ -23,7 +23,7 @@ import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { olderLeavesMovedOut, projectGitignoreState } from '../core/project-files.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
-import { activityFeed, activityList, activityRow, agentWords, buildRow, byAudience, busyText, describeJob } from './activity.js';
+import { activityFeed, activityList, activityRow, buildRow, byAudience, busyText, describeJob } from './activity.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
@@ -33,7 +33,6 @@ import { projectOutcomes } from './outcomes.js';
 import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
-import { stageRoute } from '../core/discovery.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
 import { autopilotDir, readAutopilot, runAutopilot, settleRun } from './autopilot.js';
 import { readRefactorRun } from './refactor-run.js';
@@ -1152,13 +1151,17 @@ function createApp({ share, deps }) {
     hub.send('record', { feature, version, by }, { project, feature });
   }
 
-  /** The dependencies of one job: the agent runner reports what it is doing to the job as well. */
+  /**
+   * The dependencies of one job: the agent runner reports what it is doing to the job as well. Every agent a job starts
+   * starts here, so here the job learns which one it runs on (PL-239).
+   */
   async function jobDeps(job, seen, quiet = false) {
     const runAgent = deps.runAgent ?? (await import('./runner/index.js')).runAgent;
     return {
       ...deps,
       runAgent: (options) => {
         const shown = withoutEdits();
+        job.startsAgent?.(options);
         return runAgent({
           ...options,
           onEvent: (event) => {
@@ -1209,19 +1212,17 @@ function createApp({ share, deps }) {
 
   /**
    * Starts a job. It says what it is in plain words and the page its result lands on (src/server/activity.js), and
-   * keeps its project's name for the activity panel (PL-216), and the agent its kind is routed to, so a job that
-   * prints no stage line still names it (PL-229).
+   * keeps its project's name for the activity panel (PL-216). The agent it runs on is known once it starts one
+   * (jobDeps), never guessed from the routing here (PL-239).
    */
   function startJob(spec) {
     describeJob(spec);
-    let projectName, agent;
+    let projectName;
     try {
-      const project = spec.project ? projectOf(projectDirOf(spec.project)) : undefined;
-      projectName = project?.name;
-      agent = agentWords(spec.request?.agent?.provider ? spec.request.agent : stageRoute(project?.settings?.routing, spec.stage ?? spec.kind));
+      projectName = spec.project ? projectOf(projectDirOf(spec.project))?.name : undefined;
     } catch { projectName = undefined; }
     try {
-      return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}), ...(agent ? { agent } : {}) })) };
+      return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}) })) };
     } catch (error) {
       // PL-397: what runs, in the owner's words; the running job's id and kind go beside them, for a page to follow it.
       if (error instanceof Busy) throw new HttpError(409, busyText(error.job), { job: { id: error.job.id, kind: error.job.kind } });
