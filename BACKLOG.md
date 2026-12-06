@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-169](work/PL-169/) | One order file that can't be written stops the whole rebuild | Serious bugs | Bug | Queued |
 | [PL-170](work/PL-170/) | A single decisions run can redo Ground while facts wait for people | Serious bugs | Bug | Queued |
 | [PL-171](work/PL-171/) | The Platforms answer can't be changed from its card | Serious bugs | Bug | Queued |
 | [PL-172](work/PL-172/) | Decisions added later can't be linked to backlog questions | Serious bugs | Bug | Queued |
@@ -58,6 +57,7 @@ Open work on the Playout web app.
 | [PL-355](work/PL-355/) | The kept-words toast's buttons are too small to tap and Dismiss drops focus | UI/UX | Bug | Queued |
 | [PL-362](work/PL-362/) | Opening a question file from Decide's note drops keyboard focus | UI/UX | Bug | Queued |
 | [PL-363](work/PL-363/) | While a scenario plays, the first key press on any Decide button only skips the playback | UI/UX | Bug | Queued |
+| [PL-367](work/PL-367/) | The out-of-date orders note gives wrong advice for dropped orders and to visitors | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -124,6 +124,7 @@ Open work on the Playout web app.
 | [PL-357](work/PL-357/) | Taking an answer back or a new Open question file leaves the backlog failing its check | Moderate bugs | Bug | Queued |
 | [PL-359](work/PL-359/) | A crash between writing record.json and its question file is not replayed on startup | Moderate bugs | Bug | Queued |
 | [PL-360](work/PL-360/) | After adding the Custom answers line Decide says the file was changed since Playout wrote it | Moderate bugs | Bug | Queued |
+| [PL-364](work/PL-364/) | Another export file that can't be written still stops the whole rebuild | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -200,6 +201,10 @@ Open work on the Playout web app.
 | [PL-356](work/PL-356/) | The kept-words toast stays over the join dialog and reads its whole list again | Minor bugs | Bug | Queued |
 | [PL-358](work/PL-358/) | The note about a question file names BACKLOG.md instead of the folder in multi-folder projects | Minor bugs | Bug | Queued |
 | [PL-361](work/PL-361/) | A question file Playout can't create at all shows no note | Minor bugs | Bug | Queued |
+| [PL-365](work/PL-365/) | Adding a project doesn't say which features were left with out-of-date orders | Minor bugs | Bug | Queued |
+| [PL-366](work/PL-366/) | Plain words for EPERM say read-only when Windows means the file is locked | Minor bugs | Bug | Queued |
+| [PL-368](work/PL-368/) | Out-of-date order notes repeat in the log, give one reason for many files, and stay after the orders are cleared | Minor bugs | Bug | Queued |
+| [PL-369](work/PL-369/) | Playout's own bookkeeping files are counted as exported files and served as feature files | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
