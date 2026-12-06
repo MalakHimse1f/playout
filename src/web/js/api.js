@@ -1,6 +1,8 @@
 // Every route of docs/ARCHITECTURE.md section 10, and the event stream.
 // Errors come back as ApiError with the server's one sentence in .message and the HTTP status in .status.
 
+import { wroteSettings } from './settings/own-writes.js';
+
 export class ApiError extends Error {
   constructor(message, status, body) {
     super(message);
@@ -119,7 +121,12 @@ export const api = {
   reviewKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/review`, body),
   trialKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/trial`, body),
   history: (p, { before, filter, entry } = {}) => get(`${P(p)}/history?${new URLSearchParams({ ...(before ? { before } : {}), ...(filter ? { filter } : {}), ...(entry ? { entry } : {}) })}`),
-  writeProjectFile: (p, name, text, options) => put(`${P(p)}/files/${encPath(name)}`, { text, ...options }),
+  /** A settings file, written only over the revision `options.base` names; a playout.json save is noted as Playout's own (PL-157). */
+  writeProjectFile: async (p, name, text, options) => {
+    const reply = await put(`${P(p)}/files/${encPath(name)}`, { text, ...options });
+    if (name === 'playout.json') wroteSettings(p, options?.base, reply?.revisions?.['playout.json']);
+    return reply;
+  },
   /** Trusts the project's commands as they were shown (PL-148). → { untrusted: [{ where, command }] } Owner only. */
   trustCommands: (p, commands) => post(`${P(p)}/trust`, { commands }),
   /** { name, text } of one of the project's own spec templates. Owner only, like writing one. */

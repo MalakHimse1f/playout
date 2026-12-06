@@ -5,6 +5,7 @@
 import { api } from '../api.js';
 import { actions } from '../state.js';
 import { changes, clone, equal, fileText, problems, read, rebase, revert, write } from './model.js';
+import { ownSettingsMove } from './own-writes.js';
 import { basisProblem } from './rules.js';
 
 const drafts = new Map(); // project id → { settings, files }
@@ -99,8 +100,16 @@ function settingsDraft(project) {
     /** The file was read again: pending changes move onto it. */
     sync(settings, rev) {
       const moved = rev !== undefined && rev !== d.rev;
+      // Back at the bytes the draft began from (an outside edit undone): the refusal those bytes moving gave is lifted.
+      if (rev !== undefined && !moved && d.theirsRev !== undefined) {
+        d.theirs = null;
+        d.theirsRev = undefined;
+        if (d.error === MOVED) d.error = null;
+        bus.tell('disk');
+      }
       // ponytail: any byte change under unsaved edits is a conflict, even a mergeable one; a format-keeping writer could merge it.
-      if (moved && d.dirty()) {
+      // Playout's own saves (a build's crew, the default kit) are not: the edits move onto them by value, below (PL-157).
+      if (moved && d.dirty() && !ownSettingsMove(project.id, d.rev, rev)) {
         if (d.theirs && equal(settings, d.theirs) && rev === d.theirsRev) return;
         d.theirs = clone(settings);
         d.theirsRev = rev;

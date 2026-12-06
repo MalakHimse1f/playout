@@ -3,7 +3,7 @@ import { renderSurfaceForm, surfaceBounds } from '/kits/surfaces/render.js';
 import { KIT_STATES, kitLimits } from '/core/kit-checks.js';
 import { activeKitTrials, kitDigests } from '/core/record.js';
 import { kitMotion, renderKitSpecimen } from '/core/wire.js';
-import { api, jobId, newRequestId, registerApi } from '../api.js';
+import { api, fileBase, jobId, newRequestId, registerApi } from '../api.js';
 import { actions, getState, registerDeriveSelector } from '../state.js';
 import { clock, dialog, enter, h, icon, modKey, plural, relTime, spinner, toast } from '../ui.js';
 import { disclosure, picker } from '../controls.js';
@@ -830,7 +830,7 @@ export function kitReview(ctx) {
         h('p.kr-muted', 'Existing features keep their starting revision.'),
         group(button('kr-confirm-replace', `Use ${currentName(next)} for new features`, () => mutate(async () => {
           const project = ctx.project();
-          await api.writeProjectFile(p, 'playout.json', fileText({ ...project.settings, kit: next }), { base: project.revision, requestId: newRequestId('kit-default') });
+          await api.writeProjectFile(p, 'playout.json', fileText({ ...project.settings, kit: next }), fileBase(project, 'playout.json', 'kit-default'));
         }), true, busy), button('kr-back', 'Cancel', () => { mode = null; paint(); })));
     }
     if (kind !== 'components' && (mode === 'apply' || mode === 'restore')) {

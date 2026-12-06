@@ -382,10 +382,10 @@ test('a refused settings save whose putting back fails too still leaves nothing 
   assert.equal(read(dir, '.playout/PROJECT.md'), 'A third writer.\n', 'the next read does not write the refused draft');
 });
 
-for (const refused of ['b.json', 'audit-log.jsonl']) {
+for (const refused of ['profile/b.json', 'audit-log.jsonl']) {
   test(`a transaction refused because ${refused} changed right after its rename is dropped and what it wrote goes back`, (t) => {
     const dir = repo(t);
-    write(dir, { '.playout/a.json': 'old a\n', '.playout/b.json': 'old b\n' });
+    write(dir, { '.playout/profile/a.json': 'old a\n', '.playout/profile/b.json': 'old b\n' });
     const target = file(dir, `.playout/${refused}`);
     const rename = fs.renameSync;
     let theirs = null;
@@ -393,17 +393,17 @@ for (const refused of ['b.json', 'audit-log.jsonl']) {
       rename(from, to);
       if (!theirs && to === target) { theirs = 'written by someone else\n'; fs.writeFileSync(to, theirs); }
     });
-    assert.throws(() => commitTransaction(dir, { files: [['a.json', 'new a\n'], ['b.json', 'new b\n']], audit: { op: 'note' } }),
+    assert.throws(() => commitTransaction(dir, { files: [['profile/a.json', 'new a\n'], ['profile/b.json', 'new b\n']], audit: { op: 'note' } }),
       (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving');
     t.mock.restoreAll();
     assert.equal(read(dir, `.playout/${refused}`), theirs, 'the newer file stays');
-    assert.equal(read(dir, '.playout/a.json'), 'old a\n', 'the part already written goes back');
-    if (refused !== 'b.json') assert.equal(read(dir, '.playout/b.json'), 'old b\n');
+    assert.equal(read(dir, '.playout/profile/a.json'), 'old a\n', 'the part already written goes back');
+    if (refused !== 'profile/b.json') assert.equal(read(dir, '.playout/profile/b.json'), 'old b\n');
     assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
     readAuditLog(dir);
     readProject(dir);
     assert.equal(read(dir, `.playout/${refused}`), theirs, 'later reads do not write the refused content');
-    assert.equal(read(dir, '.playout/a.json'), 'old a\n');
+    assert.equal(read(dir, '.playout/profile/a.json'), 'old a\n');
   });
 }
 
@@ -994,9 +994,9 @@ test('PL-100: a settings transaction in .playout/ naming a file outside it is dr
   assert.ok(!fs.existsSync(leftover), 'the transaction is dropped');
 });
 
-test('PL-100: a settings save cut short before local.json is written is replayed whole by the next read', (t) => {
+test('PL-100: a settings save cut short before local.json is written is replayed whole by the next read, and only the one staged on this computer', (t) => {
   const dir = repo(t);
-  const far = '/Volumes/Elsewhere/notes'; // a path only this Mac has: kept in local.json
+  const far = path.join(path.parse(dir).root, 'Volumes', 'Elsewhere', 'notes'); // a path only this computer has: kept in local.json
   const localFile = file(dir, '.playout/local.json');
   const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
   const settings = JSON.parse(read(dir, '.playout/playout.json'));
@@ -1013,6 +1013,19 @@ test('PL-100: a settings save cut short before local.json is written is replayed
   assert.deepEqual(JSON.parse(read(dir, '.playout/local.json')).folders, { notes: far }, 'the next read writes local.json');
   assert.ok(read(dir, '.playout/playout.json').includes('"notes"'), 'with the playout.json it goes with');
   assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
+  // The same kind of save carried in the repository's .playout/ (one that came with a clone, PL-157) never writes
+  // local.json, this computer's folders and commands: it is dropped whole.
+  const local = read(dir, '.playout/local.json');
+  const settingsText = read(dir, '.playout/playout.json');
+  const leftover = path.join(dir, '.playout', '.settings-transaction.json');
+  const theirs = JSON.parse(local);
+  theirs.folders = { notes: path.join(path.parse(dir).root, 'cloned') };
+  fs.writeFileSync(leftover, JSON.stringify({ files: [['playout.json', settingsText.replace('"notes"', '"cloned"')], ['local.json', `${JSON.stringify(theirs, null, 2)}
+`]] }));
+  readProject(dir);
+  assert.equal(read(dir, '.playout/local.json'), local, 'local.json is not written from the repository');
+  assert.equal(read(dir, '.playout/playout.json'), settingsText, 'nor anything else of that transaction');
+  assert.ok(!fs.existsSync(leftover), 'and it is dropped');
 });
 
 test('an outside settings change is logged inside the write lock, once, after another process lets go', async (t) => {
