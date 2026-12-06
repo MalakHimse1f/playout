@@ -18,7 +18,7 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-316](work/PL-316/) | Agents started in a cloned folder may load that folder's own agent config | Serious bugs | Bug | Queued |
+| [PL-327](work/PL-327/) | Trusting an agent settings file trusts identical copies in every other repository | Serious bugs | Bug | Queued |
 | [PL-151](work/PL-151/) | Work tree cleanup misses some cases | Serious bugs | Bug | Queued |
 | [PL-152](work/PL-152/) | After a partial merge, Discard, instructions and retries tell the old story | Serious bugs | Bug | Queued |
 | [PL-163](work/PL-163/) | Typed words can still be lost on a refresh | Serious bugs | Bug | Queued |
@@ -52,6 +52,8 @@ Open work on the Playout web app.
 | [PL-308](work/PL-308/) | Builder lanes look alike when two builders use the same model | UI/UX | Bug | Queued |
 | [PL-311](work/PL-311/) | The build dialog names the package folder as the repository | UI/UX | Bug | Queued |
 | [PL-321](work/PL-321/) | Screen readers announce only the trust dialog's title | UI/UX | Bug | Queued |
+| [PL-325](work/PL-325/) | The agent settings trust prompt shows only a Windows path and calls them shell commands | UI/UX | Bug | Queued |
+| [PL-330](work/PL-330/) | Trust and build trusts nothing for a settings folder too large to read | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -100,6 +102,9 @@ Open work on the Playout web app.
 | [PL-315](work/PL-315/) | A cloned record.json can still override routing and research settings | Moderate bugs | Bug | Queued |
 | [PL-317](work/PL-317/) | Autopilot custom tools from a cloned playout.json reach agent prompts without asking | Moderate bugs | Bug | Queued |
 | [PL-318](work/PL-318/) | A review started by an outside agent's done is not started again after trusting | Moderate bugs | Bug | Queued |
+| [PL-323](work/PL-323/) | An agent picked outside routing stops with an error instead of asking to trust its settings | Moderate bugs | Bug | Queued |
+| [PL-324](work/PL-324/) | Gemini loads .env files that the agent settings check does not count | Moderate bugs | Bug | Queued |
+| [PL-328](work/PL-328/) | A phone build stops its agents when the work tree's settings differ from the folder | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -165,6 +170,8 @@ Open work on the Playout web app.
 | [PL-319](work/PL-319/) | Saving settings can trust a command that a pull changed in the same instant | Minor bugs | Bug | Queued |
 | [PL-320](work/PL-320/) | The trust dialog labels local.json commands like Settings commands and hides where setup runs | Minor bugs | Bug | Queued |
 | [PL-322](work/PL-322/) | playout attempt --trust leaves its output folder trusted forever | Minor bugs | Bug | Queued |
+| [PL-326](work/PL-326/) | playout attempt with an ACP agent fails on a sample with agent settings | Minor bugs | Bug | Queued |
+| [PL-329](work/PL-329/) | node_modules inside an agent settings folder is left out of its trust check | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
