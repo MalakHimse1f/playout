@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-129](work/PL-129/) | Inserting a list item flags existing layout problems as new | Serious bugs | Bug | Queued |
 | [PL-130](work/PL-130/) | Reloading the profile view drops focus and typed corrections | Serious bugs | Bug | Queued |
 | [PL-131](work/PL-131/) | Skipped-step requests carry into the next slice | Serious bugs | Bug | Queued |
 | [PL-132](work/PL-132/) | Slice 1's playbook slot answers fill slice 2 | Serious bugs | Bug | Queued |
@@ -82,6 +81,8 @@ Open work on the Playout web app.
 | [PL-268](work/PL-268/) | Slice 2's first review overwrites slice 1's review file | Moderate bugs | Bug | Queued |
 | [PL-269](work/PL-269/) | A work order's hand-off quotes an earlier slice's build of the same order | Moderate bugs | Bug | Queued |
 | [PL-272](work/PL-272/) | Slice 2 can be planned from slice 1's screens before it is laid out again | Moderate bugs | Bug | Queued |
+| [PL-275](work/PL-275/) | Layout problems on rows that share a part id still look new after an insert | Moderate bugs | Bug | Queued |
+| [PL-276](work/PL-276/) | Redraw and arrangement answers have no size limit | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -129,6 +130,7 @@ Open work on the Playout web app.
 | [PL-257](work/PL-257/) | playout review on the command line runs on a slice with nothing built | Minor bugs | Bug | Queued |
 | [PL-263](work/PL-263/) | The default step list and the stage-to-step map are each written out twice | Minor bugs | Bug | Queued |
 | [PL-273](work/PL-273/) | Records changed early in slice 2 before PL-265 still show Layout | Minor bugs | Bug | Queued |
+| [PL-274](work/PL-274/) | A layout problem that counts list items looks new when the list grows | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
