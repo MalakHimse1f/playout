@@ -76,15 +76,41 @@ export function redrawPrompt(core, project, record, requests) {
 }
 
 /**
- * One key for a layout check problem: its words and where it is, with the screen named by id and the
- * device and pose by name, so a problem on another screen or pose, or a reordered list, is not the same one.
+ * What tells a list item from its siblings wherever it stands: its id, its device and pose, or, with neither,
+ * what it says (its own plain values, not the lists and objects inside it). A string item is itself.
+ */
+function itemName(item) {
+  if (!isObject(item)) return JSON.stringify(item);
+  if (typeof item.id === 'string') return JSON.stringify({ id: item.id });
+  if (typeof item.target === 'string' && typeof item.state === 'string') return JSON.stringify({ pose: `${item.target}/${item.state}` });
+  return JSON.stringify(Object.entries(item).filter(([, v]) => v === null || typeof v !== 'object').sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/**
+ * One key for a layout check problem: its words and where it is. Each list position in its path is named by the
+ * item there (see itemName), with how many siblings before it share that name, so a problem on another screen or
+ * pose is not the same one, and inserting or reordering items does not make an old problem look new (PL-129).
  */
 export function problemKey(layout, p) {
-  const [, i, j, rest] = /^screens\[(\d+)\](?:\.states\[(\d+)\])?(.*)$/s.exec(p.path ?? '') ?? [];
-  if (i === undefined) return JSON.stringify([p.path, p.msg]);
-  const screen = layout.screens[i];
-  const state = j === undefined ? null : screen?.states?.[j];
-  return JSON.stringify([screen?.id ?? i, state ? `${state.target}/${state.state}` : j ?? null, rest, p.msg]);
+  const where = [];
+  let at = layout;
+  for (const [, key, index] of (p.path ?? '').matchAll(/([^.[\]]+)|\[(\d+)\]/g)) {
+    if (key !== undefined) {
+      where.push(key);
+      at = isObject(at) ? at[key] : undefined;
+      continue;
+    }
+    const n = Number(index);
+    if (!Array.isArray(at) || n >= at.length) {
+      where.push(n);
+      at = undefined;
+      continue;
+    }
+    const name = itemName(at[n]);
+    where.push([name, at.slice(0, n).filter((x) => itemName(x) === name).length]);
+    at = at[n];
+  }
+  return JSON.stringify([where, p.msg]);
 }
 
 /** Problems with a reply: unknown screens, comments not answered once, and what the layout checks find new. */
