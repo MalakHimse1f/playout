@@ -18,7 +18,7 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-034](work/PL-034/) | Verify parallel builders and stop recovery with real agents | Serious bugs | Enhancement | Queued |
+| [PL-305](work/PL-305/) | A code folder inside a larger repository is built in place with no stop recovery | Serious bugs | Bug | Queued |
 | [PL-148](work/PL-148/) | A cloned project's commands run without asking | Serious bugs | Bug | Queued |
 | [PL-151](work/PL-151/) | Work tree cleanup misses some cases | Serious bugs | Bug | Queued |
 | [PL-152](work/PL-152/) | After a partial merge, Discard, instructions and retries tell the old story | Serious bugs | Bug | Queued |
@@ -50,6 +50,7 @@ Open work on the Playout web app.
 | [PL-292](work/PL-292/) | Long feature names on the project page are cut off with no way to read them | UI/UX | Bug | Queued |
 | [PL-299](work/PL-299/) | A malformed backlog link shows a second error row in Backlog questions | UI/UX | Bug | Queued |
 | [PL-303](work/PL-303/) | Ask's change entries lose their Undone state and can briefly show twice | UI/UX | Bug | Queued |
+| [PL-308](work/PL-308/) | Builder lanes look alike when two builders use the same model | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -90,6 +91,8 @@ Open work on the Playout web app.
 | [PL-297](work/PL-297/) | Linking or unlinking a D-NN in one feature leaves the other feature's open pages stale | Moderate bugs | Bug | Queued |
 | [PL-298](work/PL-298/) | A record that is not valid JSON is left out of the project-wide D-NN links | Moderate bugs | Bug | Queued |
 | [PL-302](work/PL-302/) | Ask's questions and changes about a concept vanish in a new tab | Moderate bugs | Bug | Queued |
+| [PL-306](work/PL-306/) | A line report a builder writes during a build never reaches Playout | Moderate bugs | Bug | Queued |
+| [PL-307](work/PL-307/) | Stopped builder calls are missing from the feature's runs | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
