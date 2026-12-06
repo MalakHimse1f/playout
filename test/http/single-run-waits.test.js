@@ -51,9 +51,13 @@ test('Single decisions run waits for facts', async (t) => {
   assert.equal(ctx.record.stage.decisions, undefined);
   // And the run says it is waiting for people
   assert.equal(job.state, 'done', job.error);
-  assert.deepEqual(job.result.waiting, { stage: 'decisions', why: 'the facts need a confirmed answer' });
-  const notes = job.events.map((e) => e.text ?? '');
-  assert.ok(notes.some((l) => l.startsWith('stopping before decisions: the facts need a confirmed answer')), JSON.stringify(notes));
+  const waiting = { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' };
+  assert.deepEqual(job.result.waiting, waiting);
+  // PL-370: its note carries the reason itself, and says nothing of --auto, which the app does not have.
+  const note = job.events.find((e) => e.waiting);
+  assert.deepEqual(note?.waiting, waiting, JSON.stringify(job.events));
+  assert.equal(note.text, 'stopping before decisions: the facts need a confirmed answer');
+  assert.ok(!job.events.some((e) => /--auto/.test(e.text ?? '')), JSON.stringify(job.events));
 
   // Once people confirm the facts, the same run redoes ground and then runs.
   for (const fact of open) assert.equal((await op(server, base, 'confirmFact', fact.id, eligibleFactAnswer(fact).id)).status, 200);

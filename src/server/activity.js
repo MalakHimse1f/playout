@@ -140,6 +140,7 @@ export function activityRow(job, owner) {
     started: job.started,
     ...(job.ended ? { ended: job.ended } : {}),
     ...(job.state === 'failed' && job.error ? { error: String(job.error).slice(0, STEP_LIMIT) } : {}),
+    ...(job.state === 'done' && job.result?.waiting ? { waiting: job.result.waiting } : {}), // what it waits for (PL-370)
     ...(progress ? { progress } : {}),
     ...(owner && running && !job.stopping ? { stoppable: true } : {}),
     open,

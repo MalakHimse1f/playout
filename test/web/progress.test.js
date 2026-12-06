@@ -56,8 +56,8 @@ test('the strip names what is happening for each kind of job', () => {
 test('the strip says how each job ended', () => {
   const over = (more, reply) => words({ state: 'done', ...more }, reply);
   assert.equal(over({ stage: 'export', plan: ['ground', 'research', 'export'], entries: [{ stage: 'ground' }, { stage: 'research' }] }).title, 'Ground to Research done');
-  const waiting = over({ stage: 'decisions', plan: ['decisions', 'layout'], entries: [{ stage: 'decisions' }], lines: ['stopping before layout: a decision is open. Decide them, or run with --auto.'] });
-  assert.deepEqual([waiting.title, waiting.line], ['Decisions done', 'Waiting before Layout.']);
+  const waiting = over({ stage: 'decisions', plan: ['decisions', 'layout'], entries: [{ stage: 'decisions' }], waiting: { stage: 'layout', reason: 'decisions', why: 'decisions are still open' } });
+  assert.deepEqual([waiting.title, waiting.line], ['Decisions done', 'Waiting before Layout: decisions are still open. Choose them in Decide, then lay it out again.']);
   assert.deepEqual([over({ kind: 'build' }, { result: { built: ['form'] } }).what, over({ kind: 'build' }, { result: { built: [] } }).what], ['HT-1', 'nothing to build']);
   assert.equal(over({ kind: 'review' }, { result: { checks: [{ ok: false }, { not_run: 'x' }] } }).what, '1 failed, 1 not run');
   const failed = words({ state: 'failed', kind: 'build', error: 'form, history: no reply' }, { result: { stopped: { orders: ['form'] } } });

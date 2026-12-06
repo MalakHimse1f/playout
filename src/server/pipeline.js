@@ -161,17 +161,27 @@ function standIn(ctx, core, stage) {
 }
 
 /**
- * Why a run has to wait for people before `stage`, or null. A run with `auto` waits only where the stand-in cannot
- * answer, and a stage the slice skips waits for nothing.
+ * Every reason a run waits for people (PL-370), by the `reason` it carries in `result.waiting` and on its note event.
+ * Each says only what it waits for: the command line (cli.js) and the app (backlog/progress.js) each say what to do there.
+ */
+export const WAITING = {
+  facts: 'the facts need a confirmed answer',
+  concept: 'the decisions are from earlier concept settings',
+  decisions: 'decisions are still open',
+};
+
+/**
+ * What a run has to wait for people for before `stage`, or null: the key of WAITING. A run with `auto` waits only
+ * where the stand-in cannot answer, and a stage the slice skips waits for nothing.
  */
 function waitingFor(ctx, core, stage, auto) {
   const { record } = ctx;
   if (STEP_OF[stage] && !effectiveSteps(record, ctx.project.settings).includes(STEP_OF[stage])) return null;
   if (auto && !(stage === 'layout' && !core.conceptDecisionsCurrent(record))) return null;
-  if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !core.isFactReadyToContinue(record.facts[f.id]))) return 'the facts need a confirmed answer';
-  if (stage === 'layout' && !core.conceptDecisionsCurrent(record)) return 'redraw decisions for the current concept settings';
+  if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !core.isFactReadyToContinue(record.facts[f.id]))) return 'facts';
+  if (stage === 'layout' && !core.conceptDecisionsCurrent(record)) return 'concept';
   // Slice 1 only, as the app asks before it lets Layout or the plan run: a decision moved to the next slice waits there.
-  if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && core.slicePath(record, 1).some((d) => !record.choices[d.id])) return 'decisions are still open';
+  if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && core.slicePath(record, 1).some((d) => !record.choices[d.id])) return 'decisions';
   return null;
 }
 
@@ -209,10 +219,11 @@ async function groundAgain(ctx, core, stage, result) {
  * are priced. False when the run goes no further.
  */
 async function groundThenPrice(ctx, core, stage, result, auto = false) {
-  const why = waitingFor(ctx, core, stage, auto);
-  if (why) {
-    result.waiting = { stage, why };
-    emit(ctx, 'note', stage, `stopping before ${stage}: ${why}. Decide them, or run with --auto.`);
+  const reason = waitingFor(ctx, core, stage, auto);
+  if (reason) {
+    result.waiting = { stage, reason, why: WAITING[reason] };
+    // The note says what it waits for, and carries the reason itself for the app to word: what to do differs there.
+    emit(ctx, 'note', stage, `stopping before ${stage}: ${WAITING[reason]}`, { waiting: result.waiting });
     return false;
   }
   return await groundAgain(ctx, core, stage, result) && (!afterDecisions(stage) || await priceOwnAnswers(ctx, core, result));
@@ -233,7 +244,7 @@ export async function priceOwnFirst(ctx, stage) {
 /**
  * @param {object} ctx
  * @param {{ from?: string, to?: string, auto?: boolean }} [options] `auto` takes the proposed answers and cuts to the allowance
- * @returns {Promise<{ ok: boolean, ran: object[], stopped: null|{ stage: string, why: string }, waiting: null|{ stage: string, why: string } }>}
+ * @returns {Promise<{ ok: boolean, ran: object[], stopped: null|{ stage: string, why: string }, waiting: null|{ stage: string, reason: string, why: string } }>}
  */
 export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   const core = await useCore(ctx);

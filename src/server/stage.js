@@ -66,8 +66,11 @@ export function routeFor(ctx, name) {
   return route;
 }
 
-/** `ctx.about` is what the stage label cannot say about a call: it goes out with every event of that call. */
-export const emit = (ctx, type, stage, text) => ctx.onEvent?.({ type, stage, text, ...ctx.about });
+/**
+ * `ctx.about` is what the stage label cannot say about a call: it goes out with every event of that call. `fields` are
+ * what only this event says, such as why a run waits for people.
+ */
+export const emit = (ctx, type, stage, text, fields) => ctx.onEvent?.({ type, stage, text, ...fields, ...ctx.about });
 
 export const now = () => new Date().toISOString();
 

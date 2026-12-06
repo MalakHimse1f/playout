@@ -1,5 +1,7 @@
 // Agent activity (PL-216, PL-229), what the top bar's one activity control and its panel show, from the rows the
-// server sends (src/server/activity.js). No imports: node tests it as it is.
+// server sends (src/server/activity.js). It imports only what node loads as it is, so node tests it as it is.
+
+import { waitingLine } from './backlog/progress.js';
 
 const RECENT = 10;
 const RECENT_MS = 60 * 60 * 1000;
@@ -85,7 +87,9 @@ export function rowWords(row, now = Date.now()) {
     return { where, doing, time: elapsed(now - Date.parse(row.started)) };
   }
   const outcome = OUTCOME[row.state] ?? row.state;
-  return { where, doing: row.state === 'failed' && row.error ? `${outcome}: ${row.error}` : outcome, time: ago(now - Date.parse(row.ended)) };
+  // A run that waits for people says what for, and what to do about it here (PL-370).
+  const doing = row.state === 'failed' && row.error ? `${outcome}: ${row.error}` : row.state === 'done' && row.waiting ? waitingLine(row.waiting) : outcome;
+  return { where, doing, time: ago(now - Date.parse(row.ended)) };
 }
 
 /**
