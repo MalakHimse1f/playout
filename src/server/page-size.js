@@ -39,6 +39,7 @@ function measure() {
   document.body.append(pre);
 }
 
+const SIZES = ['width', 'height', 'overflow'];
 const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 
 /**
@@ -57,7 +58,10 @@ export async function renderedSizing(screens) {
       const report = /<pre id="report">([^<]+)<\/pre>/.exec(await measureHtml(page))?.[1];
       found = report ? JSON.parse(decodeURIComponent(report)) : [];
     } catch { /* no browser: the text reading stands */ }
-    live.forEach((s, i) => { s.sizing = [...new Set([...s.sizing, ...(found[i] ?? [])])]; });
+    // A screen's frame shares the measuring page's origin, so its script can rewrite the report: only the names the
+    // check reads count (review of PL-210), never words of the screen's own.
+    const named = (list) => (Array.isArray(list) ? list.filter((p) => SIZES.includes(p)) : []);
+    live.forEach((s, i) => { s.sizing = [...new Set([...s.sizing, ...named(Array.isArray(found) ? found[i] : null)])]; });
   }
   return read.filter((s) => s.sizing.length).map(({ id, sizing }) => ({ id, sizing }));
 }

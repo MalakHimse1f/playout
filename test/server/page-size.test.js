@@ -65,6 +65,13 @@ test('PL-210: the prototype is checked after it renders: a size a script sets on
   ]);
 });
 
+test('PL-210 review: a screen\'s script cannot put its own words into the check\'s report', { skip }, async () => {
+  // The screens' frames share the measuring page's origin, so a script can reach it; only what the check reads counts.
+  const forge = (report) => `<body><img alt="" src="x" onerror="parent.setTimeout(()=>{const p=parent.document.createElement('pre');p.id='report';p.textContent=encodeURIComponent(JSON.stringify(${report.replace(/"/g, '&quot;')}));parent.document.body.prepend(p)},0)"><p data-el="x">Hi</p></body>`;
+  assert.deepEqual(await renderedSizing([{ id: 'evil', html: forge('[["<b>sent</b> C:/Users/someone", "height"]]') }]), [{ id: 'evil', sizing: ['height'] }]);
+  assert.deepEqual(await renderedSizing([{ id: 'word', html: forge('["height"]') }]), [], 'a name, not a list, is not split into letters');
+});
+
 test('PL-210: Make a demo whose prototype\'s script sets body height to 2000px is sent back with "the prototype sets the page size"', { skip }, async (t) => {
   const wiring = { start: 'ledger', taps: [{ screen: 'ledger', el: 'title', set: [{ screen: 'ledger', el: 'balance-today', text: '$1,140' }] }] };
   const s = await concept(t, { app: wiring });
