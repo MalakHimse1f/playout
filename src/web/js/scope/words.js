@@ -56,8 +56,9 @@ export function ruleDetailItems(detail) {
 }
 
 /** Why a slice over its allowance cannot be laid out yet, said beside the button. */
-export function overWhy(canCut, seat, n = 1) {
+export function overWhy(canCut, seat, n) {
   const exception = seat === 'engineering' || seat === 'lead' ? 'grant an exception' : 'get an exception from engineering';
-  return canCut ? `Slice ${n} is over the allowance. Apply the cut, move a card, change a choice, or ${exception}.`
-    : `Slice ${n} is over the allowance. Change a choice, or ${exception}.`;
+  const slice = R.sliceWords(n).replace(/^./, (c) => c.toUpperCase());
+  return canCut ? `${slice} is over the allowance. Apply the cut, move a card, change a choice, or ${exception}.`
+    : `${slice} is over the allowance. Change a choice, or ${exception}.`;
 }

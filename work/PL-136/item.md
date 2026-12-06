@@ -14,6 +14,10 @@ Three placeholders read "slice 1" until they get data: the running total's tag (
 
 Placeholders name the current slice, or no number, from the first paint.
 
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): before the record says which slice it is, a placeholder names no number. The mock's tag stays hidden, its label reads "Compiled mock of the slice" and its empty text "the scenarios of the slice"; the running total's tag stays empty while the total is hidden; the later view is named "Next slice" until a record is loaded, then "Slice 3" in round 2. Words that defaulted to slice 1 when no number was passed (a version's cut, the over-allowance reason, a logged deeper estimate) say "the slice" or "the next slice" instead, and a logged estimate without its slice takes the slice it was made in.
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): one source for the number. `sliceNumber` in core/record.js is the only count (backlog/signoff.js re-exports it rather than keeping its own copy), and `sliceWords(n, later)` beside it is the one place that turns it into "slice N" or, with no number, "the slice" / "the next slice".
+
 ## Definition of done
 
 ```gherkin

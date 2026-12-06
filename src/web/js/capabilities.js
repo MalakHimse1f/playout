@@ -173,7 +173,7 @@ export async function requestSurfaceKit() {
     { kind: 'surfaces', onDone: (kind, id) => go(kind, id) });
 }
 
-/** Review addition: targets, behavior, required scenarios, cost and first-use sign-off, then Add to slice 1. */
+/** Review addition: targets, behavior, required scenarios, cost and first-use sign-off, then Add to the current slice. */
 export async function reviewAddition(proposalId) {
   registerCapabilitiesWeb();
   const rec = record();
@@ -230,7 +230,7 @@ export async function reviewAddition(proposalId) {
     if (firstUse && !signed && isEngineering()) actionsList.push({ label: 'Sign off first use', on: async () => (await actions.applyOp('signOff', decision.id, 'add', C.FIRST_USE_FLAG)) ? true : undefined });
     actionsList.push({ label: 'Open in Layout', primary: true, on: () => { openLayout(); return true; } });
   } else if (canAdd() && !stale) {
-    actionsList.push({ label: `Add to slice ${R.sliceNumber(record() ?? {})}`, primary: true, on: async () => {
+    actionsList.push({ label: `Add to slice ${R.sliceNumber(rec)}`, primary: true, on: async () => {
       const reply = await actions.applyOpChecked('addAskProposal', [proposal.id], { requestId: `add-${proposal.id}-${Date.now().toString(36)}` });
       if (!reply) return undefined;
       const missing = C.activeAdditions(reply.record, settings()).find((a) => a.proposal.id === proposal.id)?.missing.length ?? 0;
@@ -239,7 +239,7 @@ export async function reviewAddition(proposalId) {
     } });
   }
   return dialog({
-    title: active ? `Addition in slice ${R.sliceNumber(record() ?? {})}` : 'Review addition',
+    title: active ? `Addition in slice ${R.sliceNumber(rec)}` : 'Review addition',
     sub: decision.title,
     body: h('div', body, !active && !canAdd() ? h('p.cp-note', `Only product adds to the slice. Your seat is ${seat() ?? 'not chosen'}.`) : null),
     actions: actionsList,
