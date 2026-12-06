@@ -211,8 +211,9 @@ Open work on the Playout web app.
 | [PL-456](work/PL-456/) | A test opens the concepts canvas and checks that the demo passes its shown screen to the spec | Enhancements | Enhancement | Queued |
 | [PL-472](work/PL-472/) | Make a demo renders the same stored screens again on every repair | Enhancements | Enhancement | Queued |
 | [PL-260](work/PL-260/) | Slice labels share one wording helper | Enhancements | Enhancement | Queued |
-| [PL-222](work/PL-222/) | Concept backlog items carry assumptions, exclusions, size, dependencies and the approved revision | Enhancements | Enhancement | Queued |
 | [PL-220](work/PL-220/) | Every action and state in a slice traces to an acceptance example | Enhancements | Enhancement | Queued |
+| [PL-528](work/PL-528/) | Every route ends in scoped backlog items | Enhancements | Enhancement | Queued |
+| [PL-222](work/PL-222/) | Proposed backlog items carry assumptions, exclusions, size, dependencies and the approved revision | Enhancements | Enhancement | Queued |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | New features | Enhancement | In progress |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | New features | Enhancement | Queued |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | New features | Enhancement | Queued |
