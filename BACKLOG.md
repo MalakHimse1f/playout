@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-265](work/PL-265/) | After the next round starts, the project page shows Layout for a slice not laid out again | Serious bugs | Bug | Queued |
 | [PL-129](work/PL-129/) | Inserting a list item flags existing layout problems as new | Serious bugs | Bug | Queued |
 | [PL-130](work/PL-130/) | Reloading the profile view drops focus and typed corrections | Serious bugs | Bug | Queued |
 | [PL-131](work/PL-131/) | Skipped-step requests carry into the next slice | Serious bugs | Bug | Queued |
@@ -54,6 +53,7 @@ Open work on the Playout web app.
 | [PL-261](work/PL-261/) | The Runs and cost link under Measured so far hides under the sticky Build button | UI/UX | Bug | Queued |
 | [PL-267](work/PL-267/) | Project page step dots and feature rows say nothing to screen readers | UI/UX | Bug | Queued |
 | [PL-270](work/PL-270/) | Open slice 1's review shows raw JSON | UI/UX | Bug | Queued |
+| [PL-271](work/PL-271/) | After the next round starts, the Layout banner says the drawing is behind the choices | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -81,6 +81,7 @@ Open work on the Playout web app.
 | [PL-266](work/PL-266/) | A feature that is not a concept never shows Spec as its current step | Moderate bugs | Bug | Queued |
 | [PL-268](work/PL-268/) | Slice 2's first review overwrites slice 1's review file | Moderate bugs | Bug | Queued |
 | [PL-269](work/PL-269/) | A work order's hand-off quotes an earlier slice's build of the same order | Moderate bugs | Bug | Queued |
+| [PL-272](work/PL-272/) | Slice 2 can be planned from slice 1's screens before it is laid out again | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -127,6 +128,7 @@ Open work on the Playout web app.
 | [PL-259](work/PL-259/) | A slice with no work orders shows Review the build disabled | Minor bugs | Bug | Queued |
 | [PL-257](work/PL-257/) | playout review on the command line runs on a slice with nothing built | Minor bugs | Bug | Queued |
 | [PL-263](work/PL-263/) | The default step list and the stage-to-step map are each written out twice | Minor bugs | Bug | Queued |
+| [PL-273](work/PL-273/) | Records changed early in slice 2 before PL-265 still show Layout | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
