@@ -21,8 +21,8 @@ export function commandLabel(where) {
 /**
  * Shows the untrusted commands from a refusal ({ project, action, commands: [{ where, command, file? }] }) and asks
  * the owner to trust them. Agent settings an agent would load in the project's folders (PL-316) come as
- * { where: 'agent-config', command: <key>, file }: the file is shown, and its key, which names its exact content, is
- * what is trusted. Resolves true once they are trusted, false when the owner said not now.
+ * { where: 'agent-config', command: <key>, file }: the file is shown, and its key, which names its exact content and
+ * its repository (PL-327), is what is trusted. Resolves true once they are trusted, false when the owner said not now.
  */
 export async function askTrust({ project, action, commands }) {
   const many = commands.length > 1;
