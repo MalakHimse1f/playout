@@ -239,3 +239,14 @@ test('with a Category column, order, header lines and finished rows are reported
   assert.match(result.out, /PL-002: Blocks names PL-009/);
   assert.match(result.out, /PL-005: item\.md needs a "Serves: <goal>" line/);
 });
+
+test('header lines run in the order section 2 gives: Category, Parent, Blocks, Serves, Changes', (t) => {
+  const result = check(t, {
+    'BACKLOG.md': catTable([['PL-001', 'Swapped', 'Serious bugs'], ['PL-002', 'In order', 'UI/UX']]),
+    'work/PL-001/item.md': headed('PL-001', 'Swapped', 'Category: Serious bugs\nServes: Better tools\nParent: PL-002\nChanges: flow totals'),
+    'work/PL-002/item.md': headed('PL-002', 'In order', 'Category: UI/UX\nParent: PL-001\nBlocks: PL-001\nServes: Client 1\nChanges: Backlog/top bar'),
+  });
+  assert.equal(result.ok, false, result.out);
+  assert.match(result.out, /PL-001: item\.md header lines must run in this order: Category, Parent, Blocks, Serves, Changes/);
+  assert.doesNotMatch(result.out, /PL-002: item\.md header lines/);
+});
