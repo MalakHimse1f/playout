@@ -120,7 +120,6 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
 
   const handoffLines = log.filter((line) => line.op === 'hand-off');
   const sendBackLines = log.filter((line) => line.op === 'return-for-revision');
-  const exceptionLines = log.filter((line) => line.op === 'exception');
   const questionLines = log.filter((line) => line.op === 'order-state' && line.args?.state === 'question');
 
   const handoff = record.handoff ?? null;
@@ -138,10 +137,15 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
   const unit = totals?.unit ?? effective.unit ?? 'days';
   const over = Number.isFinite(size) && Number.isFinite(limit) ? Math.max(0, round(size - limit)) : 0;
 
-  const exceptions = (record.exceptions ?? []).map((x) => ({
+  // Every exception stays as history, each with the slice it was granted for. Only the current slice's own count for
+  // its bar: the record holds them (a reopen clears them), and R.sliceExceptions tells which slice each one is for.
+  const entry = (x) => ({
     featureId: id, featureTitle: record.title || id, by: x.by, at: x.at, why: x.why, over: x.over ?? null,
-  }));
-  const hasException = exceptions.length > 0 || exceptionLines.length > 0;
+    slice: x.slice ?? R.sliceAt(record, x.at),
+  });
+  const exceptions = (record.exceptions ?? []).map(entry);
+  const sliceExceptions = R.sliceExceptions({ ...record, exceptions: record.exceptions ?? [] }).map(entry);
+  const hasException = sliceExceptions.length > 0;
   const spendUsd = sumSpend(record, metrics);
   // The current slice is round pastSlices + 1; its delivery counts only what came after that round started.
   const sliceN = (record.pastSlices?.length ?? 0) + 1;
@@ -173,6 +177,7 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
     over,
     hasException,
     exceptions,
+    sliceExceptions,
     handedOff,
     handedOffAt,
     handedOffBy: handoff?.by ?? handoffLines.at(-1)?.by ?? null,

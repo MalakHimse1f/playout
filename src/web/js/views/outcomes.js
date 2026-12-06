@@ -35,7 +35,14 @@ function measure(label, m) {
   return h('div.out-m', h('h3', label), value, h('small', m.note));
 }
 
-function sizeChart(chart) {
+/** What the size says beside the number: over the limit, and whether this slice's own exception allows it. */
+export function sizeNote(over, hasException) {
+  if (over) return hasException ? ', over, exception' : ', over, no exception';
+  return hasException ? ', exception' : '';
+}
+
+/** The size chart. A bar is striped only when it went over with an exception granted for its own slice. */
+export function sizeChart(chart) {
   const { bars, limit, unit, rulesOnIndex } = chart;
   if (!bars.length) {
     return h('div.out-empty',
@@ -75,7 +82,7 @@ function sizeChart(chart) {
 
   bars.forEach((b, i) => {
     const barH = Math.max(2, base - y(b.size));
-    const striped = b.over || b.hasException;
+    const striped = b.over && b.hasException;
     const fill = !b.handedOff ? '#fff' : b.beforeRules ? '#c4c4c4' : striped ? 'url(#ohx)' : '#000';
     const stroke = !b.handedOff || (b.handedOff && striped && !b.beforeRules) ? '#000' : null;
     const dash = !b.handedOff ? '3 3' : null;
@@ -92,7 +99,7 @@ function sizeChart(chart) {
       stroke,
       'stroke-dasharray': dash,
     });
-    rect.append(svg('title', {}, `${b.title}: ${shortAmount(b.size, unit)}${b.handedOff ? '' : ' (not handed off yet)'}${b.hasException ? ', exception' : ''}`));
+    rect.append(svg('title', {}, `${b.title}: ${shortAmount(b.size, unit)}${b.handedOff ? '' : ' (not handed off yet)'}${sizeNote(b.over, b.hasException)}`));
     const label = svg('text', {
       x: f(i * bw + bw * 0.5),
       y: f(inside ? y(b.size) + 12 : y(b.size) - 5),
@@ -185,13 +192,13 @@ export function mountOutcomes(root, { project: projectId }, { navigate }) {
             h('thead', h('tr', ['Feature', 'Slice', 'Size', 'Outcome', 'Agent spend'].map((col) => h('th', col)))),
             h('tbody', data.slices.map((r) => {
               const sizeText = Number.isFinite(r.size)
-                ? `${shortAmount(r.size, r.unit)}${r.hasException ? ', exception' : ''}`
+                ? `${shortAmount(r.size, r.unit)}${sizeNote(r.over > 0, r.hasException)}`
                 : '–';
               const spendText = formatSpend(r.spendUsd) ?? '–';
               return h('tr',
                 h('td', h('a.lk', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(r.id)}` }, r.title)),
                 h('td', r.sliceLabel),
-                h('td.n', { title: r.exceptions.map((x) => `Exception by ${x.by}: ${x.why}`).join('\n') || '' }, sizeText),
+                h('td.n', { title: r.sliceExceptions.map((x) => `Exception by ${x.by}: ${x.why}`).join('\n') || '' }, sizeText),
                 h('td', outcomeLabel(r)),
                 h('td.n', spendText));
             }))))
