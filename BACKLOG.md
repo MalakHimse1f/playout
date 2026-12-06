@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-131](work/PL-131/) | Skipped-step requests carry into the next slice | Serious bugs | Bug | Queued |
 | [PL-132](work/PL-132/) | Slice 1's playbook slot answers fill slice 2 | Serious bugs | Bug | Queued |
 | [PL-138](work/PL-138/) | Wrong-line reports can't name a visual direction line | Serious bugs | Bug | Queued |
 | [PL-143](work/PL-143/) | Older projects' .gitignore drops settled reports and taken updates from Git | Serious bugs | Bug | Queued |
@@ -52,6 +51,7 @@ Open work on the Playout web app.
 | [PL-267](work/PL-267/) | Project page step dots and feature rows say nothing to screen readers | UI/UX | Bug | Queued |
 | [PL-270](work/PL-270/) | Open slice 1's review shows raw JSON | UI/UX | Bug | Queued |
 | [PL-271](work/PL-271/) | After the next round starts, the Layout banner says the drawing is behind the choices | UI/UX | Bug | Queued |
+| [PL-279](work/PL-279/) | The hand-off panel's line about earlier skips grows each round and shows raw rule ids | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -132,6 +132,7 @@ Open work on the Playout web app.
 | [PL-274](work/PL-274/) | A layout problem that counts list items looks new when the list grows | Minor bugs | Bug | Queued |
 | [PL-278](work/PL-278/) | Profile correction box: Cancel drops focus and an old error comes back | Minor bugs | Bug | Queued |
 | [PL-277](work/PL-277/) | Focus after a reload or a closed dialog can land on the wrong control | Minor bugs | Bug | Queued |
+| [PL-280](work/PL-280/) | Every skip request stores the scope slice-1 | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
