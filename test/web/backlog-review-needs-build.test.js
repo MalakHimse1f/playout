@@ -38,7 +38,7 @@ test('a freshly planned slice 2 is not offered Review the build; once it has a b
         import { reviewPane } from ${JSON.stringify(js('backlog/review.js'))};
         const settings = { checks: { test: 'node --test' } };
         const noop = () => {};
-        const shown = (record) => {
+        const shown = (record, review = null) => {
           const view = derive(record, settings);
           const s = {
             project: { id: 'habits', settings, hasRepo: true, folders: [{ found: true, dir: '/habits', label: 'habits' }] },
@@ -47,7 +47,7 @@ test('a freshly planned slice 2 is not offered Review the build; once it has a b
           const gate = gates(s, null);
           const ctx = {
             s, live: null, gate, verdicts: {}, picking: 0, repaint: noop,
-            files: { review: null, errors: {}, has: () => false, url: (p) => p },
+            files: { review, errors: {}, has: () => false, url: (p) => p },
             review: noop, build: noop, view: noop, open: noop, go: noop, downloadBacklog: noop, export: noop, planAgain: noop,
           };
           const model = backlogModel(view, settings);
@@ -58,7 +58,11 @@ test('a freshly planned slice 2 is not offered Review the build; once it has a b
           const labels = (el) => [...el.querySelectorAll('button')].map((b) => b.textContent.trim());
           return { gate: gate.review?.text ?? null, pane: labels(pane), page: labels(page), pageText: page.textContent };
         };
-        document.querySelector('output').textContent = JSON.stringify({ fresh: shown(${JSON.stringify(fresh)}), built: shown(${JSON.stringify(built)}) });
+        // Slice 1 was reviewed before its sign-off: its review.json is still on disk when slice 2 starts.
+        const earlier = { at: '2026-12-04T10:00:00Z', checks: [{ name: 'test', cmd: 'node --test', ok: true, output: '' }], parts: null, shots: null, review: null, fix: null, before: null };
+        document.querySelector('output').textContent = JSON.stringify({
+          fresh: shown(${JSON.stringify(fresh)}), built: shown(${JSON.stringify(built)}), reviewed: shown(${JSON.stringify(fresh)}, earlier),
+        });
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
@@ -69,12 +73,16 @@ test('a freshly planned slice 2 is not offered Review the build; once it has a b
   const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
   assert.equal(result.error, undefined);
 
-  const { fresh: before, built: after } = result;
+  const { fresh: before, built: after, reviewed } = result;
   assert.ok(before.pane.some((b) => /^Build 1 open order/.test(b)), `the slice pane offers the build: ${before.pane}`);
   assert.ok(!before.pane.includes('Review the build'), 'nothing is built in slice 2: no Review the build');
   assert.ok(!before.page.some((b) => /^Run review/.test(b)), 'nor a review to run on the Review page');
   assert.match(before.pageText, /Build first, then review\./);
   assert.equal(before.gate, 'Nothing is built in slice 2 yet. Build first, then review.');
+
+  // Slice 1's review is still shown on the Review page: with no Run review, the page says why there is none.
+  assert.ok(!reviewed.page.some((b) => /^Run review/.test(b)), `no review to run: ${reviewed.page}`);
+  assert.match(reviewed.pageText, /Nothing is built in slice 2 yet\. Build first, then review\./);
 
   assert.ok(after.pane.includes('Review the build'), 'slice 2 has a build: Review the build is offered');
   assert.ok(after.page.some((b) => /^Run review/.test(b)));
