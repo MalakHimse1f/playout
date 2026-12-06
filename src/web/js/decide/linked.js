@@ -93,7 +93,9 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
         (item.decisions ?? []).map((d) => {
           const key = keyOf(item, d);
           return h(`button.dc-linked-r${key === current ? '.on' : ''}`, { type: 'button', data: { k: key, s: stateOf(d) }, onclick: () => open(key) },
-            h('i.dc-ldot', { data: { s: stateOf(d) } }), h('span', h('b', d.id), ' ', d.title), h('em', STATE_WORD[stateOf(d)]));
+            h('i.dc-ldot', { data: { s: stateOf(d) } }), h('span', h('b', d.id), ' ', d.title),
+            // A view that does not hold the feature's answer says so here too (PL-168): the card says why.
+            h('em', viewNote(item.id, d) ? (d.view.open ? 'Stays Open' : 'Not updated') : STATE_WORD[stateOf(d)]));
         }))));
   }
 

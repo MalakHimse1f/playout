@@ -2,6 +2,7 @@
 // and Decide reads the item again when the feature's answer changes, since the file itself may not change.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
@@ -44,7 +45,8 @@ test('Decide says a linked question file stays Open and why, and reads it again 
         const key = 'app|SS-050|D-01';
         const L = createLinked({ projectId: () => 'trail', record: () => record, paint: () => host.replaceChildren(L.card(key)), openDecision: () => {}, deps });
         await L.refresh();
-        const before = { text: host.querySelector('.dc-lcard').textContent, alerts: host.querySelectorAll('.dc-lview').length, reads };
+        const row = () => L.outline(null, () => {}).querySelector('.dc-linked-r em').textContent;
+        const before = { text: host.querySelector('.dc-lcard').textContent, alerts: host.querySelectorAll('.dc-lview').length, reads, row: row() };
         L.follow();
         await new Promise((r) => setTimeout(r, 20));
         const unchanged = reads;
@@ -54,7 +56,7 @@ test('Decide says a linked question file stays Open and why, and reads it again 
         view = { open: true, why };
         L.follow();
         await new Promise((r) => setTimeout(r, 20));
-        const after = { text: host.querySelector('.dc-lview')?.textContent, role: host.querySelector('.dc-lview')?.getAttribute('role'), reads };
+        const after = { text: host.querySelector('.dc-lview')?.textContent, role: host.querySelector('.dc-lview')?.getAttribute('role'), reads, row: row() };
         const failed = viewNote('SS-050', d({ open: false, why: 'Playout may not write it: the file or its folder is read-only' }));
         document.querySelector('output').textContent = JSON.stringify({ before, unchanged, after, failed, none: viewNote('SS-050', d(null)) });
       </script>`,
@@ -72,7 +74,19 @@ test('Decide says a linked question file stays Open and why, and reads it again 
   assert.equal(result.unchanged, 1, 'no new read while nothing changed');
   assert.equal(result.after.reads, 2, 'a new answer reads the item again');
   assert.equal(result.after.role, 'alert');
+  assert.equal(result.before.row, 'Answered in Playout');
+  assert.equal(result.after.row, 'Stays Open', 'the Backlog questions list says so too');
   assert.equal(result.after.text, 'SS-050 D-01 stays Open. The answer is in your own words, and BACKLOG.md has no “Custom answers” line, so the file cannot hold it.');
   assert.deepEqual(result.failed, { head: 'SS-050 D-01 could not be updated.', why: 'Playout may not write it: the file or its folder is read-only.' });
   assert.equal(result.none, null);
+});
+
+// A choice moves Decide on to the next open decision, or to "Every decision is made": the alert is shown there too.
+test('after the answer, the view that finishes Decide says which question file stays Open, with the decision\'s own alert', () => {
+  const decide = fs.readFileSync(new URL('../../src/web/js/steps/decide.js', import.meta.url), 'utf8');
+  const note = /function linkNote\(d\) \{([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  assert.match(note, /if \(d\?\.link\?\.authority === 'record'\) return viewAlert\(d\);/, 'one alert, on the decision');
+  const done = /function doneBlock\(\) \{([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  assert.match(done, /v\.path\.map\(viewAlert\)/, 'and where Decide lands once every decision is made');
+  assert.ok(done.indexOf('v.path.map(viewAlert)') < done.indexOf("h('div.dc-done-a'"), 'above the way on');
 });
