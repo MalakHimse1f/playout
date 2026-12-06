@@ -6,12 +6,16 @@
 import path from 'node:path';
 
 import { visibleCommand } from '../core/command-text.js';
-import { playoutHome, readJson, writeFileAtomic } from './store.js';
+import { AGENT_CONFIG_KEY, agentConfigsIn, loadsProjectConfig } from './agent-config.js';
+import { foldersFound, playoutHome, readJson, writeFileAtomic } from './store.js';
 
 export { visibleCommand };
 
-/** "  checks.build: npm run build", one line per command, as the command line and the attempt list them. */
-export const commandLines = (commands, indent = '  ') => commands.map((c) => `${indent}${c.where}: ${visibleCommand(c.command)}`);
+/**
+ * "  checks.build: npm run build", one line per command, as the command line and the attempt list them; "  agent
+ * settings: /path/.gemini/settings.json" for agent settings (PL-316).
+ */
+export const commandLines = (commands, indent = '  ') => commands.map((c) => (c.where === 'agent-config' ? `${indent}agent settings: ${visibleCommand(c.file)}` : `${indent}${c.where}: ${visibleCommand(c.command)}`));
 
 const KEYS = ['setup', 'build', 'test', 'screens'];
 const FOLDER_KEYS = ['setup', 'build', 'test'];
@@ -72,15 +76,42 @@ export function trustedCommands(dir) {
 
 export const isTrusted = (dir, command) => typeof command === 'string' && trustedCommands(dir).has(text(command));
 
-/** Trusts these command texts for the project in `dir`, beside those trusted already. */
+const savedTrust = () => {
+  try {
+    const saved = readJson(trustFile(), {});
+    return isObject(saved) ? saved : {};
+  } catch { return {}; }
+};
+
+/**
+ * The project agent settings the owner trusted on this computer (PL-316), by file name and exact content, whichever
+ * folder they are in: a build's work tree holds the same files as the folder it came from.
+ */
+export function trustedAgentConfigs() {
+  const list = savedTrust().agentConfigs;
+  return new Set(Array.isArray(list) ? list.filter((k) => typeof k === 'string') : []);
+}
+
+/** The agent settings in these folders, or above them in their repository, that the owner has not trusted: [{ file, key }]. */
+export function untrustedAgentConfigs(dirs) {
+  const trusted = trustedAgentConfigs();
+  return agentConfigsIn(dirs).filter((c) => !trusted.has(c.key));
+}
+
+/**
+ * Trusts these command texts for the project in `dir`, beside those trusted already. Agent settings keys
+ * ("agent-config <file> sha256:<hash>", as commandsHold lists them) are kept apart, for every folder.
+ */
 export function trustCommands(dir, commands) {
-  const add = commands.filter((c) => typeof c === 'string' && c.trim()).map(text);
-  if (!add.length) return;
-  let saved;
-  try { saved = readJson(trustFile(), {}); } catch { saved = {}; }
-  const projects = isObject(saved?.projects) ? saved.projects : {};
-  const had = trustedCommands(dir);
-  writeFileAtomic(trustFile(), `${JSON.stringify({ v: 1, projects: { ...projects, [keyOf(dir)]: [...new Set([...had, ...add])] } }, null, 2)}\n`);
+  const given = commands.filter((c) => typeof c === 'string' && c.trim()).map(text);
+  const configs = given.filter((c) => AGENT_CONFIG_KEY.test(c));
+  const add = given.filter((c) => !AGENT_CONFIG_KEY.test(c));
+  if (!add.length && !configs.length) return;
+  const saved = savedTrust();
+  const projects = isObject(saved.projects) ? saved.projects : {};
+  const next = { ...saved, v: 1, projects: add.length ? { ...projects, [keyOf(dir)]: [...new Set([...trustedCommands(dir), ...add])] } : projects };
+  if (configs.length) next.agentConfigs = [...new Set([...trustedAgentConfigs(), ...configs])];
+  writeFileAtomic(trustFile(), `${JSON.stringify(next, null, 2)}\n`);
 }
 
 /** The project's commands the owner has not trusted on this computer: { where, command }. */
@@ -98,16 +129,51 @@ export function trustNewCommands(dir, before, after) {
   trustCommands(dir, configuredCommands(after).map((c) => c.command).filter((c) => !had.has(c)));
 }
 
+/** Every provider id named anywhere in these settings or choices (routing, crew, autopilot, a crew sent with a build). */
+function providersNamed(...values) {
+  const found = new Set();
+  const walk = (v, depth) => {
+    if (depth > 8 || v === null || typeof v !== 'object') return;
+    for (const [key, inner] of Object.entries(v)) {
+      if (key === 'provider' && typeof inner === 'string') found.add(inner);
+      else walk(inner, depth + 1);
+    }
+  };
+  for (const v of values) walk(v, 0);
+  return [...found];
+}
+
+/** The agent settings in the project's folders, or above them in their repository: [{ file, key }]. */
+export const projectAgentConfigs = (project) => agentConfigsIn(foldersFound(project).map((f) => f.dir));
+
+/**
+ * The agent settings in the project's folders that an agent it chose could load and the owner has not trusted
+ * (PL-316), as commandsHold lists them: { where: 'agent-config', command: <key>, file }. None when every agent the
+ * project or `crew` names ignores a folder's own settings, as Claude and Codex do.
+ */
+export function untrustedProjectAgentConfigs(project, crew) {
+  if (!providersNamed(project.settings, crew).some(loadsProjectConfig)) return [];
+  const trusted = trustedAgentConfigs();
+  return projectAgentConfigs(project).filter((c) => !trusted.has(c.key)).map((c) => ({ where: 'agent-config', command: c.key, file: c.file }));
+}
+
+const listed = (commands) => commands.map((c) => (c.where === 'agent-config' ? `the agent settings in ${c.file}` : visibleCommand(c.command))).join(', ');
+
 /**
  * Why the project's commands cannot run yet, or null: { reason: 'bad-commands', problems } when a command setting is
- * malformed, { reason: 'untrusted-commands', commands } when some are not trusted on this computer.
+ * malformed, { reason: 'untrusted-commands', commands } when some are not trusted on this computer. The agent
+ * settings its agents would load and the owner has not trusted are listed among them (PL-316); `crew` is the crew
+ * sent with a build, if any.
  */
-export function commandsHold(project) {
+export function commandsHold(project, { crew } = {}) {
   const problems = commandProblems(project.settings);
   if (problems.length) return { reason: 'bad-commands', problems, message: `The project's command settings cannot be used: ${problems.join('; ')}. Correct them in the project's settings, under Checks.` };
-  const commands = untrustedCommands(project);
-  if (commands.length) return { reason: 'untrusted-commands', commands, message: `Playout has not run ${commands.length === 1 ? 'this command' : 'these commands'} of the project on this computer before: ${commands.map((c) => visibleCommand(c.command)).join(', ')}. Trust ${commands.length === 1 ? 'it' : 'them'} first.` };
-  return null;
+  const commands = [...untrustedCommands(project), ...untrustedProjectAgentConfigs(project, crew)];
+  if (!commands.length) return null;
+  const one = commands.length === 1;
+  const opening = commands.some((c) => c.where === 'agent-config') ? `Playout has not used ${one ? 'this' : 'these'} from the project on this computer before`
+    : `Playout has not run ${one ? 'this command' : 'these commands'} of the project on this computer before`;
+  return { reason: 'untrusted-commands', commands, message: `${opening}: ${listed(commands)}. Trust ${one ? 'it' : 'them'} first.` };
 }
 
 /** A command Playout was about to run without the owner's trust: it is not run. */

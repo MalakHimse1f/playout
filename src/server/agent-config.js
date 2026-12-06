@@ -1,0 +1,107 @@
+// PL-316: an agent Playout starts in a project's folder can load agent settings the folder brings: MCP servers,
+// plugins, hooks, tools. A cloned repository can name any of them. Claude and Codex are started so that they ignore
+// such files (claude.js: --restricted with --strict-mcp-config; codex.js: --ignore-user-config, under which a
+// project's .codex/config.toml never loads), and OpenCode, Pi, Muse Code and Grok Build only ever run in an empty
+// scratch folder. Every other agent (the ACP ones: Antigravity, Gemini, Kiro, fx and the providers file's) works in
+// the folder itself, so runAgent starts one there only once the owner trusted each settings file it would see, as it
+// is now: trust is kept by file name and exact content in trust.js, never in the repository.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+/**
+ * Settings files and folders, relative to the folder an agent works in, that can make an agent start a process or
+ * gain a tool. Instruction files (AGENTS.md, CLAUDE.md, GEMINI.md, rules, skills) are text and are not listed.
+ */
+export const PROJECT_AGENT_CONFIG = [
+  '.gemini/settings.json', '.gemini/extensions', // Gemini CLI and Antigravity: MCP servers, hooks, tool discovery commands, extensions
+  '.kiro/settings', '.kiro/hooks', '.kiro/agents', // Kiro: MCP servers, hooks, agents with their tools
+  'opencode.json', 'opencode.jsonc', '.opencode', // OpenCode as an ACP agent: MCP servers, plugins, tools, commands
+  '.mcp.json', '.claude/settings.json', '.claude/settings.local.json', // Claude Code based ACP agents: MCP servers, hooks
+  '.cursor/mcp.json', '.cursor/hooks.json', // Cursor's agent: MCP servers, hooks
+  '.codex/config.toml', // Codex based ACP agents: MCP servers
+];
+
+// The agents whose adapter never lets a project's own settings load (see above).
+const IGNORES_PROJECT_CONFIG = new Set(['claude', 'codex', 'opencode', 'pi', 'muse', 'cursor']);
+
+/** Whether the agent of this provider id can load agent settings from the folder it works in. */
+export const loadsProjectConfig = (provider) => typeof provider === 'string' && provider !== '' && !IGNORES_PROJECT_CONFIG.has(provider);
+
+/** The key a settings file is trusted by: its name in the folder and a hash of its exact content. */
+export const AGENT_CONFIG_KEY = /^agent-config \S+ sha256:[0-9a-f]{64}$/;
+
+const MAX_FILES = 2000;
+const MAX_BYTES = 16 * 1024 * 1024;
+const SKIPPED = new Set(['node_modules', '.git']);
+const stat = (file) => fs.statSync(file, { throwIfNoEntry: false });
+
+/**
+ * The folder, then each folder above it up to the top of its repository; only the folder when it is in none. The
+ * home folder and those above it are never included: settings there are the owner's own, not a project's.
+ */
+function foldersUp(dir) {
+  const home = path.resolve(os.homedir());
+  const up = [];
+  for (let at = path.resolve(dir); ; at = path.dirname(at)) {
+    if (path.dirname(at) === at || holds(at, home)) return [path.resolve(dir)];
+    up.push(at);
+    if (stat(path.join(at, '.git'))) return up;
+  }
+}
+
+/** Whether `dir` is `inner` or a folder above it. */
+function holds(dir, inner) {
+  const rel = path.relative(dir, inner);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+/** Every file under a settings folder, by its path inside it, in a fixed order. */
+function filesIn(root) {
+  const found = [];
+  const walk = (dir, rel) => {
+    let names;
+    try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+      if (found.length >= MAX_FILES || SKIPPED.has(entry.name)) continue;
+      const inner = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path.join(dir, entry.name), inner);
+      else if (entry.isFile()) found.push(inner);
+    }
+  };
+  walk(root, '');
+  return found;
+}
+
+function hashOf(file, isDir) {
+  const hash = crypto.createHash('sha256');
+  if (!isDir) return hash.update(fs.readFileSync(file)).digest('hex');
+  let bytes = 0;
+  for (const rel of filesIn(file)) {
+    const content = bytes < MAX_BYTES ? fs.readFileSync(path.join(file, rel)) : Buffer.alloc(0);
+    bytes += content.length;
+    hash.update(`${rel}\0${content.length}\0`).update(content);
+  }
+  return hash.digest('hex');
+}
+
+/**
+ * The agent settings an agent working in these folders would see, in them and above them up to their repository's
+ * top: [{ file, key }], `file` the absolute path and `key` what trust.js keeps. A file that cannot be read counts,
+ * with a key nothing matches, so it is never taken as trusted.
+ */
+export function agentConfigsIn(dirs) {
+  const seen = new Map();
+  for (const dir of new Set(dirs.flatMap(foldersUp))) {
+    for (const rel of PROJECT_AGENT_CONFIG) {
+      const file = path.join(dir, ...rel.split('/'));
+      const info = stat(file);
+      if (!info || seen.has(file) || !(info.isFile() || info.isDirectory())) continue;
+      let digest;
+      try { digest = hashOf(file, info.isDirectory()); } catch { digest = 'unreadable'; }
+      seen.set(file, { file, key: `agent-config ${rel} sha256:${digest}` });
+    }
+  }
+  return [...seen.values()];
+}

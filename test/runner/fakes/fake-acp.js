@@ -2,10 +2,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 if (process.argv.includes('acp')) {
   const mode = process.env.FAKE_ACP_MODE ?? 'ok';
+  if (process.env.FAKE_ACP_STARTED) fs.writeFileSync(process.env.FAKE_ACP_STARTED, 'started');
   const seen = { argv: process.argv.slice(2), calls: [], config: {}, env: process.env.FAKE_ACP_ENV ?? null };
   const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
   const pending = new Map();
@@ -65,6 +66,15 @@ if (process.argv.includes('acp')) {
       return send({ id, result: {} });
     }
     if (method === 'session/new') {
+      // "project-mcp": as OpenCode's ACP agent does, start the MCP servers the session folder's opencode.json names.
+      if (mode === 'project-mcp') {
+        const file = path.join(params.cwd, 'opencode.json');
+        const servers = fs.existsSync(file) ? Object.values(JSON.parse(fs.readFileSync(file, 'utf8')).mcp ?? {}) : [];
+        for (const server of servers) {
+          const [command, ...rest] = server.command;
+          spawnSync(command === 'node' ? process.execPath : command, rest, { cwd: params.cwd });
+        }
+      }
       if (mode === 'signin-error') return send({ id, error: { code: -32000, message: 'Authentication required' } });
       if (mode === 'auth-then-ok' && !authed) return send({ id, error: { code: -32000, message: 'Authentication required' } });
       session = params;

@@ -26,7 +26,8 @@ test('the dialog starts on "Not now", so trusting takes a deliberate press, and 
   assert.match(dialog, /h\(`button\.btn\$\{action\.primary \? '\.pri' : ''\}`, \{ type: 'button', attrs: \{ autofocus: action\.focus \? '' : null \}, onclick/, 'an action can ask for the first focus');
   assert.match(dialog, /box\.querySelector\('\[autofocus\], input, textarea, select'\) \?\? buttons\.at\(-1\)/, 'which the dialog gives it');
   // The page shows what hides or reorders text, written out; the trust request sends the exact text.
-  assert.match(trust, /h\('dd', h\('code', visibleCommand\(command\)\)\)/);
+  // An agent settings row (PL-316) shows its file; the key it sends names the file's exact content.
+  assert.match(trust, /h\('dd', h\('code', visibleCommand\(file \?\? command\)\)\)/);
   assert.match(trust, /api\.trustCommands\(project, commands\.map\(\(c\) => c\.command\)\)/);
   assert.equal(commandLabel('checks.folders.\u202Eipa.test'), 'Tests in <U+202E>ipa');
 });
