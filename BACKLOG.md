@@ -18,7 +18,7 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-133](work/PL-133/) | Outcomes counts an earlier slice's allowance exception | Serious bugs | Bug | Queued |
+| [PL-245](work/PL-245/) | Outcomes says every slice is inside the limit while a slice is over without an exception | Serious bugs | Bug | Queued |
 | [PL-134](work/PL-134/) | Measured so far includes earlier slices | Serious bugs | Bug | Queued |
 | [PL-135](work/PL-135/) | Backlog offers Review the build on an unbuilt slice | Serious bugs | Bug | Queued |
 | [PL-136](work/PL-136/) | Some slice tags say slice 1 until their first update | Serious bugs | Bug | Queued |
@@ -52,6 +52,8 @@ Open work on the Playout web app.
 | [PL-206](work/PL-206/) | Backlog items made from a concept can't be opened from the project's Backlog list | Serious bugs | Bug | Queued |
 | [PL-219](work/PL-219/) | Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build | Serious bugs | Bug | Queued |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Serious bugs | Bug | Queued |
+| [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
+| [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -69,6 +71,8 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
 | [PL-236](work/PL-236/) | An ended run in Agent activity is named after its last stage, "Writing the outputs" | Moderate bugs | Bug | Queued |
+| [PL-239](work/PL-239/) | Agent activity can name the wrong agent for a job with no stage line | Moderate bugs | Bug | Queued |
+| [PL-240](work/PL-240/) | An ask counts as answered by an exception granted for another slice | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -100,6 +104,12 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-241](work/PL-241/) | A code folder that is not its own git repository never runs its setup command | Minor bugs | Bug | Queued |
+| [PL-242](work/PL-242/) | The checker and the app disagree on "No UI change: …" | Minor bugs | Bug | Queued |
+| [PL-243](work/PL-243/) | The repository format does not place out/generated.json | Minor bugs | Bug | Queued |
+| [PL-244](work/PL-244/) | About 26 tests always fail on Windows, and some layout tests are flaky there | Minor bugs | Bug | Queued |
+| [PL-246](work/PL-246/) | Outcomes wording about exceptions is out of date | Minor bugs | Bug | Queued |
+| [PL-247](work/PL-247/) | The exception history misses exceptions cleared by restores before PL-081 | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
