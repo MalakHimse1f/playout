@@ -49,6 +49,7 @@
 
 /* what stands between a person and a good first brief, and what a visitor may do */
 .pj-aside:empty { display: none; }
+.pj-aside { display: grid; gap: var(--s3); }
 .pj-note { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 12px 14px; font-size: var(--fs-s); line-height: var(--lh-text); color: var(--t2); animation: rise .7s var(--glide) backwards .05s; }
 .pj-note > svg { flex: none; width: 17px; height: 17px; color: var(--ink); align-self: flex-start; margin-top: 2px; }
 .pj-note p { flex: 1; min-width: 240px; }
@@ -101,3 +102,8 @@
 .discovery-route + .discovery-route { margin-top: 4px; }
 .discovery-route small { display: block; color: var(--t2); font-size: var(--fs-xs); }
 .bf-discovery { padding: 0 16px 12px; }
+
+/* the updated .gitignore offered beside an older Playout's (PL-143) */
+.tk-dlg { display: grid; gap: var(--s3); font-size: var(--fs-s); line-height: var(--lh-text); color: var(--t2); }
+.tk-dlg .df { max-height: 320px; }
+.tk-k { font-size: var(--fs-xs); color: var(--t3); }

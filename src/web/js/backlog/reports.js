@@ -9,6 +9,8 @@ import { asOf } from '/core/reports.js';
 import { api, registerApi } from '../api.js';
 import { dialog, h, icon, plural, relTime, toast } from '../ui.js';
 import { isOwner } from './commands.js';
+import { actions } from '../state.js';
+import { offersGitignore, reviewGitignore } from '../tracking.js';
 
 export const REPORTS_STYLE = '/web/css/reports.css';
 
@@ -272,7 +274,15 @@ export function reportSummary(model, ctx, d = 1) {
   // A waiting folder holding more than Playout reads says so, in one line, instead of dropping the rest (PL-085).
   const unread = Object.entries(ctx.s.view?.record ? entryOf(ctx).unread ?? {} : {}).filter(([, n]) => n > 0)
     .map(([folder, n]) => h('p.rp-lead', `${plural(n, 'more file')} in .playout/${folder}/ ${n === 1 ? 'was' : 'were'} not read. Playout reads 500 at a time: answer or remove some to read the rest.`));
-  if (!open.length && !unread.length) return null;
+  // Once a report is answered or an update taken, its file has moved where an older Playout's .gitignore leaves it out
+  // of Git: the update is offered here too (PL-143).
+  const record = ctx.s.view?.record;
+  const moved = Object.keys(record?.reports ?? {}).length + Object.keys(record?.updates ?? {}).length > 0;
+  const gitignore = moved && offersGitignore(ctx.s.project, ctx.s.me)
+    ? h('p.rp-lead.rp-gitignore', 'Answered reports and taken updates are left out of Git: an older Playout wrote this project’s .playout/.gitignore. ',
+      h('button.lk', { type: 'button', onclick: () => reviewGitignore(ctx.s.project.id, () => actions.openProject(ctx.s.project.id, { quiet: true })) }, 'Review the update'))
+    : null;
+  if (!open.length && !unread.length && !gitignore) return null;
   const placed = open.filter((r) => model.byId.has(r.order));
   const unplaced = open.filter((r) => !model.byId.has(r.order));
   const by = new Map();
@@ -284,7 +294,7 @@ export function reportSummary(model, ctx, d = 1) {
     unplaced.length ? [h('h4', unplaced.length === 1 ? 'A report could not be placed' : `${unplaced.length} reports could not be placed`),
       h('p.rp-lead', 'Fix or remove the file in .playout/reports/ to clear it.'),
       h('ul.rp-unplaced', unplaced.map((r) => h('li', { data: { report: r.id } }, h('code', r.id), h('span', unplacedWhy(r)), r.happened ? h('q', r.happened) : null)))] : null,
-    unread);
+    unread, gitignore);
 }
 
 function readVersion(ctx, item, record, label) {

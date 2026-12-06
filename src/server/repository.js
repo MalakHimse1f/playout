@@ -13,7 +13,7 @@ import path from 'node:path';
 import {
   BacklogRefused, answerDecision, decisionAuthority, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, letterMap, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
-import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
+import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile, projectGitignoreState } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
 import { StoreError, backlogFolder, decisionLinks, linkableOptions, listFeatures, ownRevision, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
@@ -471,17 +471,23 @@ const trackingFiles = (dir) => [
   [path.join(dir, '.playout', '.gitattributes'), PROJECT_GITATTRIBUTES],
 ];
 
-/** The ignore and attribute files Playout offers, and whether the project has them as offered. Nothing is written. */
+/**
+ * The ignore and attribute files Playout offers, and whether the project has them as offered. `older`: the file is a
+ * .gitignore an earlier Playout wrote and nobody edited, which accepting replaces (PL-143). Nothing is written.
+ */
 export function trackingOffer(projectDir) {
   const project = readProject(projectDir);
   return {
     files: trackingFiles(project.dir).map(([file, text]) => {
       const now = readRevised(file);
-      return { file: path.relative(project.dir, file).split(path.sep).join('/'), text, present: Boolean(now), same: now?.text === text, current: now?.text ?? null };
+      return { file: path.relative(project.dir, file).split(path.sep).join('/'), text, present: Boolean(now), same: now?.text === text, older: replaceable(file, now?.text), current: now?.text ?? null };
     }),
     tracked: trackedButLocal(project.dir),
   };
 }
+
+// Only the .gitignore has earlier versions; a file a person wrote or edited is never replaced.
+const replaceable = (file, text) => path.basename(file) === '.gitignore' && projectGitignoreState(text ?? null) === 'older';
 
 /**
  * Files under `.playout/` that Git tracks already but that belong to this Mac (local-only or historical: invites,
@@ -500,12 +506,17 @@ function trackedButLocal(dir) {
     .map(({ file, kind }) => ({ file, kind, untrack: `git rm --cached -- ${JSON.stringify(file)}` }));
 }
 
-/** Writes the offered files, only with consent and only where the project has none: a file someone wrote is kept. */
+/**
+ * Writes the offered files, only with consent: where the project has none, and over a .gitignore an earlier Playout
+ * wrote that nobody edited, so files a newer format shares are tracked (PL-143). A file someone wrote or edited is kept.
+ */
 export function acceptTracking(projectDir, consent) {
   if (consent !== true) fail(400, 'Playout writes .playout/.gitignore only when you agree: send { "consent": true }.');
   const project = readProject(projectDir);
   withProjectLock(project.dir, () => {
-    for (const [file, text] of trackingFiles(project.dir)) if (!fs.existsSync(file)) writeFileAtomic(file, text);
+    for (const [file, text] of trackingFiles(project.dir)) {
+      if (!fs.existsSync(file) || replaceable(file, readRevised(file)?.text)) writeFileAtomic(file, text);
+    }
   });
   return trackingOffer(project.dir);
 }

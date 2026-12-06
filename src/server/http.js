@@ -21,6 +21,7 @@ import { foldersStatus, repoStatus } from './repo-guard.js';
 import { discardSpace, discardView, markSpace, mergeSpace, onSpace, openSpace, readSpace, spaceView } from './work-trees.js';
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
+import { projectGitignoreState } from '../core/project-files.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { activityFeed, activityList, activityRow, agentWords, buildRow, byAudience, describeJob } from './activity.js';
 import { Busy, createJobs } from './jobs.js';
@@ -184,7 +185,10 @@ function projectDetail(dir, receipt) {
   const hasRepo = folders.some((f) => f.found);
   const canExplore = Boolean(workspace(project, { sources: true }));
   const sizing = projectSizing(dir);
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, revisions, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(receipt ? { receipt } : {}) };
+  // A .playout/.gitignore an earlier Playout wrote, unedited: the page offers the updated rules (PL-143).
+  let olderGitignore = false;
+  try { olderGitignore = projectGitignoreState(readText(path.join(dir, '.playout', '.gitignore'))) === 'older'; } catch { /* not a file Playout reads */ }
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, revisions, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(olderGitignore ? { olderGitignore } : {}), ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
