@@ -12,6 +12,8 @@
 // PL-186: a change to a concept with a demo changes the app too. With the prototype shown, it is covered
 // by a calm "Working on this change" layer that takes no taps (the elements it names outlined beneath); when the change
 // lands the app reloads, the layer fades and a toast offers Undo; a failed change uncovers the old app.
+// PL-202: the toast's Undo and the change's entry in Ask are one Undo (undo.js): each reply of GET …/concepts says
+// which change Undo puts back, and the canvas hands it there, so Undo stays in Ask after the toast has gone.
 //
 //   /p/:project/f/:feature/concepts      conceptsPath(project, feature): the one way in (PL-181 opens it on finish)
 //   …/concepts?c=<n>                      the same, on concept n's tab (PL-208: each tab is a link)
@@ -29,6 +31,7 @@ import { canvasZoom } from '../zoom.js';
 import { clear, dialog, h, icon, markWorking, reducedMotion, spinner, toast } from '../ui.js';
 import { APP_SANDBOX, SCREEN_SANDBOX, appRun, conceptIndex, landedText, prototypeLocked, rowColumns, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
 import { backlogButton } from './backlog.js'; // PL-187
+import { canUndo, noteConcepts, undoChange, undoShown, watchUndo } from './undo.js'; // PL-202
 
 const enc = encodeURIComponent;
 export const conceptsPath = (projectId, featureId) => `/p/${enc(projectId)}/f/${enc(featureId)}/concepts`;
@@ -111,6 +114,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const reply = await request('GET', apiBase(projectId, featureId));
     if (!alive) return;
     data = reply;
+    noteConcepts(projectId, featureId, reply.concepts);
     const c = concept();
     if (c?.n !== n) return;
     for (const [id, frame] of frames) {
@@ -125,15 +129,10 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     pick(picked.screen, picked.el);
   }
 
-  async function undo(n, name) {
-    try {
-      await request('POST', `${apiBase(projectId, featureId)}/${n}/undo`, {});
-      await reload(n);
-      toast(`${name} is back as it was.`);
-    } catch (error) {
-      toast(error.message);
-    }
-  }
+  // An Undo pressed here or in Ask, or refused: the concept is read again, and with it what can be undone.
+  cleanups.push(watchUndo(({ p, f, n }) => {
+    if (p === projectId && f === featureId && n && data) reload(n).catch((error) => toast(error.message));
+  }));
 
   // The tab of a concept Make a demo is building shows the working sign too (PL-216).
   cleanups.push(select((s) => (s.job?.kind === 'concept-app' ? `${s.job.id} ${s.job.state}` : null), () => { if (data) paintWorking(); }));
@@ -153,9 +152,11 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     if (change?.state === 'done') {
       const c = concept();
       const said = landedText(c?.n === n ? c : null, c && viewOf(c));
-      // The layer stays until the new app is loading, then fades.
-      reload(n).catch((error) => toast(error.message)).finally(paintWorking);
-      toast(said, { action: { label: 'Undo', on: () => undo(n, name) }, ms: 8000 });
+      // The layer stays until the new app is loading, then fades. Undo is offered once the server says it can be,
+      // and not when Ask's open panel already shows it: one Undo on screen.
+      reload(n).then(() => {
+        if (alive) toast(said, canUndo(projectId, featureId, n, change.id) && !undoShown(projectId, featureId, n) ? { action: { label: 'Undo', on: () => undoChange(projectId, featureId, n, change.id, name) }, ms: 8000 } : {});
+      }, (error) => toast(error.message)).finally(paintWorking);
       return;
     }
     paintWorking();
@@ -295,6 +296,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     request('GET', apiBase(projectId, featureId)).then((reply) => {
       if (!alive) return;
       data = reply;
+      noteConcepts(projectId, featureId, reply.concepts);
       buildKey = '';
       show(Math.min(on, data.concepts.length - 1));
     }).catch(() => {});
@@ -371,6 +373,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const crumb = top.querySelectorAll('.crumb a')[1];
     if (crumb && s.project?.name) crumb.textContent = s.project.name;
     data = reply;
+    noteConcepts(projectId, featureId, reply.concepts);
     paint();
   }).catch((error) => {
     if (alive) body.replaceWith(h('div.fill', stateBlock({ glyph: 'doc', title: 'The concepts could not be loaded', text: error.message, acts: [h('a.btn', { href: featureHref }, 'Back to the feature')] })));

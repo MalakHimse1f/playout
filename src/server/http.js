@@ -1172,6 +1172,7 @@ function createApp({ share, deps }) {
       },
     });
     ctx.onLookup = (how) => Object.assign(looked, how);
+    ctx.jobId = job.id; // a concept change names the job that ran it, so Undo can say which change it undoes (PL-202)
     // PL-208: a concept's visual design runs on the recommended agent (Claude Opus, high) when the project has not
     // chosen one and Claude Code is here; drawing, Make a demo and Ask's changes all read routing.visual.
     if (conceptOf(ctx.record)) {
@@ -1767,13 +1768,15 @@ function createApp({ share, deps }) {
       return featureJob(request, 'change', 'change', (ctx) => changeConcept(ctx, { ...plan, change }), { stage: 'change', n: plan.n, els: plan.els, change });
     },
 
-    /** Undo the last change to concept n: its files go back to the revision before. */
+    /** Undo the last change to concept n: its files go back to the revision before. `job` names that change (PL-202). */
     undoConceptChange(request) {
       const { params } = request;
       const { dir, f, record } = about(request);
       if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
       if (runningOf({ project: params.p, feature: f }).length) throw conflict('Wait for the run on this feature to finish, then undo.');
-      const undone = undoChange(dir, f, params.n);
+      const job = request.body?.job ?? null;
+      if (job !== null && typeof job !== 'string') throw bad('Name the change to undo as "job".');
+      const undone = undoChange(dir, f, params.n, job);
       if (!undone) throw conflict('There is no change to undo on this concept.');
       return undone;
     },
