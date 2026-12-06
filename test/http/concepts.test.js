@@ -84,20 +84,25 @@ test('a screen, spec or concept that links outside its concept folder is not rea
   fs.writeFileSync(path.join(outside, 'page.html'), '<p>secret page</p>');
   fs.writeFileSync(path.join(outside, 'spec.md'), 'secret spec');
   const concepts = path.join(featureDir(dir, f), 'autopilot/concepts');
-  const screen = path.join(concepts, '1/screens/ledger.html');
-  fs.rmSync(screen);
-  try { fs.symlinkSync(path.join(outside, 'page.html'), screen); } catch (error) {
-    if (error.code !== 'EPERM') throw error;
-    return t.skip('file links need privileges here (Windows without Developer Mode)');
-  }
-  fs.rmSync(path.join(concepts, '1/spec.md'));
-  fs.symlinkSync(path.join(outside, 'spec.md'), path.join(concepts, '1/spec.md'));
+  // A concept folder that is a link (a junction on Windows, which needs no privileges): checked on every system.
   fs.cpSync(path.join(concepts, '2'), path.join(outside, 'c2'), { recursive: true });
   fs.rmSync(path.join(concepts, '2'), { recursive: true });
   fs.symlinkSync(path.join(outside, 'c2'), path.join(concepts, '2'), process.platform === 'win32' ? 'junction' : 'dir');
+  assert.equal((await call(server, 'GET', `${base}/concepts/2/screens/ledger`)).status, 404);
+  assert.deepEqual((await call(server, 'GET', `${base}/concepts`)).json.concepts.map((c) => c.n), [1], 'the linked concept is left out');
+
+  const screen = path.join(concepts, '1/screens/ledger.html');
+  const drawn = fs.readFileSync(screen);
+  fs.rmSync(screen);
+  try { fs.symlinkSync(path.join(outside, 'page.html'), screen); } catch (error) {
+    if (error.code !== 'EPERM') throw error;
+    fs.writeFileSync(screen, drawn);
+    return t.skip('file links need privileges here (Windows without Developer Mode); the linked concept folder was checked');
+  }
+  fs.rmSync(path.join(concepts, '1/spec.md'));
+  fs.symlinkSync(path.join(outside, 'spec.md'), path.join(concepts, '1/spec.md'));
 
   assert.equal((await call(server, 'GET', `${base}/concepts/1/screens/ledger`)).status, 404);
-  assert.equal((await call(server, 'GET', `${base}/concepts/2/screens/ledger`)).status, 404);
   const { json } = await call(server, 'GET', `${base}/concepts`);
   assert.deepEqual(json.concepts.map((c) => [c.n, c.spec]), [[1, '']], 'the linked spec reads as none, the linked concept is left out');
 
