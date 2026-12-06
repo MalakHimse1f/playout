@@ -4,7 +4,7 @@ import { asSentence } from '/core/legible.js';
 import { aboutWords, settingsForSlice, templateMissing } from '/core/record.js';
 import { orderAnswers } from '/core/render.js';
 import { clear, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
-import { engineeringRefsForOrder } from '/core/engineering-refs.js';
+import { engineeringRefsForOrder, openedBeforePinning } from '/core/engineering-refs.js';
 import { agentsState, flagName, poseText, providerName } from '../steps/common.js';
 import { buildsFor } from './files.js';
 import { agentWords } from '../assist/agent.js';
@@ -325,6 +325,23 @@ function engineeringStop(item, model, ctx) {
   return sec(4, h('button.btn.sm', { type: 'button', onclick: () => change(false) }, 'Stop for engineering'));
 }
 
+/**
+ * The engineering records an order works under, a gap child's pinned parent records with them, each with its owner
+ * (PL-177). A gap opened before Playout pinned them (PL-076) says it follows today's settings.
+ */
+export function engineeringRecords(item, ctx) {
+  const record = ctx.s.view.record;
+  const refs = engineeringRefsForOrder(record, item.order);
+  const unpinned = openedBeforePinning(record);
+  if (!refs.length && !unpinned) return null;
+  return sec(4, h('h4', 'Engineering records'),
+    unpinned ? h('p.bl-warn', h('b', 'Today’s settings. '), 'This gap was opened before Playout kept its parent release’s engineering records, so it follows today’s engineering settings. If one conflicts with the released parent, stop for engineering instead of following it.') : null,
+    refs.length ? h('ul.bl-ul',refs.map((r) => h('li',
+      h('b', r.title || r.question),
+      ` · owned by ${r.owner || 'Unassigned'} · ${r.status === 'decided' ? 'decided' : 'open'}${'pinnedId' in r ? ' · from the parent release' : ''} `,
+      h('code', r.id)))) : null);
+}
+
 export function orderPane(item, model, ctx) {
   const { s, gate, live } = ctx;
   const settings = s.project.settings;
@@ -383,6 +400,7 @@ export function orderPane(item, model, ctx) {
       h('p.bl-after', `In the plan: day ${num(item.start)} to ${num(item.end)}, wave ${item.wave}, slot ${item.lane + 1}.`)),
     stopAndAsk(item, model, ctx),
     engineeringStop(item, model, ctx),
+    engineeringRecords(item, ctx),
     item.stored === 'done' ? null : gapSection(item, model, ctx, 4),
     sec(5, h('h4', 'Files it touches'), bullets(item.order.touches, 'bl-files'), h('p.bl-after', 'A change outside this list is scope drift.')),
     sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t, lineReports(ctx, item, 'done', t))))),

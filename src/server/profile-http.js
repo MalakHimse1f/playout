@@ -1157,6 +1157,11 @@ export function resolveProfileForPrompt(project, record) {
     if (!profile && R.briefOrigin(record)) {
       throw new Error(`The profile revision "${digest}" this gap pinned from its parent release can no longer be read. Restore it in .playout/profile/revisions/ and run the stage again.`);
     }
+    // A handed-off feature works from the revision it was handed off with: a missing one stops the stage instead of
+    // leaving the profile out of the prompt unsaid (PL-177).
+    if (!profile && record?.handoff) {
+      throw new Error(`The profile revision "${digest}" this feature was handed off with can no longer be read, so the agent would work without the project profile. Restore it in .playout/profile/revisions/ and run the stage again.`);
+    }
     return profile;
   };
   if (record?.handoff) {

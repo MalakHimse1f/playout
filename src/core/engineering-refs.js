@@ -187,18 +187,28 @@ export function engineeringRefsForOption(record, decisionId, optionId, { include
   });
 }
 
-/** Applicable engineering refs for a work order (matched by order.scenario or explicit refId on an order stop). */
+/**
+ * Applicable engineering refs for a work order (matched by order.scenario or explicit refId on an order stop), then a
+ * gap child's pinned parent refs (PL-076), which every one of its orders works under. Every place that lists an
+ * order's refs reads them here, so the pane, the export and the backlog show the parent ref a stop cites (PL-177).
+ */
 export function engineeringRefsForOrder(record, order, opts = {}) {
   if (!order) return [];
   const refs = activeEngineeringRefs(record, opts);
   const stopRefId = record?.orders?.[order.id]?.refId ?? null;
-  return refs.filter((r) =>
+  const own = refs.filter((r) =>
     (stopRefId && r.id === stopRefId)
     || (order.scenario && (
       (Array.isArray(r.scenarios) && r.scenarios.includes(order.scenario))
       || (Array.isArray(r.decisions) && r.decisions.includes(order.scenario))
     )),
   );
+  return [...own, ...pinnedParentRefs(record)];
+}
+
+/** A gap opened before PL-076 pinned no engineering context, so it reads today's engineering settings (PL-123). */
+export function openedBeforePinning(record) {
+  return Boolean(record?.brief?.origin && !record.engineeringContext);
 }
 
 /** All active option exclusions declared by decided engineering refs. */
@@ -574,7 +584,10 @@ function descendantOrders(orders, rootId) {
  */
 export function pinnedParentRefs(record) {
   const parent = record?.brief?.origin?.feature;
-  return (record?.engineeringContext?.refs ?? []).map((r) => ({ ...r, id: parent ? `${parent}:${r.id}` : r.id, pinnedId: r.id }));
+  // A gap of a gap pins its parent's pinned refs, already cited as `<grandparent>:<id>`: they keep that id (PL-177).
+  return (record?.engineeringContext?.refs ?? []).map((r) => ({
+    ...r, id: parent && !String(r.id).includes(':') ? `${parent}:${r.id}` : r.id, pinnedId: r.id,
+  }));
 }
 
 /**
@@ -591,7 +604,7 @@ export function raiseEngineeringStop(record, orderId, input, who) {
 
   // A gap child also answers to the parent references pinned when it opened (PL-076), so a stop may cite one (PL-123).
   const pinned = pinnedParentRefs(record);
-  const refs = [...engineeringRefsForOrder(record, order), ...pinned];
+  const refs = engineeringRefsForOrder(record, order);
   // A ref the builder names that is not on record falls back to the order's own engineering record. A bare parent id
   // still finds its pinned ref when the child has no ref of that id.
   const cited = input?.refId
@@ -859,12 +872,19 @@ export function checkEngineeringReady(record, project = {}, opts = {}) {
   }];
 }
 
+/** A ref's consequences in words: from its effects, or as a pinned parent ref carries them, already worded (PL-076). */
+function refConsequences(ref, record, unit) {
+  if (Array.isArray(ref.effects)) return ref.effects.map((e) => formatEngineeringEffect(e, record, unit)).filter(Boolean);
+  return Array.isArray(ref.consequences) ? ref.consequences.filter(Boolean) : [];
+}
+
 function formatRefBullet(ref, record, unit) {
   const status = ref.status === 'decided' ? 'Decided' : 'Open';
   const owner = ref.owner || 'Unassigned';
   const link = ref.link ? ` · ${ref.link}` : '';
-  const summary = ref.status === 'decided' && ref.effects?.length
-    ? ` Consequences: ${ref.effects.map((e) => formatEngineeringEffect(e, record, unit)).filter(Boolean).join(' ')}`
+  const consequences = refConsequences(ref, record, unit);
+  const summary = ref.status === 'decided' && consequences.length
+    ? ` Consequences: ${consequences.join(' ')}`
     : ref.priceRange
       ? ` Estimated range: ${ref.priceRange.lo} to ${ref.priceRange.hi} ${unit}.`
       : '';
@@ -906,7 +926,11 @@ export const engineeringRenderExtension = {
     const lines = [];
     if (opts?.lean) {
       if (stop?.state === 'question' && stop.kind === 'engineering') lines.push('## Engineering question', '', `- ${stop.question}`, '');
-      const leanRefs = refs.map((r) => `- ${r.title || r.question}${r.status === 'decided' ? '' : ' (still open)'}${r.link ? `: ${r.link}` : ''}`);
+      // Each names its owner, who answers a stop on it: a pinned parent ref's is not the child's (PL-177).
+      const leanRefs = refs.map((r) => {
+        const about = [r.owner, r.status === 'decided' ? null : 'still open'].filter(Boolean).join(', ');
+        return `- ${r.title || r.question}${about ? ` (${about})` : ''}${r.link ? `: ${r.link}` : ''}`;
+      });
       if (leanRefs.length) lines.push('## Engineering records', '', ...leanRefs, '');
       return lines;
     }
@@ -922,7 +946,7 @@ export const engineeringRenderExtension = {
   backlogFields(record, project, backlog, _context, opts) {
     const refs = activeEngineeringRefs(record, opts);
     const hasStops = Object.values(record.orders ?? {}).some((o) => o?.kind === 'engineering');
-    if (!refs.length && !hasStops) return {};
+    if (!refs.length && !hasStops && !pinnedParentRefs(record).length) return {};
     const unit = project?.unit ?? 'days';
     const orders = (backlog.work_orders ?? []).map((wo) => {
       const matched = engineeringRefsForOrder(record, { id: wo.id, scenario: wo.scenario }, opts);
@@ -931,7 +955,7 @@ export const engineeringRenderExtension = {
       if (matched.length) {
         extra.engineering_refs = matched.map((r) => ({
           id: r.id, question: r.question, owner: r.owner, link: r.link, status: r.status,
-          consequences: (r.effects ?? []).map((e) => formatEngineeringEffect(e, record, unit)).filter(Boolean),
+          consequences: refConsequences(r, record, unit),
         }));
       }
       if (stop?.state === 'question' && stop.kind === 'engineering') {
