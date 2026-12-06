@@ -42,6 +42,17 @@ test('a fact that rewrites a Given in slice 2 still leaves slice 1\'s screens ou
   assert.equal(R.layoutMatchesChoices(changed), false, 'the old screens still read as drawn for other choices');
 });
 
+test('a concept setting changed in slice 2 still leaves slice 1\'s screens out of Layout and Spec', () => {
+  const slice1 = signedOff();
+  slice1.brief.concept = { depth: 'shallow', market: false, primary: 'iphone/portrait' };
+  const record = R.startNextRound(slice1, lane).record;
+  // A new first device state would mark a same-slice layout as drawn for other concept settings.
+  const changed = R.changeConcept(record, ['shallow', false, 'duo/closed', false], lane, project).record;
+  assert.ok(changed.stage.layout);
+  assert.ok(!['layout', 'spec'].includes(R.currentStep(changed, project)), `slice 2 shows ${R.currentStep(changed, project)}`);
+  assert.equal(R.layoutMatchesChoices(changed), false, 'the old screens still read as drawn for other choices');
+});
+
 test('once slice 2 is laid out again, the project page names Layout', () => {
   const record = slice2();
   const drawn = R.applyStage(record, 'layout', structuredClone(record.stage.layout), playout).record;
