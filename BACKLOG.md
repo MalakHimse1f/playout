@@ -24,6 +24,7 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-525](work/PL-525/) | At 1440 px the Agent activity chip cuts a finished run's name so it no longer says what ran or that it is done | UI/UX | Bug | Queued |
 | [PL-522](work/PL-522/) | The open feature's Agent activity row names the agent twice | UI/UX | Bug | Queued |
 | [PL-521](work/PL-521/) | While a build runs on an agent other than the routing default, the side pane's "What a build uses" still names the default | UI/UX | Bug | Queued |
 | [PL-518](work/PL-518/) | On the Brief at 1440 px the top bar breaks the project name mid-word | UI/UX | Bug | Queued |
@@ -199,6 +200,7 @@ Open work on the Playout web app.
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
+| [PL-527](work/PL-527/) | The server sends the list of stages each job ran, and the page uses it | Enhancements | Enhancement | Queued |
 | [PL-520](work/PL-520/) | After a restart, Agent activity lists an autopilot run Playout marked stopped | Enhancements | Enhancement | Queued |
 | [PL-508](work/PL-508/) | Each waiting reason's instruction is kept in one place, so a new reason cannot show no instruction | Enhancements | Enhancement | Queued |
 | [PL-499](work/PL-499/) | After a demo tap opens another screen, the spec follows the screen now shown | Enhancements | Enhancement | Queued |
@@ -226,6 +228,7 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-526](work/PL-526/) | A stopped run's stages show "Not run" or "waiting" instead of stopped | Minor bugs | Bug | Queued |
 | [PL-524](work/PL-524/) | Agent-start events can be trimmed, so a page rebuilding a long job can name an older agent | Minor bugs | Bug | Queued |
 | [PL-523](work/PL-523/) | Between a new stage's route line and its agent starting, Agent activity still names the previous agent | Minor bugs | Bug | Queued |
 | [PL-509](work/PL-509/) | While research runs, its Agent activity line shows the start-up note instead of what the agent is doing | Minor bugs | Bug | Queued |
@@ -306,7 +309,6 @@ Open work on the Playout web app.
 | [PL-368](work/PL-368/) | Out-of-date order notes repeat in the log, give one reason for many files, and stay after the orders are cleared | Minor bugs | Bug | Queued |
 | [PL-369](work/PL-369/) | Playout's own bookkeeping files are counted as exported files and served as feature files | Minor bugs | Bug | Queued |
 | [PL-372](work/PL-372/) | The Research tab keeps its done tick while Ground is out of date | Minor bugs | Bug | Queued |
-| [PL-373](work/PL-373/) | A finished job marks every planned stage done, even stages it only waited before | Minor bugs | Bug | Queued |
 | [PL-374](work/PL-374/) | The Brief wires replay their animation once when the board settles after load | Minor bugs | Bug | Queued |
 | [PL-381](work/PL-381/) | After Confirm or Change to this answer, focus drops to the page on every fact card | Minor bugs | Bug | Queued |
 | [PL-382](work/PL-382/) | A number key above a fact card's answer count switches step | Minor bugs | Bug | Queued |
