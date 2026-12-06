@@ -38,7 +38,7 @@ export function wiresKey(ctx) {
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 /** The layout as the wireframes take it, and the kit's options for drawing it. */
-function drawing(ctx) {
+export function drawing(ctx) {
   const layout = shippedLayout(ctx.record, ctx.project.settings);
   const kit = featureKit(ctx.project, ctx.record);
   const proof = kitLabel(kit);

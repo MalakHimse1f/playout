@@ -1020,6 +1020,13 @@ export function renderBacklog(record, project = {}, opts = {}) {
       length_one_at_a_time: Math.round(list.reduce((sum, x) => sum + x.order.est, 0) * 100) / 100,
       waves: plan.waves,
     },
+    // PL-528: the backlog items the feature wrote, each with its work orders (one per scenario it builds).
+    ...(record.backlogItems?.length ? {
+      items: record.backlogItems.map((w) => ({
+        id: w.item, repo: w.repo, title: w.title, spec_revision: w.revision ?? null, waits_on: w.waits ?? [],
+        work_orders: list.filter((x) => (w.scenarios ?? []).includes(x.order.scenario)).map((x) => x.order.id),
+      })),
+    } : {}),
     work_orders: list.map((x) => ({
       id: x.order.id,
       title: x.order.title,

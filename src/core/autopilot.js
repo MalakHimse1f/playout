@@ -190,6 +190,8 @@ export const AUTOPILOT_SHAPES = {
     items: [{
       title: 'string', screens: ['string'], elements: ['string'], behavior: 'string', ui: 'string',
       scenarios: [{ name: 'string', given: ['string'], when: ['string'], then: ['string'] }],
+      // PL-528: the item's scope. Optional so an older reply still reads; the guide asks for all four.
+      'size?': 'string', 'waits_on?': ['string'], 'assumptions?': ['string'], 'not_in?': ['string'],
     }],
   },
 };

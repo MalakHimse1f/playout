@@ -99,3 +99,16 @@ test('rows go in at their category\'s place, above the finished rows, every othe
   // With nothing after its place, at the end, as before.
   assert.ok(insertRows(plain.replace(/\| \[AB-000\][^\n]*\n/, ''), [{ id: 'AB-002', title: 'B', type: 'Enhancement', status: 'Queued' }]).endsWith('| [AB-002](work/AB-002/) | B | Enhancement | Queued |\n'));
 });
+
+test('backlog.json lists the written items, each with its work orders', async () => {
+  const { renderBacklog } = await import('../../src/core/render.js');
+  const record = fixture();
+  const ids = R.scenarios(record, 1).map((s) => s.id);
+  record.backlogItems = [{ repo: 'app', item: 'AB-004', title: 'Habit tracker', revision: '801d892', scenarios: ids, waits: [] }];
+  const out = renderBacklog(record, settings);
+  assert.deepEqual(out.items.map((x) => [x.id, x.spec_revision]), [['AB-004', '801d892']]);
+  assert.deepEqual(out.items[0].work_orders, out.work_orders.filter((o) => ids.includes(o.scenario)).map((o) => o.id));
+  assert.ok(out.items[0].work_orders.length > 0);
+  delete record.backlogItems;
+  assert.equal(renderBacklog(record, settings).items, undefined, 'a feature that wrote none lists none');
+});
