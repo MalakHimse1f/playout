@@ -28,6 +28,7 @@ import { askHere, setAskSubject } from '../ask.js';
 import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
 import { createLinked, viewNote as linkedViewNote } from '../decide/linked.js';
+import { linkChooser } from '../decide/link-chooser.js';
 import { pathWarning } from '../path-warn.js';
 import { keepWords } from '../live.js';
 
@@ -357,8 +358,17 @@ export default {
         h('span', h('b', `${note.head} `), note.why),
         h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(d.link)) }, `Open ${d.link.item} ${d.link.decision}`)) : null;
     }
+    // A decision Playout answers into a D-NN view says so and can be unlinked (PL-172): the file is then the item's again, Open.
+    function recordNote(d, alert) {
+      const l = d.link;
+      if (typeof l.item !== 'string' || typeof l.decision !== 'string') return alert;
+      return [alert, h('p.dc-prop.dc-linkp', icon('rules'),
+        h('span', h('b', `Linked to ${l.item} ${l.decision}. `), 'Playout writes this answer there, and the file is a read-only view of it.'),
+        alert ? null : h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(l)) }, `Open ${l.item} ${l.decision}`),
+        h('button.btn.sm.quiet', { type: 'button', onclick: () => unlink(d) }, 'Unlink'))];
+    }
     function linkNote(d) {
-      if (d?.link?.authority === 'record') return viewAlert(d);
+      if (d?.link?.authority === 'record') return recordNote(d, viewAlert(d));
       const l = backlogLink(d);
       // A backlog link naming no item ID or D-NN, or a file its item lacks, is never read: the decision stays open, and says why (PL-166).
       const problem = d?.link?.authority === 'backlog' ? R.backlogLinkProblem(d.link, linked.itemOf(d.link.repo, d.link.item)) : null;
@@ -387,33 +397,17 @@ export default {
       return t ? linked.list().filter(({ item, d }) => item.repo === t.repo && item.id === t.item && d.outcome === 'open' && d.authority === 'backlog' && !d.conflict && !d.links?.length) : [];
     };
     async function linkTo(d) {
-      const choices = linkable();
-      let picked = choices[0]?.d.id;
-      // One radio group: a pick marks the buttons in place, so focus stays; the arrow keys move the pick.
-      const buttons = choices.map(({ item, d: f }, i) => h('button.dc-lopt', { type: 'button', attrs: { role: 'radio' }, onclick: () => pickAt(i) },
-        h('b', `${item.id} ${f.id}`), h('span', f.title || f.question)));
-      const mark = () => buttons.forEach((b, i) => {
-        const on = choices[i].d.id === picked;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-checked', String(on));
-        b.tabIndex = on ? 0 : -1;
-      });
-      const pickAt = (i) => { picked = choices[i].d.id; mark(); buttons[i].focus(); };
-      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
-      const pick = h('div.dc-lopts.dc-linkpick', {
-        attrs: { role: 'radiogroup', 'aria-label': 'Open backlog questions' },
-        onkeydown: (e) => {
-          if (!step[e.key]) return;
-          e.preventDefault();
-          pickAt((Math.max(0, buttons.indexOf(document.activeElement)) + step[e.key] + buttons.length) % buttons.length);
-        },
-      }, buttons);
-      mark();
+      // One radio group (link-chooser.js); a file with a close title is suggested first, never linked unasked (PL-172).
+      const pick = linkChooser(d, linkable());
+      const now = record().choices?.[d.id];
       await dialog({
         title: 'Link to a backlog question',
-        sub: `“${d.title}” is then answered in that question’s decision file, and Playout keeps no second copy. Its letters map to this decision’s options by name.`,
-        body: pick,
-        actions: [{ label: 'Cancel' }, { label: 'Link', primary: true, on: async () => { await actions.linkDecision(d.id, picked); linked.refresh(); return true; } }],
+        // A decision answered here already (a capability arrives chosen) keeps its answer, and the file shows it (PL-172).
+        sub: now && !now.from
+          ? `“${d.title}” is answered in Playout already, so that question’s file becomes a read-only view of this answer. Playout writes it there, by the letter of the option with the same name.`
+          : `“${d.title}” is then answered in that question’s decision file, and Playout keeps no second copy. Its letters map to this decision’s options by name.`,
+        body: [pick.suggested ? h('p.pane-note', `${record().link.item} ${pick.suggested} has a title close to this decision’s. Check it is the same question before you link it.`) : null, pick.el],
+        actions: [{ label: 'Cancel' }, { label: 'Link', primary: true, on: async () => { await actions.linkDecision(d.id, pick.picked()); linked.refresh(); return true; } }],
       });
     }
     async function unlink(d) {

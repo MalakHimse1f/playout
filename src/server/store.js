@@ -10,9 +10,9 @@ import { writeFailureWords } from '../core/legible.js';
 import { labelOf, storedFolders } from '../core/folders.js';
 import { TEMPLATE_PATH } from '../core/validate.js';
 import {
-  answerDecision, askedAgain, declarationsOf, decisionAuthority, decisionNumber, hasConflictMarkers, inlineQuestions, letterMap, parseBacklog, parseDecision, patchStatus, reopenDecision, statusRole,
+  answerDecision, askedAgain, declarationsOf, decisionAuthority, decisionNumber, hasConflictMarkers, inlineQuestions, letterMap, markView, parseBacklog, parseDecision, patchStatus, reopenDecision, statusRole,
 } from '../core/backlog.js';
-import { OWN, backlogLinkProblem, recordShapeProblem, upgradeOwn } from '../core/record.js';
+import { OWN, backlogLinkProblem, featureDecisions, recordShapeProblem, upgradeOwn } from '../core/record.js';
 import { commitSettings, historicalAllowance, prepareSettingsWrite, recoverSettings, settingsRevision } from './settings-log.js';
 import { shippedKit } from './component-kits.js';
 import { SETTINGS_VERSION, detachedFolders, joinFolders, readLocalTools, migrateProject, moveLegacyInvites, sanitizer, splitFolders, writeLocalFolders } from './migrate.js';
@@ -694,10 +694,11 @@ export function backlogFolder(project, repo) {
 /**
  * The record's decision-level links (docs/REPOSITORY-FORMAT.md section 7), as decisionAuthority reads them:
  * [{ repo, item, file (the D-NN), feature, decision, title, authority, chosen, options, optionIds }].
- * `chosen` is the record's own choice, never one a backlog file answers (withBacklogAnswers).
+ * `chosen` is the record's own choice, never one a backlog file answers (withBacklogAnswers). Every decision of the
+ * feature, a capability added from Ask too (featureDecisions, PL-172).
  */
 export function decisionLinks(feature, record) {
-  return (record?.stage?.decisions?.decisions ?? []).filter((d) => d?.link && typeof d.link.decision === 'string').map((d) => ({
+  return featureDecisions(record).filter((d) => d.link && typeof d.link.decision === 'string').map((d) => ({
     repo: d.link.repo, item: d.link.item, file: d.link.decision, feature, decision: d.id, title: d.title ?? d.id,
     authority: d.link.authority ?? null, chosen: Boolean(record.choices?.[d.id]) && !record.choices[d.id].from, options: d.link.options ?? null,
     optionIds: [...(d.options ?? []), ...(record.extra?.options?.[d.id] ?? [])].map((o) => o.id).filter((o) => o !== OWN),
@@ -758,10 +759,12 @@ const LETTERS = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)
 /**
  * A view's letters (PL-168): the link's map kept as it is, plus a letter for each option it does not name yet, the
  * first free one, in the order the record lists them. A letter is never moved or given again, also once its option
- * is removed, so removing or reordering options never shifts one. Past Z an option has none.
+ * is removed, so removing or reordering options never shifts one. Past Z an option has none. A letter mapped to null
+ * is one a question file had before it became the view (PL-172), for an option of its own that maps none of the
+ * decision's: it is kept, so it is never given to an option and the file's own letters keep their meaning.
  */
 export function viewLetters(map, options) {
-  const next = Object.fromEntries(Object.entries(map && typeof map === 'object' ? map : {}).filter(([l, id]) => LETTERS.includes(l) && typeof id === 'string'));
+  const next = Object.fromEntries(Object.entries(map && typeof map === 'object' ? map : {}).filter(([l, id]) => LETTERS.includes(l) && (typeof id === 'string' || id === null)));
   const held = new Set(Object.values(next));
   const free = LETTERS.filter((l) => !(l in next));
   for (const o of options) {
@@ -778,17 +781,16 @@ export function viewLetters(map, options) {
  * its file was lost gets the letters it had.
  */
 function withViewLetters(record) {
-  const decisions = record?.stage?.decisions?.decisions;
-  if (!Array.isArray(decisions) || !decisions.some((d) => d?.link?.authority === 'record')) return record;
+  if (!featureDecisions(record).some((d) => d.link?.authority === 'record')) return record;
   let changed = false;
-  const next = decisions.map((d) => {
+  const next = mapDecisions(record, (d) => {
     if (d?.link?.authority !== 'record' || typeof d.link.decision !== 'string') return d;
     const options = viewLetters(d.link.options, linkableOptions(record, d));
     if (JSON.stringify(options) === JSON.stringify(d.link.options)) return d;
     changed = true;
     return { ...d, link: { ...d.link, options } };
   });
-  return changed ? withDecisions(record, next) : record;
+  return changed ? next : record;
 }
 
 /**
@@ -869,6 +871,15 @@ export const linkableOptions = (record, decision) => [...(decision.options ?? []
 
 const withDecisions = (record, decisions) => ({ ...record, stage: { ...record.stage, decisions: { ...record.stage.decisions, decisions } } });
 
+/** The record with `change` applied to each of its decisions, drafted and added later alike (featureDecisions). */
+export function mapDecisions(record, change) {
+  const drafted = record?.stage?.decisions?.decisions;
+  const added = record?.extra?.decisions;
+  let next = Array.isArray(drafted) ? withDecisions(record, drafted.map(change)) : record;
+  if (Array.isArray(added)) next = { ...next, extra: { ...next.extra, decisions: added.map(change) } };
+  return next;
+}
+
 /**
  * The record with each drafted decision's link to a D-NN (PL-109), on every save of a drafted `decisions` stage, under
  * the project's write lock. First, a decision drafted again under the same id keeps the link it had (by hand or
@@ -894,7 +905,8 @@ function linkDrafted(dir, given) {
     const ids = new Set(linkableOptions(given, d).map((o) => o.id));
     return { ...d, link: { ...was, ...(was.options ? { options: Object.fromEntries(Object.entries(was.options).filter(([, id]) => ids.has(id))) } : {}) } };
   }));
-  const decisions = record.stage.decisions.decisions;
+  // Every decision of the feature can be linked, a capability added from Ask too (PL-172); one chosen already is not.
+  const decisions = featureDecisions(record);
   const target = record.link;
   const none = { record, linked: [], dropped };
   if (typeof target?.repo !== 'string' || !/^[A-Z][A-Z0-9]*-\d+$/.test(target.item ?? '')) return none;
@@ -917,17 +929,25 @@ function linkDrafted(dir, given) {
     return file && !unlinked(d, file) ? file : null;
   });
   const linked = [];
-  const next = decisions.map((d, i) => {
-    const file = picks[i];
+  const next = mapDecisions(record, (d) => {
+    const file = picks[decisions.indexOf(d)];
     if (!file || picks.filter((p) => p === file).length > 1) return d;
     linked.push({ decision: d.id, file: file.id });
     return { ...d, link: { repo: target.repo, item: target.item, decision: file.id, authority: 'backlog', options: letterMap(file.options, linkableOptions(record, d)) } };
   });
-  return linked.length ? { record: withDecisions(record, next), linked, dropped } : none;
+  return linked.length ? { record: next, linked, dropped } : none;
 }
 
 // Why the last write of a view failed, by file, until one succeeds: an error code, never the message (it names a path).
 const viewFailures = new Map();
+
+/** A file's text exactly as written, BOM included, and whether its bytes are UTF-8 text: { text, utf8 }, or null. */
+function asWritten(file) {
+  const bytes = readBytes(file);
+  if (bytes === null) return null;
+  const text = bytes.toString('utf8');
+  return { text, utf8: Buffer.from(text, 'utf8').equals(bytes) };
+}
 
 /**
  * Where one of `record`'s view links stands, or null when it cannot be written at all: { file, now, plan } with the
@@ -939,12 +959,15 @@ function viewOf(project, links, record, l) {
   const item = path.join(folder.dir, 'work', l.item);
   if (!fs.statSync(item, { throwIfNoEntry: false })?.isDirectory()) return null;
   const file = path.join(item, 'decisions', `${l.file}.md`);
-  const now = readText(file);
+  // As written, BOM included, so a view keeps the bytes its item's file had (PL-172); a file that is not UTF-8 is never rewritten.
+  const written = asWritten(file);
+  if (written && !written.utf8) return null;
+  const now = written?.text ?? null;
   if (now !== null && hasConflictMarkers(now)) return null;
   // The file is Playout's only while it is marked as its view (or not there yet) and this is its one link.
   const same = links.filter((x) => x.repo === l.repo && x.item === l.item && x.file === l.file);
   if (decisionAuthority({ text: now ?? 'Authority: record\n' }, same).conflict) return null;
-  const decision = record.stage.decisions.decisions.find((d) => d.id === l.decision);
+  const decision = featureDecisions(record).find((d) => d.id === l.decision);
   const { customAnswers } = declarationsOf(readText(path.join(folder.dir, 'BACKLOG.md')) ?? '');
   return { folder, file, now, plan: planView(now ?? newDecisionView(record, decision, l.file, l), record, decision, l, { customAnswers }) };
 }
@@ -1028,6 +1051,52 @@ function followItemStatus(folder, id) {
   const open = entries.some((e) => (e.isFile() ? parseDecision(readText(path.join(where, e.name)) ?? '', e.name, { customAnswers }).open : Boolean(decisionNumber(e.name))));
   if (open || inlineQuestions(readText(path.join(folder.dir, 'work', id, 'item.md'))).length) return;
   writeFileAtomic(file, patchStatus(text, id, rows[0].status, parsed.vocabulary.waiting));
+}
+
+/**
+ * Gives a D-NN view back to its item when the decision Playout answered it from is unlinked (PL-172), under the
+ * project's write lock: the file stops saying `Authority: record` and is Open again, every other line as it was, so
+ * it never claims to be a view nobody writes. Its item, moved on once the view was answered, waits on the decision
+ * again (Needs decision). `link` is the decision's link ({ repo, item, decision }), `feature` and `decision` whose it
+ * is. Left as it is: a file that is not marked, is not UTF-8, has conflict markers, or that another decision links too
+ * (a conflict shown where it is). Returns each file it changed as it was before, BOM included ([{ file, text }]), to
+ * put back if the record is not saved.
+ */
+export function releaseView(dir, link, feature, decision) {
+  const folder = backlogFolder(readProject(dir), link.repo);
+  const file = path.join(folder.dir, 'work', link.item, 'decisions', `${link.decision}.md`);
+  const written = asWritten(file);
+  if (!written?.utf8) return [];
+  const { text } = written;
+  if (hasConflictMarkers(text) || markView(text, false) === text) return [];
+  const others = projectDecisionLinks(dir).filter((l) => l.repo === link.repo && l.item === link.item && l.file === link.decision && !(l.feature === feature && l.decision === decision));
+  if (others.length) return [];
+  let next = markView(text, false);
+  try { next = reopenDecision(next); } catch { /* a file that cannot be read as a decision keeps its words, no longer marked */ }
+  writeFileAtomic(file, next);
+  viewFailures.delete(path.resolve(file));
+  const changed = [{ file, text }];
+  try {
+    const backlog = waitAgain(folder, link.item);
+    if (backlog) changed.push(backlog);
+  } catch { /* BACKLOG.md as it is: the backlog screen shows why */ }
+  return changed;
+}
+
+/**
+ * followItemStatus the other way: an item waiting to be picked up that has an Open question again is Needs decision.
+ * Returns BACKLOG.md as it was ({ file, text }) when it changed it, else null.
+ */
+function waitAgain(folder, id) {
+  const file = path.join(folder.dir, 'BACKLOG.md');
+  const written = asWritten(file);
+  if (!written?.utf8) return null;
+  const { text } = written;
+  const parsed = parseBacklog(text);
+  const rows = parsed.rows.filter((r) => r.id === id);
+  if (parsed.conflict || parsed.readOnly || rows.length !== 1 || statusRole(parsed.vocabulary, rows[0].status) !== 'waiting') return null;
+  writeFileAtomic(file, patchStatus(text, id, rows[0].status, 'Needs decision', { open: true }));
+  return { file, text };
 }
 
 export function readRecord(dir, id) {

@@ -127,11 +127,19 @@ function correctedOrders(orders, corrections) {
   return result;
 }
 
+/**
+ * The feature's decisions as the record keeps them: the drafted ones (`stage.decisions.decisions`), then those added
+ * later (`extra.decisions`, such as a capability added from Ask). The one list every reader of a decision's own
+ * fields goes through, its `link` above all (PL-172), so no decision is left out for where it was added.
+ */
+export function featureDecisions(record) {
+  // A record may leave out `extra` (recordShapeProblem allows it): a minimal one, `stage: {}`, has no decisions (PL-162).
+  return [record?.stage?.decisions?.decisions, record?.extra?.decisions].flatMap((list) => (Array.isArray(list) ? list : [])).filter((d) => d && typeof d === 'object');
+}
+
 /** Decisions from the decisions stage, plus what settled versions added later and answers in a person's own words. */
 export function allDecisions(record) {
-  // A record may leave out `extra` (recordShapeProblem allows it): a minimal one, `stage: {}`, has no decisions (PL-162).
-  const base = record.stage?.decisions?.decisions ?? [];
-  return [...base, ...(record.extra?.decisions ?? [])].map((d) => {
+  return featureDecisions(record).map((d) => {
     const own = ownEntry(record, d.id);
     const added = [...(record.extra?.options?.[d.id] ?? []), ...(own ? [ownOption(own)] : [])];
     return added.length ? { ...d, options: [...d.options, ...added] } : d;
@@ -173,7 +181,7 @@ const ESTIMATE_KEYS = ['cost', 'tradeoff', 'states', 'states_change', 'flags', '
 /** `optionId` as it is read now: the old id of an answer in own words, where no proposed option has it, is OWN. */
 export function ownId(record, decisionId, optionId) {
   if (optionId !== LEGACY_OWN || !record?.own?.[decisionId]) return optionId;
-  const proposed = [...(record.stage?.decisions?.decisions ?? []), ...(record.extra?.decisions ?? [])].find((d) => d.id === decisionId);
+  const proposed = featureDecisions(record).find((d) => d.id === decisionId);
   const taken = [...(proposed?.options ?? []), ...(record.extra?.options?.[decisionId] ?? [])].some((o) => o.id === LEGACY_OWN);
   return taken ? optionId : OWN;
 }
@@ -500,7 +508,7 @@ export function currentStep(record, project = {}, opts = {}) {
 
 /** The backlog items a record links: its own link, then each decision-level link's item, once each. */
 export function linkedItems(record) {
-  const all = [record?.link, ...(record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)]
+  const all = [record?.link, ...featureDecisions(record).map((d) => d.link)]
     .filter((l) => l && typeof l.repo === 'string' && typeof l.item === 'string');
   return [...new Map(all.map((l) => [`${l.repo}|${l.item}`, { repo: l.repo, item: l.item }])).values()];
 }
@@ -528,7 +536,7 @@ export function backlogLinkProblem(link, item) {
  * currentStep (PL-162).
  */
 export function waitsOnPerson(record, backlogs) {
-  const ours = new Set((record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)
+  const ours = new Set(featureDecisions(record).map((d) => d.link)
     .filter((l) => l?.authority === 'record').map((l) => `${l.repo}|${l.item}|${l.decision}`));
   return linkedItems(record).some((t) => backlogs?.[t.repo]?.rows?.find((r) => r.id === t.item)?.decisions
     ?.some((d) => d.open && !ours.has(`${t.repo}|${t.item}|${d.id}`)));
@@ -1655,7 +1663,7 @@ export function recordShapeProblem(record) {
   for (const key of ['signoffs', 'exceptions', 'comments', 'runs', 'pastSlices', 'deeperEstimates', 'buildCommits']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
   // One decision's answer of the wrong shape is as unreadable as the whole map (`choices[id]` and `own[id]` above).
   // Said in plain words: the decision by its title (its id when the record does not list it) and what is wrong.
-  const listed = [record.stage?.decisions?.decisions, record.extra?.decisions].flatMap((list) => (Array.isArray(list) ? list : []));
+  const listed = featureDecisions(record);
   const named = (id) => {
     const title = listed.find((d) => d?.id === id)?.title;
     return `"${typeof title === 'string' && title ? title : id}"`;
@@ -1953,7 +1961,7 @@ function requireUnlocked(record, decisionId) {
 }
 
 /**
- * What linking a drafted decision to a backlog question, or unlinking it, needs (PL-109): the seat that chooses a
+ * What linking a feature decision to a backlog question, or unlinking it, needs (PL-109): the seat that chooses a
  * decision directly, and nothing holding the decision (a hand-off, an open or settled comment), as for a choice.
  */
 export function requireLinkable(record, decisionId, who) {

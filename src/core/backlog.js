@@ -622,6 +622,24 @@ export function decisionAuthority(decision, links = []) {
   return { authority, writable: !conflict && authority === 'backlog' && decision.outcome === 'open', conflict, option };
 }
 
+/**
+ * A decision file marked as Playout's read-only view (`on`), or no longer marked (PL-172): the `Authority: record`
+ * line goes in on its own line right above the Status line, or every such line above the first section goes. Nothing
+ * else changes; a file that already says what is asked comes back as it is.
+ */
+export function markView(text, on) {
+  const lines = linesOf(text);
+  const first = lines.findIndex((l) => /^## /.test(l.text));
+  const head = first < 0 ? lines : lines.slice(0, first);
+  const marks = head.filter((l) => /^Authority: record[ \t]*$/.test(l.text));
+  if (on) {
+    const status = head.find((l) => /^status:/i.test(l.text));
+    if (marks.length || !status) return text;
+    return `${text.slice(0, status.start)}Authority: record${status.eol || '\n'}${text.slice(status.start)}`;
+  }
+  return marks.reduceRight((out, l) => out.slice(0, l.start) + out.slice(l.end + l.eol.length), text);
+}
+
 // Words compared without case, punctuation or spacing: "Weekly first?" is "weekly first".
 const plain = (text) => String(text ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
@@ -640,6 +658,25 @@ export function askedAgain(decision, item, files) {
   const title = plain(decision.title);
   const same = title ? files.filter((f) => plain(f.title) === title || plain(f.question) === title) : [];
   return same.length === 1 ? same[0] : null;
+}
+
+/**
+ * The one file whose title or question is close to a decision's title, to suggest it in the link chooser (PL-172),
+ * or null. Never linked on its own: a close title can be another question, so the person confirms. Close means at
+ * least two words in common, and at least two thirds of the shorter side's words, once case, punctuation, words of
+ * under three letters and a plural "s" go; the file closest by that share wins, and a tie is no suggestion.
+ */
+export function similarQuestion(decision, files) {
+  const words = (text) => new Set(plain(text).split(' ').filter((w) => w.length > 2).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
+  const mine = words(decision?.title);
+  if (mine.size < 2) return null;
+  const share = (text) => {
+    const theirs = words(text);
+    const common = [...mine].filter((w) => theirs.has(w)).length;
+    return common >= 2 ? common / Math.min(mine.size, theirs.size) : 0;
+  };
+  const scored = files.map((f) => ({ f, s: Math.max(share(f.title), share(f.question)) })).filter((x) => x.s >= 2 / 3).sort((a, b) => b.s - a.s);
+  return scored.length && (scored.length === 1 || scored[0].s > scored[1].s) ? scored[0].f : null;
 }
 
 /**

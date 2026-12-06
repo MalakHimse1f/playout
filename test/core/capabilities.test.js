@@ -149,6 +149,20 @@ for (const unit of ['agent-time', 'days']) {
   });
 }
 
+test('PL-172: a capability added again through Ask keeps its link to a backlog question, so no view is left that nothing links', () => {
+  const { settings, record, proposal } = kept();
+  const id = C.decisionIdFor('workout-read');
+  const added = C.addAskProposal(record, proposal.id, product, settings).record;
+  const link = { repo: 'app', item: 'SS-040', decision: 'D-05', authority: 'record', options: { A: 'add', B: 'keep', C: null } };
+  const linked = { ...added, extra: { ...added.extra, decisions: added.extra.decisions.map((d) => (d.id === id ? { ...d, link } : d)) } };
+  // Kept as it is, then added again from another answer: the same decision, the same question file.
+  const keep = R.choose(linked, id, 'keep', product).record;
+  const second = C.keepAskProposal(keep, raw, { job: 'job2', featureId: record.id }, product, settings);
+  const again = C.addAskProposal(second.record, second.proposal.id, product, settings).record;
+  assert.equal(again.choices[id].option, 'add');
+  assert.deepEqual(R.featureDecisions(again).find((d) => d.id === id).link, link);
+});
+
 test('only product adds, and only to an editable slice whose targets have not changed', () => {
   const { settings, record, proposal } = kept();
   assert.throws(() => C.addAskProposal(record, proposal.id, engineering, settings), /Only product/);
