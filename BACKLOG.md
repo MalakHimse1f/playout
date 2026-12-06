@@ -24,6 +24,8 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-522](work/PL-522/) | The open feature's Agent activity row names the agent twice | UI/UX | Bug | Queued |
+| [PL-521](work/PL-521/) | While a build runs on an agent other than the routing default, the side pane's "What a build uses" still names the default | UI/UX | Bug | Queued |
 | [PL-518](work/PL-518/) | On the Brief at 1440 px the top bar breaks the project name mid-word | UI/UX | Bug | Queued |
 | [PL-519](work/PL-519/) | At 360 px the "How autopilot works" sheet covers the lower half of the Brief | UI/UX | Bug | Queued |
 | [PL-510](work/PL-510/) | While a run is in progress the top bar calls it "Research" but Agent activity says "Researching" | UI/UX | Bug | Queued |
@@ -104,7 +106,6 @@ Open work on the Playout web app.
 | [PL-515](work/PL-515/) | A killed refactor research run probably also says running forever | Moderate bugs | Bug | Queued |
 | [PL-516](work/PL-516/) | After Stop, autopilot workers keep going and can write run.json over a new run | Moderate bugs | Bug | Queued |
 | [PL-487](work/PL-487/) | Agent activity opened from a replaced top bar loses focus on Escape and closes on resize | Moderate bugs | Bug | Queued |
-| [PL-239](work/PL-239/) | Agent activity can name the wrong agent for a job with no stage line | Moderate bugs | Bug | Queued |
 | [PL-240](work/PL-240/) | An ask counts as answered by an exception granted for another slice | Moderate bugs | Bug | Queued |
 | [PL-248](work/PL-248/) | Outcomes loses the Limit exceptions tile once any agent spend is recorded | Moderate bugs | Bug | Queued |
 | [PL-249](work/PL-249/) | A slice handed off before the team rules counts as over in the tile and table but not in the chart | Moderate bugs | Bug | Queued |
@@ -225,6 +226,8 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-524](work/PL-524/) | Agent-start events can be trimmed, so a page rebuilding a long job can name an older agent | Minor bugs | Bug | Queued |
+| [PL-523](work/PL-523/) | Between a new stage's route line and its agent starting, Agent activity still names the previous agent | Minor bugs | Bug | Queued |
 | [PL-509](work/PL-509/) | While research runs, its Agent activity line shows the start-up note instead of what the agent is doing | Minor bugs | Bug | Queued |
 | [PL-512](work/PL-512/) | The open feature's failed run row capitalizes the error and shows only the last one, unlike the server's row | Minor bugs | Bug | Queued |
 | [PL-513](work/PL-513/) | A finished run whose stages the playbook all skipped is named just "Run" in Agent activity | Minor bugs | Bug | Queued |
