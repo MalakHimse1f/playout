@@ -6,7 +6,6 @@
 import * as R from '/core/record.js';
 import { deviceName } from '/core/targets.js';
 import { api, jobId } from '../api.js';
-import { visualReports } from '../backlog/reports.js';
 import { stateBlock } from '../chrome.js';
 import { clear, dialog, h, icon, toast } from '../ui.js';
 import { familyFor, sampleHTML, sampleSize } from '../visual/sample.js';
@@ -64,6 +63,9 @@ export default {
         toast(error.message, { quiet: error.refused });
       }
     }
+    // The reports package is optional (PL-097): the step loads its cards when it can, and works without them.
+    let reportsUi = null;
+    import('../backlog/reports.js').then((m) => { reportsUi = m; paint(); }).catch(() => {});
     const review = (id, verdict) => actions.applyOp('reviewVisual', id, verdict);
     const open = (id) => { ui.open = id; paint(); docIn.parentElement.scrollTop = 0; };
 
@@ -139,7 +141,7 @@ export default {
           h('div.sec-k', 'How it works'), h('h3', 'Accept one direction'),
           h('p', 'Its tokens go into the spec for the build agent. Reject the ones that do not fit.')),
         // A build agent's report about a token line of the accepted direction is shown here, where it is changed (PL-138).
-        approved ? visualReports({ s: state.get(), repaint: paint }) : null,
+        approved && reportsUi ? reportsUi.visualReports({ s: state.get(), repaint: paint }) : null,
         h('div.sec', { data: { k: 'layout' } },
           h('div.sec-k', 'Layout'), h('h3', 'Wireframes stay plain'),
           h('p', 'The samples stay in this step. Layout keeps unstyled wireframes, so you judge structure apart from style.'),
