@@ -586,6 +586,24 @@ export function recordOrderSamples(record, fallbackBuild = null) {
   return list;
 }
 
+/**
+ * When the current slice's round started, in ms: 0 for slice 1, or when the round kept no start time (record.pastSlices).
+ * Something dated at or after it belongs to the current slice, as core/record.js sliceAt tells.
+ */
+export const roundStart = (record) => Date.parse(record?.pastSlices?.at(-1)?.started?.at ?? '') || 0;
+
+/** Whether something dated `at` belongs to the current slice. */
+export const inSlice = (record, at) => {
+  const since = roundStart(record);
+  return !since || Date.parse(at ?? '') >= since;
+};
+
+/**
+ * The current slice's agent runs: earlier slices' stay on the record but are not this slice's. Everything that totals
+ * runs, tokens, time or cost for "this slice" reads these (Backlog's Measured so far, fix rounds' allowance, Outcomes).
+ */
+export const sliceRuns = (record) => (Array.isArray(record?.runs) ? record.runs : []).filter((r) => inSlice(record, r?.at));
+
 /** Compares a slice's frozen hand-off estimate against its recorded run/order actuals, if any. Pure: also read by the web app. */
 export function featureComparison(record) {
   const frozen = record?.handoff?.snapshot?.sizing ?? null;
@@ -593,10 +611,9 @@ export function featureComparison(record) {
   const planOrders = record?.stage?.plan?.orders ?? [];
   const totalOrders = planOrders.length;
   const doneOrders = planOrders.filter((o) => record?.orders?.[o.id]?.state === 'done').length;
-  // A later slice counts only the work orders and runs since its round started (record.pastSlices).
-  const since = Date.parse(record?.pastSlices?.at(-1)?.started?.at ?? '') || 0;
-  const orderSamples = recordOrderSamples(record).filter((s) => !since || Date.parse(s.at ?? '') > since);
-  const runs = (Array.isArray(record?.runs) ? record.runs : []).filter((r) => !since || Date.parse(r.at ?? '') > since);
+  // A later slice counts only the work orders and runs since its round started.
+  const orderSamples = recordOrderSamples(record).filter((s) => inSlice(record, s.at));
+  const runs = sliceRuns(record);
   const buildRuns = runs.filter((r) => r.stage === 'build' || r.stage === 'fix');
   const planRuns = runs.filter((r) => ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'].includes(r.stage));
 

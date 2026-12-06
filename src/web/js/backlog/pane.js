@@ -2,7 +2,7 @@
 
 import { aboutWords, settingsForSlice, templateMissing } from '/core/record.js';
 import { orderAnswers } from '/core/render.js';
-import { clear, compact, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
+import { clear, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
 import { engineeringRefsForOrder } from '/core/engineering-refs.js';
 import { agentsState, flagName, poseText, providerName } from '../steps/common.js';
 import { buildsFor } from './files.js';
@@ -10,7 +10,8 @@ import { agentWords } from '../assist/agent.js';
 import { checkCommands, commandText, isOwner, kbd, startingCrew } from './commands.js';
 import { STATES, amount, buildSet, num, openOrders, waitReason, whyNotBuild } from './model.js';
 import { glyph, keyChip } from './list.js';
-import { money, runTotals } from './runs.js';
+import { money, sliceMeasured } from './runs.js';
+import { sliceRuns } from '/core/sizing.js';
 import { reviewHeadline } from './review.js';
 import { countWords, roundsBlock, sendAll, verdictRow } from './verdicts.js';
 import { gapSection } from './gap.js';
@@ -119,7 +120,6 @@ export function summaryPane(model, ctx) {
   const waiting = model.items.filter((x) => x.state === 'waiting');
   const onFile = waiting.filter((x) => x.openBlockers.length && x.openBlockers.every((b) => b.file)).length;
   const open = openOrders(model);
-  const runs = runTotals(s.view.record.runs ?? []);
   const rv = ctx.files.review;
   const chain = model.chain.ids.map((id) => model.byId.get(id).key);
 
@@ -140,7 +140,7 @@ export function summaryPane(model, ctx) {
     setupSection(ctx, 3),
     sec(4, h('h4', 'Measured so far'),
       h('ul.kv',
-        h('li', h('b', `${compact(runs.total)} tokens`), `, ${clock(runs.ms)} of agent time over ${plural(runs.runs, 'run')}${runs.priced ? `, ${money(runs.cost)}` : ''}. `, h('button.lk', { type: 'button', onclick: () => ctx.view('runs') }, 'Runs and cost')),
+        sliceMeasured(s.view.record, () => ctx.view('runs')),
         h('li', rv ? reviewHeadline(rv, s.view.record) : ctx.files.errors.review ? 'The last review could not be read.' : 'Not reviewed yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Review')))),
     sec(5, h('h4', 'Files'),
       h('div.bl-links',
@@ -229,8 +229,9 @@ function answered(item, record) {
 }
 
 function lastBuild(item, ctx) {
-  const reports = buildsFor(ctx.files.builds, item.id);
-  const runs = (ctx.s.view.record.runs ?? []).filter((r) => ['build', 'fix'].includes(r.stage) && /^orders: /.test(r.note ?? '') && r.note.slice(8).split(', ').includes(item.id));
+  // Work orders are the slice's: an earlier slice's order of the same id is not this one.
+  const reports = buildsFor(ctx.files.builds, item.id, ctx.s.view.record);
+  const runs = sliceRuns(ctx.s.view.record).filter((r) => ['build', 'fix'].includes(r.stage) && /^orders: /.test(r.note ?? '') && r.note.slice(8).split(', ').includes(item.id));
   const report = reports[0];
   const run = runs.at(-1);
   if (!report && !run) return null;

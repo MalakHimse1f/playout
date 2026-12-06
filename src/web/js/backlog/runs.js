@@ -1,7 +1,7 @@
 // What it cost: every run in the record, totals per stage and for the feature, build and review time.
 // Plain tables, numbers on the right in tabular figures, nothing rounded away.
 
-import { measuredTokens } from '/core/sizing.js';
+import { measuredTokens, sliceRuns } from '/core/sizing.js';
 import { STAGE_NAMES, STAGES } from '../state.js';
 import { disclosureMark } from '../controls.js';
 import { clear, clock, compact, h, plural } from '../ui.js';
@@ -46,6 +46,16 @@ export function runTotals(runs) {
     t.errors += firstTryErrors(r).length;
   }
   return t;
+}
+
+/**
+ * Measured so far, for the current slice only (core/sizing.js, sliceRuns): its tokens, agent time, runs and cost, with
+ * the way to Runs and cost, which keeps every run of the feature. Slice 2 starts at zero.
+ */
+export function sliceMeasured(record, openRuns) {
+  const t = runTotals(sliceRuns(record));
+  return h('li', { data: { k: 'measured' } }, h('b', `${compact(t.total)} tokens`), `, ${clock(t.ms)} of agent time over ${plural(t.runs, 'run')}${t.priced ? `, ${money(t.cost)}` : ''}. `,
+    h('button.lk', { type: 'button', onclick: openRuns }, 'Runs and cost'));
 }
 
 /** The time at least one of these was working: calls made side by side count once. */

@@ -1,6 +1,7 @@
 // The files of a feature the Backlog step reads: review.json, metrics.json, out/builds.json and the
 // exported work orders. Each is fetched when it can exist, kept until the record or the file list moves.
 
+import { inSlice } from '/core/sizing.js';
 import { api } from '../api.js';
 
 export const remember = (key, value) => {
@@ -106,5 +107,8 @@ export function featureFiles(projectId, featureId, onChange) {
   };
 }
 
-/** The last build report that names an order, newest first. */
-export const buildsFor = (builds, orderId) => (Array.isArray(builds) ? builds : []).filter((b) => b.orders?.includes(orderId)).reverse();
+/**
+ * The current slice's build reports that name an order, newest first: an earlier slice's order of the same id is not
+ * this one (core/sizing.js, inSlice).
+ */
+export const buildsFor = (builds, orderId, record) => (Array.isArray(builds) ? builds : []).filter((b) => b.orders?.includes(orderId) && inSlice(record, b.at)).reverse();
