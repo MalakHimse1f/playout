@@ -42,7 +42,7 @@ import { linkedBacklogs } from './repository.js';
 import { proposeBacklog, writeBacklog } from './concept-backlog.js';
 import { changeConcept, planChange, undoChange } from './concept-change.js';
 import { autopilotProblem, visualRoute } from '../core/autopilot.js';
-import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
+import { createFeature, exportOutputs, ordersOutOfDate, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
 import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
@@ -1723,7 +1723,9 @@ function createApp({ share, deps }) {
         const resolved = featureKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)), autopilot: readAutopilot(dir, f) } : {}), refactor: readRefactorRun(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      // Order files the last write could not write again: the feature says its orders are out of date (PL-169).
+      const stale = ordersOutOfDate(dir, f);
+      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(stale.length ? { ordersOutOfDate: stale } : {}), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)), autopilot: readAutopilot(dir, f) } : {}), refactor: readRefactorRun(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {
@@ -2042,7 +2044,8 @@ function createApp({ share, deps }) {
       const problem = !conceptOf(record) && record.stage.decisions && R.templateMissing(project.settings);
       if (problem) throw conflict(problem);
       await exportOutputs(openContext(dir, f, { deps }));
-      return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')) };
+      const stale = ordersOutOfDate(dir, f); // order files it could not write: the export says so (PL-169)
+      return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')), ...(stale.length ? { ordersOutOfDate: stale } : {}) };
     },
 
     job({ params }) {

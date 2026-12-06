@@ -400,7 +400,10 @@ rebuildOutputs(dir)   // every feature's generated outputs written again from it
 // Export keeps a manifest of the order files it wrote, by name and SHA-256, on this Mac
 // ($PLAYOUT_HOME/state/<project id>/features/<id>/out/generated.json). It removes from out/orders/ only a file in that
 // manifest that the plan no longer has and that is still as written; a saved snapshot, a note, an order edited by
-// hand, or a file a clone brought stays. The offered .gitignore ignores the rest of out/orders/ and keeps its *.md, and
+// hand, or a file a clone brought stays. An order file that cannot be written or removed does not stop the others or the
+// manifest (PL-169): it is kept, by name and error code, in orders-out-of-date.json beside the manifest
+// (ordersOutOfDate), the feature shows it, and a copy of that order carries the order instead of pointing at the file.
+// The offered .gitignore ignores the rest of out/orders/ and keeps its *.md, and
 // ignores hidden files (.DS_Store) at any depth, as the classifier does, keeping only its own .gitignore and .gitattributes.
 // prompt.js
 buildPrompt(stageName, { project, record, extra })     // → { system, prompt }

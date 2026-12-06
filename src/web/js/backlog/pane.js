@@ -1,5 +1,6 @@
 // The right pane of the list: the slice and what to do next, or the selected work order in full.
 
+import { asSentence } from '/core/legible.js';
 import { aboutWords, settingsForSlice, templateMissing } from '/core/record.js';
 import { orderAnswers } from '/core/render.js';
 import { clear, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
@@ -260,17 +261,20 @@ function lastBuild(item, ctx) {
     ] : run?.errors?.length ? h('p.bl-said', run.errors.at(-1)) : null);
 }
 
-function orderFile(item, ctx) {
+export function orderFile(item, ctx) {
   const path = `out/orders/${item.id}.md`;
   const exists = ctx.files.has(path);
+  // The file Playout could not write again says what an earlier plan said (PL-169).
+  const stale = ctx.s.feature?.ordersOutOfDate?.find((o) => o.order === item.id);
   return sec(9, h('h4', 'Work order file'),
+    stale ? h('p.bl-warn', h('b', 'Out of date. '), `Playout could not write it again. ${asSentence(stale.why)} Copy this order to hand over its current text, or export again once that is fixed.`) : null,
     exists
       ? [h('p.bl-path', h('code', path)),
         h('div.bl-act',
           h('button.btn.sm', { type: 'button', onclick: () => ctx.readOrder(item, path) }, icon('doc'), 'Read'),
           h('a.btn.sm', { href: ctx.files.url(path), target: '_blank', rel: 'noopener' }, 'Open')),
         h('p.bl-after', 'As last written to the feature folder. ', isOwner(ctx.s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, 'Export the files') : null)]
-      : [h('p', 'Not written yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
+      : [stale ? null : h('p', 'Not written yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
 }
 
 /** Engineering's way to stop a released work order with a question, as a coding agent does. */

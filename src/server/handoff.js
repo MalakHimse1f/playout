@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { planOrders, shippedLayout } from '../core/record.js';
 import { itemState, renderHandoff, renderScenarioHandoff } from '../core/handoff.js';
 import { sliceReview } from '../core/verdicts.js';
-import { exportOutputs } from './pipeline.js';
+import { exportOutputs, ordersOutOfDate } from './pipeline.js';
 import { wirePictures } from './review.js';
 import { featureReports } from './reports.js';
 import { foldersFound, historicalFile, readJson } from './store.js';
@@ -59,8 +59,11 @@ async function handoff(req, helpers) {
   if (owner) {
     try {
       const out = await freshFiles(dir, featureId, helpers.deps, typeof body.order === 'string' ? body.order : null);
+      // An order file Playout could not write again is out of date: the text carries the order and says so (PL-169).
+      const stale = typeof body.order === 'string' && ordersOutOfDate(dir, featureId).some((o) => o.order === body.order);
       where = {
-        order: body.order ? path.join(out, 'orders', `${body.order}.md`) : null,
+        order: body.order && !stale ? path.join(out, 'orders', `${body.order}.md`) : null,
+        ...(stale ? { outOfDate: path.join(out, 'orders', `${body.order}.md`) } : {}),
         wires: `${path.join(out, 'wires')}${path.sep}`,
         spec: fs.existsSync(path.join(out, 'spec.md')) ? path.join(out, 'spec.md') : null,
         code: foldersFound(helpers.projectOf(dir)).map((f) => ({ label: f.label, dir: f.dir })),

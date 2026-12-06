@@ -10,6 +10,7 @@ import { keyChip, viewButton } from './list.js';
 import { primary, reason } from './pane.js';
 import { checkName, tally } from './progress.js';
 import { took } from './runs.js';
+import { asSentence } from '/core/legible.js';
 import { sliceAt } from '/core/record.js';
 import { builtSince, reviewSettings, sliceHasBuild } from '/core/verdicts.js';
 import { countWords, pictureName, roundsBlock, sendAll, verdictList, verdictState } from './verdicts.js';
@@ -210,9 +211,18 @@ function specBlock(ctx) {
     roundsBlock(vs, vctx, { onStop: ctx.stop }));
 }
 
-/** The review redrew the pictures and could not write the exported orders again: they link the earlier ones (PL-115). */
+/**
+ * The review redrew the pictures and could not write the exported orders again: they link the earlier ones (PL-115).
+ * In plain words, with the file names and never a path or the system's message: a result an older Playout saved
+ * carries only that message, so it is not shown (PL-169).
+ */
 export function ordersWarning(rv) {
-  return rv.orders && !rv.orders.ok ? h('p.bl-warn', h('b', 'The orders were not written again. '), `${rv.orders.error}. Export again to update them.`) : null;
+  if (!rv.orders || rv.orders.ok) return null;
+  const files = rv.orders.files ?? [];
+  const why = rv.orders.why ? `${asSentence(rv.orders.why)} ` : '';
+  if (!files.length) return h('p.bl-warn', h('b', 'The orders were not written again. '), `${why}Export again to update them.`);
+  const one = files.length === 1;
+  return h('p.bl-warn', h('b', `${files.join(', ')} ${one ? 'was' : 'were'} not written again. `), `${why}Export again to update ${one ? 'it' : 'them'}.`);
 }
 
 /**
