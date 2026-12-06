@@ -78,13 +78,34 @@ test('a facts answer the feature\'s own targets override says it did not change 
   answered.facts.platforms.answer = 'iphone';
   // Without the feature's own list the answer narrows, and there is nothing to note.
   assert.deepEqual(featureTargetIds(answered, project, R.effects), ['iphone']);
-  assert.equal(targetsAnswerNote(answered, project, R.effects), null);
+  assert.equal(targetsAnswerNote(answered, project, R.effects, 'platforms'), null);
 
   // The feature names both devices: they stay, and the answer notes it changed nothing.
   const own = { ...answered, targets: ['iphone', 'duo'] };
   assert.deepEqual(featureTargetIds(own, project, R.effects), ['iphone', 'duo']);
-  assert.equal(targetsAnswerNote(own, project, R.effects), 'The answer “iPhone first” did not change this feature\'s devices. The devices picked for this feature win.');
+  assert.equal(targetsAnswerNote(own, project, R.effects, 'platforms'), 'The answer “iPhone first” did not change this feature\'s devices. The devices picked for this feature win.');
 
   // The same devices as the answer: nothing to note.
-  assert.equal(targetsAnswerNote({ ...answered, targets: ['iphone'] }, project, R.effects), null);
+  assert.equal(targetsAnswerNote({ ...answered, targets: ['iphone'] }, project, R.effects, 'platforms'), null);
+});
+
+// PL-171: when several facts set targets, each fact's note names its own answer, never the last fact's.
+test('each fact\'s note on targets its feature\'s own devices override names that fact\'s own answer', () => {
+  const two = structuredClone(baseRecord);
+  two.facts.platforms.answer = 'iphone';
+  two.stage.facts.facts.push({
+    id: 'fold', kind: 'constraint', q: 'Does it need the open Duo?', found: 'Asked in the brief.', footing: 'stated', ref: 'brief.md',
+    answers: [{ id: 'duo-only', label: 'Only the open Duo', detail: 'One device.', needs_eng: false, effects: [{ t: 'targets', keep: ['duo'] }] }],
+    proposed: 'duo-only', why: 'The brief says so.',
+  });
+  two.facts.fold = { state: 'confirmed', answer: 'duo-only', by: 'Maya', at: pm.at };
+  two.targets = ['iphone', 'duo'];
+  const note = (label) => `The answer “${label}” did not change this feature's devices. The devices picked for this feature win.`;
+  assert.equal(targetsAnswerNote(two, project, R.effects, 'platforms'), note('iPhone first'));
+  assert.equal(targetsAnswerNote(two, project, R.effects, 'fold'), note('Only the open Duo'));
+  // A fact with no answer about targets has nothing to note.
+  assert.equal(targetsAnswerNote(two, project, R.effects, 'audience'), null);
+  // A fact whose answer matches the feature's devices notes nothing, whatever another fact says.
+  assert.equal(targetsAnswerNote({ ...two, targets: ['iphone'] }, project, R.effects, 'platforms'), null);
+  assert.equal(targetsAnswerNote({ ...two, targets: ['iphone'] }, project, R.effects, 'fold'), note('Only the open Duo'));
 });

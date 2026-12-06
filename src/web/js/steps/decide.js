@@ -21,7 +21,6 @@ import { cardBadge, createPins } from '../comments/pins.js';
 import { decideDrawings } from '../comments/steps.js';
 import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, isReadyToContinue, pickedAnswer } from '../decide/facts.js';
 import { decisionEngineeringSection, onDecideJump, optionEngineeringSection, registerEngineeringWeb, takePendingDecideJump } from '../decide/engineering.js';
-import { toggleTargetByIndex } from '../targets/picker.js';
 import { chooseMode, decisionCanvas } from '../decide/canvas.js';
 import { lineInspector, settledCanvas, settledLines } from '../decide/settled.js';
 import { createSpecTree } from '../decide/spectree.js';
@@ -1331,7 +1330,6 @@ export default {
         const m = mode();
         if (m === 'facts') {
           const f = currentFact(env);
-          if (f?.kind === 'platforms' && !record().handoff) { toggleTargetByIndex(env, n - 1); return; }
           if (f && f.answers[n - 1] && !record().handoff) { pickAnswer(f.id, f.answers[n - 1].id); return; }
         } else if (m === 'decision') {
           const entry = current?.entries[n - 1];

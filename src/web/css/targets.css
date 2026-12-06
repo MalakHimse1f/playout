@@ -42,7 +42,6 @@
 .fa-tn b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fa-t.on .fa-tn b { font-weight: 600; }
 .fa-tn small { font: 400 var(--fs-2xs)/1.2 var(--mono); color: var(--t3); }
-.fa-t > em { font: 500 var(--fs-2xs)/1 var(--mono); font-style: normal; color: var(--t3); }
 .fa-t:not(.on) { color: var(--t3); }
 .fa-t:hover:not(:disabled) { border-color: var(--ink); }
 .fa-t:active:not(:disabled) { transform: scale(.97); }
@@ -71,7 +70,6 @@
   .fa-tg { grid-template-columns: minmax(0, 1fr); }
 }
 @media (pointer: coarse) {
-  .fa-t > em { display: none; }
   .fa-t { min-height: 40px; }
   .tp-dev { min-height: 38px; }
   .sw-t { width: 32px; height: 20px; border-radius: 10px; }
