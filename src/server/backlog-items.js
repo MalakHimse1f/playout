@@ -12,7 +12,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { itemCategory, itemProblems, specItems, specRevision, specScenarios, waitCircle, editItem } from '../core/backlog-items.js';
+import { editItem, featureSizes, heldBy, itemCategory, itemProblems, orderWaits, sized, specExclusions, specItems, specRevision, specScenarios, waitCircle } from '../core/backlog-items.js';
+import { isAgentTime } from '../core/sizing.js';
 import { conceptOf } from '../core/concept.js';
 import { forbiddenHeadingWords, parseBacklog } from '../core/backlog.js';
 import * as R from '../core/record.js';
@@ -20,7 +21,7 @@ import { renderSpec } from '../core/render.js';
 import { renderFrame, frameSize } from '../core/wire.js';
 import { DV } from '../../kits/devices/devices.js';
 import { conceptFolder } from './concept-change.js';
-import { MAX_SCENARIOS, changeProposal, conceptSource, fromAgent, keptProposal, latestProposal, markProposalWritten, targetRules, writeBacklog } from './concept-backlog.js';
+import { MAX_SCENARIOS, changeProposal, conceptRevision, conceptSource, fromAgent, keptProposal, latestProposal, markProposalWritten, scopeProblems, targetRules, writeBacklog } from './concept-backlog.js';
 import { backlogFolderView } from './backlog-folder.js';
 import { block, guide, steering } from './prompt.js';
 import { readRefactorRun } from './refactor-run.js';
@@ -129,15 +130,22 @@ function writtenWithStatus(project, record) {
  */
 export function backlogItemsView(projectDir, featureId, record, project) {
   const route = backlogRoute(projectDir, featureId, record, project);
-  const revision = route.route === 'concept' ? null : specRevision(record, project.settings);
   const proposal = latestProposal(projectDir, featureId);
+  // PL-222: a concept's proposal is out of date too once its concept's spec changes.
+  const revision = route.route !== 'concept' ? specRevision(record, project.settings) : proposal?.route === 'concept' ? conceptRevision(projectDir, featureId, proposal.n) : null;
   const rules = targetRules(projectDir);
   const circle = proposal ? waitCircle(proposal.result.items, proposal.dropped ?? []) : [];
   return {
     ...route,
     revision,
     category: itemCategory(record, route.route),
-    proposal: proposal && { ...proposal, stale: Boolean(revision && proposal.route !== 'concept' && !proposal.written && proposal.revision !== revision) },
+    proposal: proposal && {
+      ...proposal,
+      stale: Boolean(revision && !proposal.written && proposal.revision !== revision),
+      // PL-222: how many kept items an assumption holds, and the spec they were proposed from (the card's link).
+      held: proposal.result.items.filter((item, i) => !(proposal.dropped ?? []).includes(i) && heldBy(item).length).length,
+      spec: specPathOf(projectDir, featureId, proposal),
+    },
     problems: proposal ? proposal.result.items.map((item, i) => [...itemProblems(item, rules), ...(circle.includes(i) ? ['It waits on an item that waits on it. Change Waits on.'] : [])]) : [],
     written: writtenWithStatus(project, record),
     // The person's last proposal was cancelled: the step does not propose again on its own.
@@ -174,9 +182,10 @@ const oneLine = (text) => String(text ?? '').replace(/\s+/g, ' ').trim();
  * What a slicing gets wrong (stages/items.md): a title the backlog would refuse, a scenario id not of the slice, one
  * in two items or in none, more than six in an item, an unknown screen, a wait on an item that does not come before.
  */
-export function slicingProblems(value, scenarioIds, screenIds, rules = { forbiddenHeadings: [] }) {
+export function slicingProblems(value, scenarioIds, screenIds, rules = { forbiddenHeadings: [] }, scope = {}) {
   const problems = [];
   const report = (p, msg) => problems.push({ path: p, msg });
+  scopeProblems(value, scope, report);
   if (!value.items.length) report('items', 'propose at least one item');
   const owner = new Map();
   value.items.forEach((item, i) => {
@@ -210,14 +219,19 @@ export function slicingProblems(value, scenarioIds, screenIds, rules = { forbidd
  * With no agent set up, or a run that does not give a slicing that passes its checks, the items are one per slice
  * (specItems) and `note` says so; `why` (for the owner) is what went wrong. Writes nothing but the run's record entry.
  */
-export async function proposeFeatureItems(ctx) {
+export async function proposeFeatureItems(ctx, { by } = {}) {
   const { record } = ctx;
   const settings = ctx.project.settings;
-  const base = specItems(record, settings);
+  const base = specItems(record, settings, { by });
   if (!base.length) return { ok: false, error: 'The spec has no scenario to make an item from.' };
   const layout = R.shippedLayout(record, settings);
   const screens = (layout?.screens ?? []).map((s) => ({ id: s.id, title: String(s.name ?? s.id) }));
-  const done = (items, note, why) => ({ ok: true, result: { name: record.title, items, screens, revision: specRevision(record, settings), ...(note ? { note } : {}), ...(why ? { why: why.slice(0, 300) } : {}) } });
+  // PL-222: sizes in the team's unit, from the work orders each item holds or its share of Scope's size, said once.
+  const done = (items, note, why) => {
+    const { basis, unit } = featureSizes(record, settings, items);
+    const sizeNote = basis === 'plan' ? 'Sizes add up the work orders each item holds' : `Sizes are each item's share of Scope's size for its slice, in ${isAgentTime(unit) ? 'agent time' : unit}`;
+    return { ok: true, result: { name: record.title, items, screens, revision: specRevision(record, settings), unit, sizeNote, ...(note ? { note } : {}), ...(why ? { why: why.slice(0, 300) } : {}) } };
+  };
   const fallback = (said, why) => done(base, `${said}, so these are one item per slice from Scope. Propose again to have the slice split.`, why);
   const { now, later } = specScenarios(record, settings);
   if (now.length <= 1) return done(base);
@@ -227,6 +241,7 @@ export async function proposeFeatureItems(ctx) {
   const started = Date.now();
   const core = await useCore(ctx);
   const rules = targetRules(ctx.projectDir);
+  const assumed = base[0].assumptions;
   let spec = '';
   try { spec = renderSpec(record, settings); } catch { /* a team template that is missing: the scenarios still say it */ }
   const orders = (record.stage?.plan?.orders ?? []).map((o) => ({ id: o.id, title: o.title, ...(o.scenario ? { scenario: o.scenario } : {}), waits: o.waits ?? [] }));
@@ -234,7 +249,7 @@ export async function proposeFeatureItems(ctx) {
   ctx.onEvent?.({ type: 'status', stage: 'backlog', text: `Slicing ${record.title} into backlog items` });
   const ask = await askForShape(ctx, {
     label: 'backlog items', route, system: `${steering()}\n\n${guide('stages/items.md')}`, shape: ITEMS_SHAPE,
-    check: (value) => slicingProblems(value, now.map((s) => s.id), screens.map((s) => s.id), rules),
+    check: (value) => slicingProblems(value, now.map((s) => s.id), screens.map((s) => s.id), rules, { assumed }),
     prompt: [
       block('Brief', record.brief?.text ?? record.title),
       block('Feature', { title: record.title }),
@@ -242,7 +257,7 @@ export async function proposeFeatureItems(ctx) {
       ...(layout?.screens ?? []).map((s) => block(`screen ${s.id}`, { title: s.name ?? s.id, scenarios: s.scenarios ?? [], screen: s.states?.find((p) => p.screen)?.screen ?? null })),
       block('spec', spec || '(not rendered)'),
       ...(orders.length ? [block('work orders', orders)] : []),
-      ...(base[0].assumptions?.length && now.length ? [block('assumed', base[0].assumptions)] : []),
+      ...(assumed.length ? [block('assumed', assumed.map(({ id, text, disposition }) => ({ id, text, ...(disposition === 'decision' ? { needs_decision: true } : {}) })))] : []),
       ...(later.length ? [block('next slice', later.map((s) => s.name))] : []),
       ...(rules.forbiddenHeadings.length ? [block('backlog rules', `Each title becomes a heading. This backlog allows no heading with these words: ${rules.forbiddenHeadings.join(', ')}.`)] : []),
       block('output shape', core.describe(ITEMS_SHAPE)),
@@ -255,13 +270,19 @@ export async function proposeFeatureItems(ctx) {
   if (stopped) return { ok: false, error: 'Stopped. Nothing was proposed or written.' };
   if (!ask.ok) return fallback('The agent did not split the slice', error);
   const byId = new Map(now.map((s) => [s.id, s]));
-  const items = fromAgent(ask.value.items.map((x) => ({ ...x, screens: x.screens ?? [], elements: [], scenarios: [...new Set(x.scenarios)].map((id) => byId.get(id)) })));
+  const split = fromAgent(ask.value.items.map((x) => ({ ...x, screens: x.screens ?? [], elements: [], scenarios: [...new Set(x.scenarios)].map((id) => byId.get(id)) })), { assumed, exclusions: specExclusions(record, settings) });
+  // PL-222: with a plan, an item waits on another only where one of its work orders waits on one of the other's.
+  const waits = orderWaits(split, R.planOrders(record));
+  const items = waits ? split.map((item, i) => ({ ...item, waits: waits[i] })) : split;
   // What waits for the next slice waits until this one ships: on every item of it.
-  return done(later.length ? [...items, { ...base.at(-1), waits: items.map((_, i) => i) }] : items);
+  return done(sized(record, settings, later.length ? [...items, { ...base.at(-1), waits: items.map((_, i) => i) }] : items));
 }
 
-/** Edits, drops or brings back one item of an unwritten proposal: `{ job, i, item?, drop? }`. */
-export function editProposal(projectDir, featureId, body) {
+/**
+ * Edits, drops or brings back one item of an unwritten proposal: `{ job, i, item?, drop? }`. `by`: who edits; an
+ * assumption they add, accept as the default or hold for a decision says so (PL-222).
+ */
+export function editProposal(projectDir, featureId, body, { by } = {}) {
   const { job, i } = body ?? {};
   if (typeof job !== 'string') fail(400, 'Name the proposal as "job".');
   return changeProposal(projectDir, featureId, job, (kept) => {
@@ -272,13 +293,44 @@ export function editProposal(projectDir, featureId, body) {
       kept.dropped = [...dropped].sort((a, b) => a - b);
     }
     if (body.item && typeof body.item === 'object') {
-      const out = editItem(kept.result.items[i], body.item, kept.result.items.length);
+      const out = editItem(kept.result.items[i], body.item, kept.result.items.length, { by });
       if (out.problem) fail(400, out.problem);
       if (out.item.waits.includes(i)) fail(400, 'An item cannot wait on itself.');
       kept.result.items[i] = out.item;
     }
     return kept;
   });
+}
+
+/** Where a proposal's spec is, from the project's folder: a concept's spec.md, or a feature's out/spec.md. */
+function specPathOf(projectDir, featureId, proposal) {
+  const file = proposal.route === 'concept' ? conceptSource(projectDir, featureId, proposal.n)?.specPath : path.join(featureDir(projectDir, featureId), 'out', 'spec.md');
+  return file ? path.relative(projectDir, file).split(path.sep).join('/') : null;
+}
+
+/**
+ * The spec an item was made from, as it was at its revision (PL-222): { file, revision, text }. A written item's
+ * (`item`: its ID) is the copy written beside it in its backlog folder, which later edits of the spec do not change;
+ * a proposal's (`job`) is the spec now, refused once the spec has moved on from the proposal's revision.
+ */
+export function itemSpec(projectDir, featureId, record, project, { item, job } = {}) {
+  if (typeof item === 'string' && item) {
+    const w = (record.backlogItems ?? []).find((x) => x.item === item);
+    if (!w) fail(404, `${item} was not written by this feature.`);
+    if (!w.spec) fail(404, `${item} was written before items named their spec copy; open its folder instead.`);
+    const dir = backlogFolder(project, w.repo).dir;
+    const file = path.resolve(dir, ...w.spec.split('/'));
+    if (path.relative(dir, file).startsWith('..') || path.isAbsolute(path.relative(dir, file))) fail(404, 'That spec is not in the backlog folder.');
+    const text = readText(file);
+    if (text === null || text === undefined) fail(404, `${w.spec} is not in the backlog folder any more.`);
+    return { file: w.spec, revision: w.revision, text };
+  }
+  const kept = typeof job === 'string' ? keptProposal(projectDir, featureId, job) : null;
+  if (!kept) fail(404, 'Name the item as "item" or the proposal as "job".');
+  const now = kept.route === 'concept' ? conceptRevision(projectDir, featureId, kept.n) : specRevision(record, project.settings);
+  if (now !== kept.revision) fail(409, 'The spec changed since these items were proposed. Propose them again.');
+  const source = kept.route === 'concept' ? conceptSource(projectDir, featureId, kept.n) : featureSource(projectDir, featureId, record, project, kept.revision);
+  return { file: specPathOf(projectDir, featureId, kept), revision: kept.revision, text: source.docsFiles()[0][1] };
 }
 
 /** Discards an unwritten proposal: the step proposes again (Cancel). */
@@ -303,10 +355,9 @@ export function writeProposal(projectDir, featureId, job, record, project, opts 
   const problem = picked.map((i) => [i, itemProblems(kept.result.items[i], rules)]).find(([, list]) => list.length);
   if (problem) fail(409, `"${kept.result.items[problem[0]].title}": ${problem[1][0]}`);
   if (waitCircle(kept.result.items, kept.dropped ?? []).length) fail(409, 'Two items wait on each other. Change Waits on so one can start first.');
-  if (kept.route !== 'concept') {
-    const now = specRevision(record, project.settings);
-    if (now !== kept.revision) fail(409, `The spec changed since these items were proposed (revision ${kept.revision}, now ${now}). Propose them again.`);
-  }
+  // PL-222: the written spec copy is the one the items were proposed from, for a concept as for a feature.
+  const now = kept.route === 'concept' ? conceptRevision(projectDir, featureId, kept.n) : specRevision(record, project.settings);
+  if (kept.revision && now !== kept.revision) fail(409, `The spec changed since these items were proposed (revision ${kept.revision}, now ${now ?? 'none'}). Propose them again.`);
   const source = kept.route === 'concept' ? conceptSource(projectDir, featureId, kept.n) : featureSource(projectDir, featureId, record, project, kept.revision);
   if (!source) fail(404, 'There is no such concept.');
   // ponytail: writeBacklog is synchronous, so no second write can start between the written check above and this mark.

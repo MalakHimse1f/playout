@@ -8,7 +8,7 @@ You split one feature's accepted spec into backlog items an engineer or coding a
 - `screen <id>`: each screen Layout drew: its title, the scenario ids it serves, and its parts as drawn.
 - `spec`: the accepted spec as written.
 - `work orders`, when the plan ran: one order per scenario it builds (`scenario`) and the orders that lay a foundation, with what each waits on.
-- `assumed`, when there is one: the assumptions the spec leaves to confirm.
+- `assumed`, when there is one: the assumptions the spec leaves to confirm, each with an `id`. One marked `needs_decision` changes the build and no owner has decided it.
 - `next slice`, when there is one: the scenarios that wait for the next slice. They are not yours to place.
 
 ## Do
@@ -19,9 +19,9 @@ You split one feature's accepted spec into backlog items an engineer or coding a
 5. `behavior`: two to four sentences on what a person can do once it is built, with the data rules the spec gives.
 6. `ui`: one to three sentences on what the person sees and taps, naming the screens by title.
 7. The item's scope, so an engineer can pick it up alone:
-   - `size`: how long it takes one engineer, such as "1 day" or "2 days", sized like the other items.
-   - `waits_on`: the titles of earlier items it cannot start without, word for word. Only a real dependency: an item whose screen, data or work order this one builds on. The first item waits on nothing.
-   - `assumptions`: the lines of `assumed` that change what this item builds, word for word. None when none does.
-   - `not_in`: what a reader might expect in this item that is left out: another item's work, by its title, or what the spec leaves out.
+   - `size`: leave it out. Playout sizes each item in the team's unit from the work orders it holds, or from Scope.
+   - `waits_on`: the titles of earlier items it cannot start without, word for word. Only a real dependency: an item whose screen, data or work order this one builds on. Ask: could this item be built and shown working if that item were never built? If yes, it does not wait on it. The first item waits on nothing. When the plan ran, Playout takes the waits from the work orders instead.
+   - `assumptions`: the ids of the `assumed` lines that change what this item builds, such as "A2". None when none does. Name every one marked `needs_decision` on the items it changes.
+   - `not_in`: what a reader might expect in this item that is left out: another item's work, by its title. What the spec decided against is added to every item by Playout; do not repeat it.
 
 Write in plain words. No em dashes.

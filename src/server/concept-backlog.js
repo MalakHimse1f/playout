@@ -18,7 +18,8 @@ import path from 'node:path';
 import { backlogSkeleton, idShape, idsIn, insertRows, prefixFor } from '../core/adopt.js';
 import { AUTOPILOT_SHAPES, elementIds } from '../core/autopilot.js';
 import { forbiddenHeadingWords, formatRules, itemSections, missingForm, nextId, parseBacklog } from '../core/backlog.js';
-import { sentence } from '../core/backlog-items.js';
+import { assumptionLine, heldBy, pickAssumptions, runAssumptions, sentence, sizeIn, sizeText } from '../core/backlog-items.js';
+import { estimateSlice, isAgentTime } from '../core/sizing.js';
 import { scanFolder } from './adopt.js';
 import { autopilotDir } from './autopilot.js';
 import { conceptFolder } from './concept-change.js';
@@ -44,9 +45,10 @@ const short = (text) => crypto.createHash('sha256').update(String(text ?? '')).d
  * What a proposal gets wrong: an unknown screen or element, an empty scenario, an element no item covers, or a title
  * whose item.md heading would use a word the backlog's "How this works" forbids in headings (PL-206, formatRules).
  */
-export function backlogProblems(value, screens, rules = { forbiddenHeadings: [] }) {
+export function backlogProblems(value, screens, rules = { forbiddenHeadings: [] }, scope = {}) {
   const problems = [];
   const report = (p, msg) => problems.push({ path: p, msg });
+  scopeProblems(value, scope, report);
   if (!value.items.length) report('items', 'propose at least one item');
   const covered = new Set();
   value.items.forEach((item, i) => {
@@ -76,19 +78,41 @@ export function backlogProblems(value, screens, rules = { forbiddenHeadings: [] 
   return problems;
 }
 
-/** An agent's item as the item list keeps it (src/core/backlog-items.js): its scope, `waits` as indexes. */
-export function fromAgent(items) {
-  return items.map((item) => ({
+/**
+ * What an agent's scope gets wrong (PL-222), for either route: an assumption named by an id `assumed` does not list,
+ * one that needs a decision placed in no item, a size not in the team's unit. `scope`: { assumed, unit }; with agent
+ * time, or no unit (a feature, which Playout sizes from its plan or Scope), any size goes.
+ */
+export function scopeProblems(value, { assumed = [], unit = null } = {}, report) {
+  const ids = assumed.map((a) => a.id);
+  (value.items ?? []).forEach((item, i) => {
+    for (const id of item.assumptions ?? []) {
+      if (!ids.includes(oneLine(id))) report(`items[${i}].assumptions`, ids.length ? `"${oneLine(id)}" is not an id of assumed; name them as ${ids.join(', ')}` : `nothing is assumed, so name no assumption ("${oneLine(id)}")`);
+    }
+    if (unit && !isAgentTime(unit) && sizeIn(item.size, unit) === null) report(`items[${i}].size`, `size it in ${unit}, as "1 ${unit.replace(/s$/, '')}" or "2 ${unit}", not "${oneLine(item.size)}"`);
+  });
+  for (const a of assumed.filter((x) => x.disposition === 'decision')) {
+    if ((value.items ?? []).length && !value.items.some((item) => (item.assumptions ?? []).map(oneLine).includes(a.id))) report('items', `${a.id} needs a decision and changes the build; name it on the items it changes`);
+  }
+}
+
+/**
+ * An agent's item as the item list keeps it (src/core/backlog-items.js): its scope, `waits` as indexes. PL-222: its
+ * assumptions are the ones it names from `assumed` (by id), with their owner and disposition; `exclusions` (what the
+ * whole spec leaves out) head every item's Not in this item; `size(item, i)` gives its size in the team's unit.
+ */
+export function fromAgent(items, { assumed = [], exclusions = [], size = (item) => oneLine(item.size) } = {}) {
+  return items.map((item, i) => ({
     title: oneLine(item.title),
     behavior: item.behavior,
     ui: item.ui,
     screens: item.screens,
     elements: item.elements,
     scenarios: item.scenarios,
-    size: oneLine(item.size),
-    waits: (item.waits_on ?? []).map((title) => items.findIndex((x) => oneLine(x.title) === oneLine(title))).filter((i) => i >= 0),
-    assumptions: (item.assumptions ?? []).map(oneLine).filter(Boolean),
-    notIn: (item.not_in ?? []).map(oneLine).filter(Boolean),
+    size: size(item, i),
+    waits: (item.waits_on ?? []).map((title) => items.findIndex((x) => oneLine(x.title) === oneLine(title))).filter((j) => j >= 0),
+    assumptions: pickAssumptions(item.assumptions, assumed),
+    notIn: [...new Set([...exclusions, ...(item.not_in ?? [])].map(oneLine).filter(Boolean))],
   }));
 }
 
@@ -108,18 +132,49 @@ function headerLines({ category, blocks = [], serves, changes }) {
   return [`Category: ${category}`, ...(blocks.length ? [`Blocks: ${blocks.join(', ')}`] : []), `Serves: ${oneLine(serves).replace(/:/g, ' ')}`, `Changes: ${changes}`];
 }
 
-/** The scope lines inside Desired behavior (PL-528): the five a card shows, as a list a reader of the folder sees. */
-function scopeText({ size, waits, assumptions, notIn, revision }) {
+/**
+ * The scope lines inside Desired behavior (PL-528): the five a card shows, as a list a reader of the folder sees.
+ * PL-222: each assumption with its owner and disposition, and the spec as a link (from work/<ID>/item.md) to the copy
+ * made at that revision, which a later edit of the spec does not change.
+ */
+function scopeText({ size, waits, assumptions, notIn, revision, spec }) {
+  const link = spec ? ` ([${spec}](../../${spec.split('/').map(encodeURIComponent).join('/')}), the spec as it was at this revision)` : '';
   return [
     'Scope:',
     '',
     `- Size: ${oneLine(prose(size)) || 'not sized'}`,
     `- Waits on: ${waits.length ? waits.map((w) => oneLine(prose(w))).join(', ') : 'nothing, it works on its own'}`,
-    ...(assumptions?.length ? ['- Assumptions:', ...assumptions.map((a) => `  - ${oneLine(prose(a))}`)] : ['- Assumptions: none']),
+    ...(assumptions?.length ? ['- Assumptions:', ...assumptions.map((a) => `  - ${oneLine(prose(assumptionLine(a)))}`)] : ['- Assumptions: none']),
     ...(!notIn?.length ? ['- Not in this item: nothing named'] : notIn.length > 1 && notIn.some(sentence)
       ? ['- Not in this item:', ...notIn.map((x) => `  - ${oneLine(prose(x))}`)]
       : [`- Not in this item: ${notIn.map((x) => oneLine(prose(x))).join(', ')}`]),
-    `- Spec revision: ${oneLine(revision) || 'not known'}`,
+    `- Spec revision: ${oneLine(revision) || 'not known'}${link}`,
+  ].join('\n');
+}
+
+/** The question an assumption that needs a decision asks, as one line ending in "?". */
+const questionOf = (a) => {
+  const q = oneLine(prose(a.question ?? a.text)).replace(/[.!]+$/, '');
+  return /\?$/.test(q) ? q : `Is this right: ${q.charAt(0).toLowerCase()}${q.slice(1)}?`;
+};
+
+/**
+ * decisions/D-NN.md for an assumption that holds item `title` (PL-222, docs/REPOSITORY-FORMAT.md section 3): the
+ * question, the assumption kept as the default or another answer the owner gives, recommending the default the spec
+ * and screens were made with. Open, so the item stays Needs decision until it is answered.
+ */
+export function assumptionDecision(name, a, title) {
+  const said = oneLine(prose(a.answer ?? a.text));
+  const q = questionOf(a);
+  return [
+    `# ${name}: ${q.length <= 90 ? q : `${q.slice(0, 88).replace(/\s+\S*$/, '')}?`}`, '', 'Status: Open', '',
+    '## Question', '',
+    `${q} ${a.answer ? `Assumed: ${said}${/[.!?]$/.test(said) ? '' : '.'} ` : ''}Owner: ${oneLine(prose(a.owner)) || 'the owner'}. "${oneLine(prose(title))}" is held as Needs decision until this is answered.`, '',
+    '## Options', '',
+    `- A: Keep the assumption. ${said}${/[.!?]$/.test(said) ? '' : '.'} The item is built as written.`,
+    '- B: Another answer. The owner writes what to build instead, and the item\'s scenarios change to match before it is built.', '',
+    `Recommendation: A. ${a.why ? `${oneLine(prose(a.why)).replace(/[.!]+$/, '')}.` : 'It is what the spec and screens were made with.'}`, '',
+    '## Answer', '',
   ].join('\n');
 }
 
@@ -133,6 +188,8 @@ export function itemText(id, item, { concept, screens, specFile, screensDir, fro
   const shown = titles.length
     ? `Screens: ${titles.join(', ')}.${elements} wireframe.html shows the screens as drawn${elements ? ', with these elements outlined' : ''}.`
     : 'No screen is drawn for it yet. wireframe.html lists its scenarios until Layout draws them.';
+  // PL-222: an item held by an assumption starts with its question, as a Needs decision item does.
+  const held = scope ? heldBy(item) : [];
   return [
     `# ${id}: ${oneLine(item.title)}`,
     '',
@@ -141,6 +198,7 @@ export function itemText(id, item, { concept, screens, specFile, screensDir, fro
     '',
     '## Desired behavior',
     '',
+    ...held.map((a, i) => `Needs decision: ${questionOf(a)} Owner: ${oneLine(prose(a.owner)) || 'the owner'}. Answer it in decisions/D-${String(i + 1).padStart(2, '0')}.md before this item is built.\n`),
     prose(item.behavior),
     '',
     // Paths from the backlog folder's root: the concept's own spec, or the copy of it and its screens under docs/ (PL-215).
@@ -277,14 +335,34 @@ export function markProposalWritten(projectDir, featureId, job, ids) {
   if (kept) writeJson(proposalFile(projectDir, featureId, job), { ...kept, written: ids });
 }
 
-/** What autopilot answered on its own (run.json `assumptions`), for the items it affects. */
-function runAssumptions(projectDir, featureId) {
-  const run = readJson(path.join(autopilotDir(projectDir, featureId), 'run.json'), null);
-  return (Array.isArray(run?.assumptions) ? run.assumptions : []).filter((a) => a?.question && a?.answer).map((a) => `${oneLine(a.question)} ${oneLine(a.answer)}`);
+/** The revision of concept n's spec: a short hash of its bytes, or null when it has none. */
+export function conceptRevision(projectDir, featureId, n) {
+  const found = conceptFolder(projectDir, featureId, n);
+  const spec = found ? readText(path.join(found.folder, 'spec.md')) : null;
+  return spec?.trim() ? short(spec) : null;
 }
 
-/** The proposal, as one agent run: { n, name, items, revision }. Writes nothing. */
-export async function proposeBacklog(ctx, { n }) {
+/** How the agent is asked to size items in the team's unit (PL-222); with agent time Playout sizes them itself. */
+export const unitBlock = (unit) => (isAgentTime(unit)
+  ? 'The team counts agent time; Playout works out each item\'s size, so give "size" as the scenarios and screens it builds, in a few words.'
+  : `The team sizes in ${unit}. Give each "size" as a number of ${unit}, such as "1 ${unit.replace(/s$/, '')}" or "2 ${unit}", sized like the other items.`);
+
+/**
+ * A concept item's size in the team's unit (PL-222): the agent's number in a counted unit; with agent time, the
+ * sizing model's estimate for its scenarios and screens, each concept item being built on its own.
+ */
+export function conceptItemSize(item, unit) {
+  if (isAgentTime(unit)) return sizeText(estimateSlice({ scenarios: item.scenarios.length, screens: item.screens.length }).minutes.n, unit);
+  const n = sizeIn(item.size, unit);
+  return n === null ? oneLine(item.size) : sizeText(n, unit);
+}
+
+/**
+ * The proposal, as one agent run: { n, name, items, revision, unit }. Writes nothing. PL-222: each item carries the
+ * autopilot assumptions it names (owned by `by`, the person proposing), what the whole concept leaves out, and a size
+ * in the team's unit.
+ */
+export async function proposeBacklog(ctx, { n, by }) {
   const started = Date.now();
   const found = conceptFolder(ctx.projectDir, ctx.featureId, n);
   if (!found) return { ok: false, error: 'There is no such concept.' };
@@ -293,19 +371,21 @@ export async function proposeBacklog(ctx, { n }) {
   if (!spec.trim()) return { ok: false, error: `${concept.name} has no spec yet, so there is nothing to make a backlog from.` };
   const core = await useCore(ctx);
   const rules = targetRules(ctx.projectDir);
-  const assumed = runAssumptions(ctx.projectDir, ctx.featureId);
+  const assumed = runAssumptions(readJson(path.join(autopilotDir(ctx.projectDir, ctx.featureId), 'run.json'), null), { by });
+  const unit = ctx.project?.settings?.unit ?? readProject(ctx.projectDir).settings?.unit ?? 'days';
   const route = routeFor(ctx, 'plan');
   emit(ctx, 'stage-start', 'backlog', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   ctx.onEvent?.({ type: 'status', stage: 'backlog', text: `Slicing ${concept.name} into backlog items` });
   const ask = await askForShape(ctx, {
     label: `backlog ${n}`, route, system: `${steering()}\n\n${guide('stages/backlog.md')}`, shape: AUTOPILOT_SHAPES.backlog,
-    check: (value) => backlogProblems(value, screens, rules),
+    check: (value) => backlogProblems(value, screens, rules, { assumed, unit }),
     prompt: [
       block('Brief', ctx.record.brief.text),
       block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, screens: screens.map(({ id, title }) => ({ id, title })) }),
       ...screens.map((s) => block(`screen ${s.id}`, s.html)),
       block('spec', spec),
-      ...(assumed.length ? [block('assumed', assumed)] : []),
+      ...(assumed.length ? [block('assumed', assumed.map(({ id, question, answer }) => ({ id, question, answer })))] : []),
+      block('size unit', unitBlock(unit)),
       ...(rules.forbiddenHeadings.length ? [block('backlog rules', `Each title becomes a heading. This backlog allows no heading with these words: ${rules.forbiddenHeadings.join(', ')}.`)] : []),
       block('output shape', core.describe(AUTOPILOT_SHAPES.backlog)),
     ].join('\n\n'),
@@ -316,7 +396,8 @@ export async function proposeBacklog(ctx, { n }) {
   emit(ctx, 'stage-end', 'backlog', summary(entry));
   if (stopped) return { ok: false, error: 'Stopped. Nothing was written.' };
   if (!ask.ok) return { ok: false, error };
-  return { ok: true, result: { n: Number(n), name: concept.name, items: fromAgent(ask.value.items), screens: screens.map(({ id, title }) => ({ id, title })), revision: short(spec) } };
+  const items = fromAgent(ask.value.items, { assumed, exclusions: ask.value.out_of_scope ?? [], size: (item) => conceptItemSize(item, unit) });
+  return { ok: true, result: { n: Number(n), name: concept.name, items, screens: screens.map(({ id, title }) => ({ id, title })), revision: short(spec), unit } };
 }
 
 /** An item's Changes line (section 2): its one screen's region, else the flow named by the item. */
@@ -356,7 +437,7 @@ export function writeBacklog(projectDir, featureId, proposal, picked, { folder: 
   if (!from) fail(404, 'There is no such concept.');
   let project = readProject(projectDir);
   // Every item is checked before anything is made, a folder included.
-  const sample = (item) => itemText('X-1', item, { screens: from.screens, from: from.from('spec.md'), header: { category, blocks: ['X-2'], serves: from.name, changes: changesOf(item, from.screens) }, scope: { ...item, waits: [], revision: proposal.revision } });
+  const sample = (item) => itemText('X-1', item, { screens: from.screens, from: from.from('spec.md'), header: { category, blocks: ['X-2'], serves: from.name, changes: changesOf(item, from.screens) }, scope: { ...item, waits: [], revision: proposal.revision, spec: 'docs/x/spec.md' } });
   for (const item of items) {
     const why = formProblem(sample(item), item);
     if (why) fail(500, `The item "${item.title}" did not come out in the backlog's format (${why}), so nothing was written.`);
@@ -374,14 +455,13 @@ export function writeBacklog(projectDir, featureId, proposal, picked, { folder: 
   // Paths are checked from the folder's real path: a link inside it (work/, BACKLOG.md's folder) is refused.
   const root = fs.realpathSync.native(folder.dir);
   const file = writeTarget(root, 'BACKLOG.md');
-  const rel = path.relative(folder.dir, from.specPath);
-  const inFolder = !rel.startsWith('..') && !path.isAbsolute(rel) && fs.existsSync(from.specPath);
   return withProjectLock(project.dir, () => {
-    // A spec outside the folder (a project that lived in Playout's home) is copied in with its screens, never named by
-    // a path of this machine: an engineer or agent opening the folder alone has what each item is built from.
-    const docs = inFolder ? null : docsFor(root, from.name, from.docsFiles());
-    const specFile = docs ? `${docs.rel}/spec.md` : rel.split(path.sep).join('/');
-    const screensDir = docs && docs.files.length > 1 ? `${docs.rel}/screens/` : null;
+    // The spec is copied in with its screens, never named by a path of this machine: an engineer or agent opening the
+    // folder alone has what each item is built from. PL-222: copied even when the spec lives in the folder, so the
+    // item's link opens the spec as it was at the item's revision, whatever later edits do to the spec itself.
+    const docs = docsFor(root, from.name, from.docsFiles());
+    const specFile = `${docs.rel}/spec.md`;
+    const screensDir = docs.files.length > 1 ? `${docs.rel}/screens/` : null;
     const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
     const text = before ? before.toString('utf8') : backlogSkeleton(project.name || path.basename(folder.dir));
     const parsed = parseBacklog(text);
@@ -404,8 +484,13 @@ export function writeBacklog(projectDir, featureId, proposal, picked, { folder: 
     const rows = [];
     const made = [];
     const status = parsed.vocabulary.waiting ?? 'Queued';
+    // PL-222: an item an assumption holds is written as Needs decision, with its question in decisions/D-NN.md.
+    const needs = 'Needs decision';
+    if (items.some((item) => heldBy(item).length) && !parsed.vocabulary.writable.includes(needs)) {
+      fail(409, `${folder.label}'s BACKLOG.md has no ${needs} status, so an item held by an assumption cannot be written. Accept its assumptions as the default, or drop it.`);
+    }
     try {
-      if (docs?.fresh) {
+      if (docs.fresh) {
         made.push(docs.dir);
         for (const [name, body] of docs.files) writeFileAtomic(writeTarget(root, path.join(docs.rel, name)), body);
       }
@@ -419,14 +504,19 @@ export function writeBacklog(projectDir, featureId, proposal, picked, { folder: 
           screens: from.screens,
           from: from.from(specFile, screensDir),
           header: categorized ? { category, blocks, serves: from.name, changes: changesOf(item, from.screens) } : null,
-          scope: { ...item, waits: (item.waits ?? []).map(titleOf), revision: proposal.revision },
+          scope: { ...item, waits: (item.waits ?? []).map(titleOf), revision: proposal.revision, spec: specFile },
         });
         if (formProblem(itemMd, item)) fail(500, `The item "${item.title}" did not come out in the backlog's format (${formProblem(itemMd, item)}), so nothing was written.`);
         fs.mkdirSync(dir, { recursive: true });
         made.push(dir);
         writeFileAtomic(path.join(dir, 'item.md'), itemMd);
         writeFileAtomic(path.join(dir, 'wireframe.html'), item.screens.length ? from.wireframe(id, item) : undrawnHtml(id, item));
-        rows.push({ id, title: item.title, type: 'Enhancement', status, category, i });
+        const held = heldBy(item);
+        held.forEach((a, n) => {
+          const name = `D-${String(n + 1).padStart(2, '0')}`;
+          writeFileAtomic(writeTarget(root, path.join('work', id, 'decisions', `${name}.md`)), assumptionDecision(name, a, item.title));
+        });
+        rows.push({ id, title: item.title, type: 'Enhancement', status: held.length ? needs : status, category, i, held: held.length });
       }
       const next = insertRows(text, rows);
       if (next === null) fail(409, 'BACKLOG.md cannot be changed until it is fixed.');
@@ -436,10 +526,10 @@ export function writeBacklog(projectDir, featureId, proposal, picked, { folder: 
       throw error;
     }
     rememberWritten(projectDir, featureId, rows.map(({ id, title, i }) => ({
-      repo: folder.label, item: id, title, revision: proposal.revision ?? null,
+      repo: folder.label, item: id, title, revision: proposal.revision ?? null, spec: specFile,
       scenarios: proposal.items[i].scenarios.map((s) => s.id).filter(Boolean),
       waits: (proposal.items[i].waits ?? []).map((j) => ids.get(j)).filter(Boolean),
     })), who);
-    return { repo: folder.label, dir: folder.dir, items: rows.map(({ id, title }) => ({ id, title })), setUp };
+    return { repo: folder.label, dir: folder.dir, items: rows.map(({ id, title, status: s }) => ({ id, title, status: s })), setUp };
   });
 }
