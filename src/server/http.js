@@ -39,6 +39,8 @@ import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
 import { linkedBacklogs } from './repository.js';
 import { keepProposal, keptProposal, markProposalWritten, proposeBacklog, writeBacklog } from './concept-backlog.js';
+import { backlogItemsView, discardProposal, editProposal, proposeFeatureItems, specRoute, writeProposal } from './backlog-items.js';
+import { itemCategory } from '../core/backlog-items.js';
 import { changeConcept, planChange, recoverConcepts, undoChange } from './concept-change.js';
 import { stepName } from './concept-swap.js';
 import { autopilotProblem, visualRoute } from '../core/autopilot.js';
@@ -1846,9 +1848,65 @@ function createApp({ share, deps }) {
       return featureJob(request, 'backlog', 'backlog', async (ctx) => {
         const out = await proposeBacklog(ctx, { n: plan.n });
         // PL-206: kept beside the job on this machine, so Write backlog still finds it after a restart.
-        if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result });
+        if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result, route: 'concept', revision: out.result.revision });
         return out;
       }, { stage: 'backlog', n: plan.n });
+    },
+
+    /** The Backlog step's item list (PL-528): the route, whether it can propose, the proposal, the written items. */
+    backlogItems(request) {
+      const { dir, f, project, record } = about(request);
+      const view = backlogItemsView(dir, f, record, project);
+      // Only the owner is told where on this machine the backlog goes, and what an agent run that failed said.
+      if (request.person?.role !== 'owner') {
+        if (view.folder) view.folder = { ...view.folder, path: path.basename(view.folder.path) };
+        if (view.proposal?.result?.why) view.proposal = { ...view.proposal, result: { ...view.proposal.result, why: undefined } };
+      }
+      return view;
+    },
+
+    /**
+     * Proposes the feature's items (PL-528) by one agent run, as Make a backlog does for a concept (`n`): a feature's
+     * slice is split from its spec, scenarios and wireframes, or one item per slice when no agent can. Nothing is
+     * written to the backlog; the proposal is kept beside the job.
+     */
+    proposeBacklogItems(request) {
+      const { dir, f, project, record } = about(request);
+      if (conceptOf(record)) {
+        request.params.n = String(request.body?.n ?? '');
+        return handlers.conceptBacklog(request);
+      }
+      const route = specRoute(dir, f, record, project);
+      return featureJob(request, 'backlog', 'backlog', async (ctx) => {
+        const out = await proposeFeatureItems(ctx);
+        if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result, route, revision: out.result.revision });
+        return out;
+      }, { stage: 'backlog' });
+    },
+
+    /** Edits, drops or brings back one proposed item (PL-528). Nothing is written to the backlog. */
+    editBacklogItem(request) {
+      const { dir, f } = about(request);
+      editProposal(dir, f, request.body);
+      return handlers.backlogItems(request);
+    },
+
+    /** Discards a proposal that is not written (PL-528, Cancel). */
+    discardBacklogItems(request) {
+      const { dir, f } = about(request);
+      discardProposal(dir, f, request.body?.job);
+      return handlers.backlogItems(request);
+    },
+
+    /** Writes the kept items of a proposal once (PL-528): the rows, the folders, the IDs on the record. */
+    writeBacklogItems(request) {
+      const { body, person } = request;
+      const { dir, f, project, record } = about(request);
+      if (needsFolder(project)) requireOwner(person, 'Only the person running Playout chooses where this backlog is saved.');
+      if (body?.repo !== undefined && typeof body.repo !== 'string') throw bad('Name the folder to write to as "repo", a folder label.');
+      const written = writeProposal(dir, f, body?.job, record, project, { folder: body?.folder, confirm: body?.confirm === true, who: { by: person.name, seat: person.seat }, repo: body?.repo });
+      if (person?.role !== 'owner') delete written.dir;
+      return written;
     },
 
     /** Writes the items picked from a finished proposal (`job`, `picked`: their indexes) into the project's backlog. */
@@ -1864,11 +1922,13 @@ function createApp({ share, deps }) {
         : kept?.n === Number(params.n) ? { result: kept.result, written: kept.written } : null;
       const proposal = job?.result ?? null;
       if (!proposal) throw missing('That proposal is gone. Press Make a backlog again.');
+      // Written from the Backlog step (PL-528) marks only the kept proposal, so it is read too.
+      job.written ??= keptProposal(dir, f, typeof body?.job === 'string' ? body.job : null)?.written ?? null;
       if (job.written) throw conflict(`This proposal is in the backlog already as ${job.written.join(', ')}. Press Make a backlog again for new items.`);
       if (!Array.isArray(body.picked) || !body.picked.every((i) => Number.isInteger(i))) throw bad('Send "picked": the indexes of the proposed items to write.');
       // ponytail: writeBacklog is synchronous, so no second write can start between the check above and this mark.
       if (body.repo !== undefined && typeof body.repo !== 'string') throw bad('Name the folder to write to as "repo", a folder label.');
-      const written = writeBacklog(dir, f, proposal, [...new Set(body.picked)], { folder: body.folder, confirm: body.confirm === true, who: { by: person.name, seat: person.seat }, repo: body.repo });
+      const written = writeBacklog(dir, f, { ...proposal, revision: kept?.revision ?? proposal.revision ?? null }, [...new Set(body.picked)], { folder: body.folder, confirm: body.confirm === true, who: { by: person.name, seat: person.seat }, repo: body.repo, category: itemCategory(about(request).record, 'concept') });
       job.written = written.items.map((x) => x.id);
       markProposalWritten(dir, f, body.job, job.written);
       // Only the owner is told where on this machine it went.
@@ -2214,6 +2274,11 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/concepts/:n/undo`, 'run', 'undoConceptChange'],
     ['POST', `${feature}/concepts/:n/backlog`, 'run', 'conceptBacklog'],
     ['POST', `${feature}/concepts/:n/backlog/write`, 'run', 'writeConceptBacklog'],
+    ['GET', `${feature}/backlog-items`, 'read', 'backlogItems'],
+    ['POST', `${feature}/backlog-items`, 'run', 'proposeBacklogItems'],
+    ['POST', `${feature}/backlog-items/edit`, 'run', 'editBacklogItem'],
+    ['POST', `${feature}/backlog-items/discard`, 'run', 'discardBacklogItems'],
+    ['POST', `${feature}/backlog-items/write`, 'run', 'writeBacklogItems'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['GET', `${feature}/build/work-tree`, 'read', 'workTree'],

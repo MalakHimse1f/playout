@@ -1,7 +1,11 @@
-// Backlog: the slice as work orders, one per scenario. A list like a tracker's, a plan strip over it, the
-// selected order on the right, and two pages of measurement: what the review found and what it all cost.
-// Left: views. Center: the list, Review, or Runs and cost. Right: the slice, one order, or the page's summary.
+// Backlog: where every route ends (PL-528). Its center is one item list: the backlog items proposed from the spec
+// and wireframes, edited, dropped and written once (backlog/items.js), then the written items with each one's work
+// orders inside it, one per scenario, on a list like a tracker's with a plan strip over it. The selected order is on
+// the right, and two pages of measurement: what the review found and what it all cost.
+// Left: views. Center: the item list, Review, or Runs and cost. Right: the item being edited, the slice, one order,
+// or the page's summary.
 
+import { conceptOf } from '/core/concept.js';
 import { layoutMatchesChoices } from '/core/record.js';
 import { renderBacklog } from '/core/render.js';
 import { verdictState } from '/core/verdicts.js';
@@ -14,6 +18,7 @@ import { accept, confirmBuild, confirmReview, exportFiles, gates, handOff, isOwn
 import { featureFiles, recall, remember } from '../backlog/files.js';
 import { copyItem } from '../backlog/handoff.js';
 import { tally } from '../backlog/progress.js';
+import { itemList } from '../backlog/items.js';
 import { backlogList, viewButton } from '../backlog/list.js';
 import { liveJobs } from '../backlog/live.js';
 import { GROUPINGS, VIEWS, backlogModel, buildSet, openOrders, viewById, viewCount, viewLabel, whyNotBuild } from '../backlog/model.js';
@@ -36,7 +41,8 @@ export default {
     const job = state?.job;
     if (isBuildJob(job) || (job?.state === 'running' && job.stage === 'plan')) return 'running';
     const orders = view?.record?.stage?.plan?.orders;
-    if (!orders?.length) return 'empty';
+    // PL-528: items written and no work orders yet: a concept is done here, a feature plans them next.
+    if (!orders?.length) return view?.record?.backlogItems?.length ? (conceptOf(view.record) ? 'done' : 'ready') : 'empty';
     const stateOf = (o) => view.record.orders[o.id]?.state;
     if (orders.some((o) => stateOf(o) === 'question')) return 'needs you';
     // Built is not finished: every scenario needs a verdict, met or accepted (core/verdicts.js).
@@ -54,7 +60,9 @@ export default {
 
     let alive = true;
     // Another step can open a view here: the Spec opens Review after it sends a miss back to a builder.
-    let viewId = viewById(takeJump('backlog')?.view ?? recall(VIEW_KEY)).id;
+    // A concept's Make a backlog opens this step with the concept to propose from (PL-528).
+    const jumped = takeJump('backlog');
+    let viewId = viewById(jumped?.view ?? recall(VIEW_KEY)).id;
     let group = GROUPINGS.some((g) => g.id === recall(GROUP_KEY)) ? recall(GROUP_KEY) : 'state';
     let selected = recall(SEL_KEY);
     let thread = null; // the comment open in the right pane
@@ -74,7 +82,8 @@ export default {
     // ---------- the panes ----------
     const views = h('div.pane-b.bl-views');
     const foot = h('div.pane-f');
-    left.append(h('div.pane-h', h('h2', 'Backlog'), h('p', 'The slice as work orders')), views, foot);
+    const leftSub = h('p', 'The slice as work orders');
+    left.append(h('div.pane-h', h('h2', 'Backlog'), leftSub), views, foot);
     const inner = h('div.bl-in');
     const doc = h('div.doc.bl', inner);
     center.append(doc);
@@ -87,6 +96,17 @@ export default {
     };
 
     const files = featureFiles(p, f, paint);
+    // After Write the written list is read from its top: scrolled up, its heading holding the focus Write had.
+    const onWritten = () => {
+      for (let el = inner; el; el = el.parentElement) if (el.scrollTop) el.scrollTop = 0;
+      const heading = inner.querySelector('h1, h2');
+      if (!heading) return;
+      if (!heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+      heading.focus({ preventScroll: true });
+    };
+    const items = itemList({ projectId: p, featureId: f, frame, onChange: paint, onWritten });
+    // Under the order list, while its orders belong to no backlog item yet: one way to propose them (PL-528).
+    const itemsNote = h('p.bl-warn.bl-it-note', { hidden: true });
     const live = liveJobs({
       projectId: p, featureId: f, state, actions,
       onChange: () => {
@@ -296,6 +316,13 @@ export default {
     // ---------- left: the views ----------
     function paintViews(s) {
       const record = s.view?.record;
+      // A concept plans no work orders here (PL-528): its items are its backlog, so there are no order views to pick.
+      leftSub.textContent = record && conceptOf(record) ? 'The concept as backlog items' : 'The slice as work orders';
+      if (record && conceptOf(record)) {
+        clear(views, h('p.bl-it-side', 'A concept\'s items are built from their folders in the backlog. It has no work orders here.'));
+        clear(foot, h('a.lk', { href: `/p/${encodeURIComponent(p)}/settings` }, 'Project settings'));
+        return;
+      }
       const rv = files.get().review;
       const count = (v) => {
         if (v.id === 'runs') return record?.runs?.length ?? 0;
@@ -422,8 +449,31 @@ export default {
       ];
     }
 
+    // ---------- the item list (PL-528) ----------
+    let itemsPane = '';
+    function paintItems(s) {
+      const fresh = setScreen('items');
+      repaintPage(items.center(), fresh);
+      // Written items with no work orders yet: the pane plans them. Otherwise it edits an item or says where they go.
+      const planNext = items.editing() === null && items.written().length > 0 && items.data.route !== 'concept' && !items.wants(true);
+      const key = planNext ? 'noplan' : `items:${items.key()}`;
+      // An item open for editing keeps what is typed: the pane is drawn again only when it changes.
+      if (key === itemsPane && items.editing() !== null) return;
+      itemsPane = key;
+      paintRight(key, planNext ? noPlanPane(s) : items.pane());
+    }
+    function paintItemsNote(s) {
+      const show = items.unwritten() && items.data.ready && isOwner(s.me);
+      itemsNote.hidden = !show;
+      if (show) {
+        clear(itemsNote, h('b', 'These work orders belong to no backlog item yet. '), 'Propose the items they come from, check them, and write them to the backlog. ',
+          h('button.lk', { type: 'button', onclick: () => items.propose() }, 'Propose items'));
+      }
+    }
+
     function listContext(s, now) {
       return {
+        written: items.written(),
         record: s.view.record, settings: s.project.settings, viewId, group, selected, picked,
         pickedSet: buildSet(model, [...picked]),
         live: now, last: live.last(), preview, providers: s.providers,
@@ -486,6 +536,13 @@ export default {
         }
         return;
       }
+      // PL-528: the item list takes the center while a proposal waits for confirm, or before there are work orders.
+      // A feature with nothing proposed or written proposes its items when the step opens, whether or not its plan ran.
+      if (!(isPlanJob(s.job) && !model)) items.proposeIfDue();
+      if (items.wants(Boolean(model)) && !(isPlanJob(s.job) && !model)) {
+        paintItems(s);
+        return;
+      }
       if (!model) {
         paintNoPlan(s);
         paintRight(isPlanJob(s.job) ? 'planning' : 'noplan', noPlanPane(s));
@@ -502,8 +559,9 @@ export default {
       }
 
       const fresh = setScreen('list');
-      if (fresh) inner.append(list.top, list.banner, strip.el, list.list, list.picks);
+      if (fresh) inner.append(list.top, list.banner, itemsNote, strip.el, list.list, list.picks);
       list.render(model, listContext(s, now));
+      paintItemsNote(s);
       const seat = s.me?.seat;
       strip.update(model, { settings: s.project.settings, live: now?.kind === 'build' ? now : null, selected, canLimit: isOwner(s.me) && seat !== 'product' && !now });
       if (fresh) arrive();
@@ -586,6 +644,8 @@ export default {
 
     // ---------- following the store ----------
     state.select((s) => [s.feature?.record, s.feature?.files], () => files.sync(state.get()));
+    // The item list follows the record: a spec change marks a proposal out of date, a write lists the items.
+    state.select((s) => s.feature?.record?.updated, () => items.load());
     state.select((s) => [s.view, s.project?.settings, s.providers, s.me, s.kits], paint);
     state.select((s) => s.job, (job) => {
       live.adopt();
@@ -605,6 +665,7 @@ export default {
       if (elapsed && job?.started) elapsed.textContent = clock(Date.now() - Date.parse(job.started));
     }, 1000);
 
+    items.load().then(() => { if (alive && jumped?.concept) items.propose(jumped.concept); });
     render();
 
     return () => {

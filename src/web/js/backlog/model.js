@@ -295,6 +295,32 @@ export function groupsOf(model, viewId, by) {
 }
 
 /**
+ * PL-528: the rows of a view grouped by the backlog item they come from, in the order the items were written. An
+ * order builds a scenario of one item; an order that lays a foundation goes with the first item whose orders wait on
+ * it. Orders no item claims are listed last, so none is hidden. An item with no order yet keeps its group, with why.
+ */
+export function itemGroups(model, viewId, written) {
+  const shown = model.items.filter(viewById(viewId).test);
+  const owner = new Map();
+  for (const w of written) for (const x of model.items) if (!owner.has(x.id) && x.order.scenario && (w.scenarios ?? []).includes(x.order.scenario)) owner.set(x.id, w.item);
+  for (const x of model.items) {
+    if (owner.has(x.id)) continue;
+    const first = model.items.find((y) => owner.has(y.id) && (y.order.waits ?? []).includes(x.id));
+    if (first) owner.set(x.id, owner.get(first.id));
+  }
+  const groups = written.map((w) => ({
+    id: `item-${w.item}`,
+    title: `${w.item} ${w.title}`,
+    note: [w.status ?? 'not in the backlog', w.waits?.length ? `waits on ${w.waits.join(', ')}` : null].filter(Boolean).join(' · '),
+    items: shown.filter((x) => owner.get(x.id) === w.item),
+    empty: model.items.some((x) => owner.get(x.id) === w.item) ? 'None in this view.' : 'No work orders yet. Its scenarios are planned when it is the slice being built.',
+  }));
+  const rest = shown.filter((x) => !owner.has(x.id));
+  if (rest.length) groups.push({ id: 'item-none', title: 'In no backlog item', note: 'a scenario no written item builds', items: rest });
+  return groups;
+}
+
+/**
  * Why an order waits for one of its blockers, in words. `file` null means the plan names it:
  * the order's Given is what that order leaves behind.
  */

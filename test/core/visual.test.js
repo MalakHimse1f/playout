@@ -22,7 +22,7 @@ const early = () => {
 
 test('a concept and an app the ground agent judged early get the visual step before Layout; an established app does not', () => {
   const concept = { ...load('habit-record'), brief: { text: 'Start a habit', size: 'concept', concept: { depth: 'shallow', market: false, primary: 'iphone/portrait' } } };
-  assert.deepEqual(R.effectiveSteps(concept, project), ['brief', 'research', 'decide', 'visual', 'layout', 'spec']);
+  assert.deepEqual(R.effectiveSteps(concept, project), ['brief', 'research', 'decide', 'visual', 'layout', 'spec', 'backlog']);
   const steps = R.effectiveSteps(early(), project);
   assert.equal(steps[steps.indexOf('layout') - 1], 'visual');
   const established = load('habit-record');

@@ -500,7 +500,7 @@ export function currentStep(record, project = {}, opts = {}) {
     visual: Boolean(record.visual),
     layout: laidOutThisSlice(record),
     spec: laidOutThisSlice(record) && Boolean(conceptOf(record)),
-    backlog: Boolean(stage.plan),
+    backlog: Boolean(stage.plan) || Boolean(record.backlogItems?.length),
   };
   const steps = effectiveSteps(record, project, opts);
   return steps.findLast((id) => reached[id]) ?? steps[0] ?? 'brief';
@@ -553,7 +553,8 @@ function withVisualStep(record, steps) {
 }
 
 function playbookSteps(record, project = {}, opts = {}) {
-  if (conceptOf(record)) return ['brief', 'research', 'decide', 'layout', 'spec'];
+  // PL-528: a concept ends on the Backlog step too, where its spec becomes backlog items.
+  if (conceptOf(record)) return ['brief', 'research', 'decide', 'layout', 'spec', 'backlog'];
   const playbook = effectivePlaybook(record, project, opts);
   let steps = Array.isArray(playbook.steps) && playbook.steps.length ? [...playbook.steps] : [...DEFAULT_STEPS];
   if (briefMode(record) === 'single') steps = steps.filter((s) => s !== 'scope');
