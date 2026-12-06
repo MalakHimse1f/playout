@@ -41,7 +41,7 @@ export function loadsProjectConfig(provider) {
 export const AGENT_CONFIG_KEY = /^agent-config \S+ sha256:[0-9a-f]{64}$/;
 
 const MAX_FILES = 2000;
-const MAX_BYTES = 16 * 1024 * 1024;
+const MAX_DEPTH = 16;
 const SKIPPED = new Set(['node_modules', '.git']);
 const stat = (file) => fs.statSync(file, { throwIfNoEntry: false });
 
@@ -65,34 +65,40 @@ function holds(dir, inner) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
-/** Every file under a settings folder, by its path inside it, in a fixed order. */
-function filesIn(root) {
-  const found = [];
-  const walk = (dir, rel) => {
-    let names;
-    try { names = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+/**
+ * A hash of every file under a settings folder, by its path inside it and its whole content, in a fixed order. Links
+ * are followed, as an agent loading the folder follows them, each folder once. A folder with more than MAX_FILES files
+ * (or nested deeper than MAX_DEPTH) throws: it is never taken as trusted, rather than trusted on part of it.
+ */
+function folderHash(root) {
+  const hash = crypto.createHash('sha256');
+  const seen = new Set();
+  let files = 0;
+  const walk = (dir, rel, depth) => {
+    const real = fs.realpathSync.native(dir);
+    if (seen.has(real)) return void hash.update(`${rel}\0again\0`);
+    if (depth > MAX_DEPTH) throw new Error(`${rel}: too deep`);
+    seen.add(real);
+    const names = fs.readdirSync(dir, { withFileTypes: true });
     for (const entry of names.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
-      if (found.length >= MAX_FILES || SKIPPED.has(entry.name)) continue;
+      if (SKIPPED.has(entry.name)) continue;
       const inner = rel ? `${rel}/${entry.name}` : entry.name;
-      if (entry.isDirectory()) walk(path.join(dir, entry.name), inner);
-      else if (entry.isFile()) found.push(inner);
+      const at = path.join(dir, entry.name);
+      const kind = entry.isSymbolicLink() ? stat(at) : entry;
+      if (!kind) continue; // a link to nothing loads nothing
+      if (kind.isDirectory()) walk(at, inner, depth + 1);
+      else if (kind.isFile()) {
+        if ((files += 1) > MAX_FILES) throw new Error(`more than ${MAX_FILES} files`);
+        const content = fs.readFileSync(at);
+        hash.update(`${inner}\0${content.length}\0`).update(content);
+      }
     }
   };
-  walk(root, '');
-  return found;
-}
-
-function hashOf(file, isDir) {
-  const hash = crypto.createHash('sha256');
-  if (!isDir) return hash.update(fs.readFileSync(file)).digest('hex');
-  let bytes = 0;
-  for (const rel of filesIn(file)) {
-    const content = bytes < MAX_BYTES ? fs.readFileSync(path.join(file, rel)) : Buffer.alloc(0);
-    bytes += content.length;
-    hash.update(`${rel}\0${content.length}\0`).update(content);
-  }
+  walk(root, '', 0);
   return hash.digest('hex');
 }
+
+const hashOf = (file, isDir) => (isDir ? folderHash(file) : crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'));
 
 /**
  * The agent settings an agent working in these folders would see, in them and above them up to their repository's

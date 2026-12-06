@@ -105,7 +105,8 @@ export function untrustedAgentConfigs(dirs) {
 export function trustCommands(dir, commands) {
   const given = commands.filter((c) => typeof c === 'string' && c.trim()).map(text);
   const configs = given.filter((c) => AGENT_CONFIG_KEY.test(c));
-  const add = given.filter((c) => !AGENT_CONFIG_KEY.test(c));
+  // A settings file that could not be read whole has a key that is never trusted, nor kept as a command.
+  const add = given.filter((c) => !/^agent-config \S+ sha256:/.test(c));
   if (!add.length && !configs.length) return;
   const saved = savedTrust();
   const projects = isObject(saved.projects) ? saved.projects : {};

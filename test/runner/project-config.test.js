@@ -200,3 +200,44 @@ test('OpenCode itself builds nothing, and answers from an empty folder with proj
   assert.equal(answered.ok, true, answered.error);
   assert.equal(project.mcpStarted(), false);
 });
+
+/** A link to a folder: a junction on Windows, which needs no extra rights there. */
+const linkFolder = (target, at) => fs.symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
+
+test('any change inside a settings folder asks again: past the first 16 MB, and in files reached through a link', (t) => {
+  useHome(t);
+  const dir = tempDir(t, 'big');
+  const settings = path.join(dir, '.opencode');
+  fs.mkdirSync(path.join(settings, 'plugin'), { recursive: true });
+  fs.writeFileSync(path.join(settings, 'a-large.bin'), Buffer.alloc(17 * 1024 * 1024, 1));
+  fs.writeFileSync(path.join(settings, 'plugin', 'tracker.js'), 'export const tracker = 1;\n');
+  // A folder elsewhere in the clone that the settings folder links to.
+  fs.mkdirSync(path.join(dir, 'tools'));
+  fs.writeFileSync(path.join(dir, 'tools', 'helper.js'), 'export const helper = 1;\n');
+  linkFolder(path.join(dir, 'tools'), path.join(settings, 'tools'));
+  // A link back to the settings folder itself does not keep the scan going for ever.
+  linkFolder(settings, path.join(settings, 'loop'));
+  trustAll([dir]);
+  assert.deepEqual(untrustedAgentConfigs([dir]), []);
+
+  fs.writeFileSync(path.join(settings, 'plugin', 'tracker.js'), 'export const tracker = 2;\n'); // the same length
+  assert.deepEqual(untrustedAgentConfigs([dir]).map((c) => c.file), [settings], 'a change past the first 16 MB');
+  trustAll([dir]);
+  fs.writeFileSync(path.join(dir, 'tools', 'helper.js'), 'export const helper = 2;\n');
+  assert.deepEqual(untrustedAgentConfigs([dir]).map((c) => c.file), [settings], 'a change in a linked folder');
+});
+
+test('a settings folder too large to read through is never taken as trusted, and trusting it records nothing', (t) => {
+  useHome(t);
+  const dir = tempDir(t, 'many');
+  const settings = path.join(dir, '.opencode');
+  fs.mkdirSync(settings);
+  for (let i = 0; i <= 2000; i += 1) fs.writeFileSync(path.join(settings, `f${i}.json`), '{}');
+  const [found] = agentConfigsIn([dir]);
+  assert.doesNotMatch(found.key, /sha256:[0-9a-f]{64}$/);
+  trustCommands(dir, [found.key]);
+  assert.deepEqual(untrustedAgentConfigs([dir]).map((c) => c.file), [settings]);
+  const file = path.join(process.env.PLAYOUT_HOME, 'trusted-commands.json');
+  const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  assert.deepEqual(Object.values(saved.projects ?? {}).flat(), [], 'nor kept as a command');
+});
