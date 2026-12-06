@@ -22,7 +22,7 @@ function keyIn(text) {
 
 function cover(kind, label, ...content) {
   showing = kind;
-  document.querySelector('.toasts')?.replaceChildren();
+  for (const t of document.querySelectorAll('.toasts > :not(.keep)')) t.remove(); // words kept from a closed field stay
   const box = h('div.dlg.join', { attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': label } }, content);
   // .dlg-scrim also holds back the app's keyboard shortcuts.
   const next = h(`div.dlg-scrim.join-scrim.is-${kind}`, box);

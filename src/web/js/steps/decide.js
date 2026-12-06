@@ -30,6 +30,7 @@ import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
 import { createLinked } from '../decide/linked.js';
 import { pathWarning } from '../path-warn.js';
+import { keepWords } from '../live.js';
 
 const STAGES = ['facts', 'decisions'];
 const running = (state, stages = STAGES) => state?.job?.state === 'running' && stages.includes(state.job.stage);
@@ -184,9 +185,6 @@ export default {
       const moved = prev[0] !== m || (m === 'decision' && prev[2] !== ui.decisionId) || (m === 'facts' && prev[1] !== String(ui.factId ?? '')) || (m === 'given' && prev[9] !== String(ui.givenId));
       canvasKey = key;
       const keep = { top: canvas.scrollTop, left: canvas.scrollLeft };
-      // A repaint rebuilds the cards: the words being written come back from their draft, and so do focus and caret.
-      const field = document.activeElement?.matches?.('.dc-own-field') ? document.activeElement : null;
-      const caret = field ? [field.selectionStart, field.selectionEnd] : null;
       const shown = !moved ? current?.entries : null;
       const hadGhost = Boolean(current?.ghost);
       current?.player.destroy();
@@ -208,8 +206,14 @@ export default {
       if (m === 'linked') { clear(wrap, linked.card(ui.linked)); return; }
       if (m === 'decision') {
         const d = decisionById(ui.decisionId);
-        current = decisionCanvas(env, d, { canvas, height: frameHeight(), avail: canvas.clientWidth, onPlayback: (on) => { skipButton.hidden = !on; } });
-        clear(wrap, current.el);
+        const build = () => {
+          current = decisionCanvas(env, d, { canvas, height: frameHeight(), avail: canvas.clientWidth, onPlayback: (on) => { skipButton.hidden = !on; } });
+          clear(wrap, current.el);
+        };
+        // The same decision drawn again: the words being written, focus and caret come back as on every repaint
+        // (keepWords); the canvas keeps its own scroll.
+        if (moved) build();
+        else keepWords(build);
         const freshDraft = shown && current.entries.find((entry) => entry.thread && !shown.some((item) => item.key === entry.key));
         if (moved) {
           canvas.scrollTop = 0; canvas.scrollLeft = 0;
@@ -217,8 +221,6 @@ export default {
         } else {
           canvas.scrollTop = keep.top; canvas.scrollLeft = keep.left;
           requestAnimationFrame(() => current?.wires());
-          const again = caret && wrap.querySelector('.dc-own-field');
-          if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(...caret); }
           if (freshDraft) {
             ui.sel = freshDraft.key;
             current.player.play(freshDraft.key);

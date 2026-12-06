@@ -378,12 +378,16 @@ function listen(project, feature) {
     },
     job: (data) => {
       if (!project) return; // home hears every project's jobs, and shows none
-      const f = state.feature;
-      if (data.feature && f && data.feature !== f.id) return;
-      const was = state.job;
-      const job = trackJob(was, data, settingsOf(state));
-      keepPlace(() => set({ job }));
-      if (was?.state === 'running' && job.state !== 'running') liveRefresh('feature');
+      // Worked out as it is applied: keepPlace waits for a word being composed, and each update heard meanwhile builds
+      // on the one before it.
+      keepPlace(() => {
+        const f = state.feature;
+        if (data.feature && f && data.feature !== f.id) return;
+        const was = state.job;
+        const job = trackJob(was, data, settingsOf(state));
+        set({ job });
+        if (was?.state === 'running' && job.state !== 'running') liveRefresh('feature');
+      });
     },
     activity: (data) => set({ activity: merge(state.activity, data) }), // every agent job, for the top bar (PL-216)
     presence: (data) => {
