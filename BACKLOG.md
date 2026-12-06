@@ -65,7 +65,6 @@ Open work on the Playout web app.
 | [PL-174](work/PL-174/) | The phone toast stack can still cover the Ask card or the top bar | UI/UX | Bug | Queued |
 | [PL-176](work/PL-176/) | Small buttons are under the touch size outside the Backlog sheet | UI/UX | Bug | Queued |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | UI/UX | Bug | Queued |
-| [PL-229](work/PL-229/) | Agent activity is two UIs for one thing, Stop runs off the edge, and loose ends remain | UI/UX | Bug | Queued |
 | [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | UI/UX | Bug | Queued |
 | [PL-234](work/PL-234/) | Make a demo loose ends: canned text on fields, a long way back, shared tab ids and old prototypes | UI/UX | Bug | Queued |
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
