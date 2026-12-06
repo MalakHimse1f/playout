@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-258](work/PL-258/) | Slice 1's review shows as the current review in slice 2 | Serious bugs | Bug | Queued |
 | [PL-265](work/PL-265/) | After the next round starts, the project page shows Layout for a slice not laid out again | Serious bugs | Bug | Queued |
 | [PL-129](work/PL-129/) | Inserting a list item flags existing layout problems as new | Serious bugs | Bug | Queued |
 | [PL-130](work/PL-130/) | Reloading the profile view drops focus and typed corrections | Serious bugs | Bug | Queued |
@@ -54,6 +53,7 @@ Open work on the Playout web app.
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
 | [PL-261](work/PL-261/) | The Runs and cost link under Measured so far hides under the sticky Build button | UI/UX | Bug | Queued |
 | [PL-267](work/PL-267/) | Project page step dots and feature rows say nothing to screen readers | UI/UX | Bug | Queued |
+| [PL-270](work/PL-270/) | Open slice 1's review shows raw JSON | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -79,6 +79,8 @@ Open work on the Playout web app.
 | [PL-262](work/PL-262/) | Opening a feature can land on a different step than the project page shows | Moderate bugs | Bug | Queued |
 | [PL-264](work/PL-264/) | One unreadable feature record breaks the whole project page | Moderate bugs | Bug | Queued |
 | [PL-266](work/PL-266/) | A feature that is not a concept never shows Spec as its current step | Moderate bugs | Bug | Queued |
+| [PL-268](work/PL-268/) | Slice 2's first review overwrites slice 1's review file | Moderate bugs | Bug | Queued |
+| [PL-269](work/PL-269/) | A work order's hand-off quotes an earlier slice's build of the same order | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
