@@ -162,6 +162,18 @@ test('a feature decision whose backlog link names no item ID, no D-NN or a missi
   assert.match(read('decide/linked.js'), /const itemOf = \(repo, id\) => items\.find\(\(item\) => item\.repo === repo && item\.id === id\);/);
 });
 
+// PL-166: the Note of a D-NN answer is the file's: Decide shows it on the chosen option, with no field to change it here.
+test('a choice its linked D-NN answers shows the file\'s note read only, never in a note field Playout would refuse', () => {
+  const decide = fs.readFileSync(new URL('../../src/web/js/steps/decide.js', import.meta.url), 'utf8');
+  const section = /function noteSection\(d, o, chosen, how\) \{([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  const fromFile = section.indexOf('if (chosen && now?.from)');
+  assert.ok(fromFile > 0 && fromFile < section.indexOf("h('textarea.ta.dc-note-field'"), 'answered by the file: decided before any note field is drawn');
+  const branch = section.slice(fromFile, section.indexOf('\n      }', fromFile));
+  assert.match(branch, /now\.note \? h\('div\.sec'/, 'the file\'s note, when it has one');
+  assert.match(branch, /`Written in \$\{now\.from\.item\} \$\{now\.from\.decision\}\. Change it there; it travels with the choice into the spec\.`/);
+  assert.doesNotMatch(branch, /textarea|saveNote|button/, 'nothing here changes it');
+});
+
 // PL-109: a decision is linked by hand to an Open, unlinked D-NN of the feature's own item, and unlinked.
 test('a decision card offers a link to an Open backlog question of the feature\'s item, and an Unlink once linked', () => {
   const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');

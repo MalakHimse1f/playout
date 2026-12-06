@@ -773,6 +773,11 @@ export default {
     function noteSection(d, o, chosen, how) {
       if (how.kind !== 'choose') return null;
       const now = record().choices[d.id] ?? null;
+      // A choice its linked D-NN answers keeps its note in that file (PL-166): shown here, changed only there.
+      if (chosen && now?.from) {
+        return now.note ? h('div.sec', { style: { '--d': 2 } }, h('h4', 'Note'), h('p', now.note),
+          h('div.dc-note-f', h('small', `Written in ${now.from.item} ${now.from.decision}. Change it there; it travels with the choice into the spec.`))) : null;
+      }
       const saved = chosen ? now?.note ?? '' : '';
       const key = `${d.id}/note/${o.id}`;
       const kept = readDraft(frame, key);
