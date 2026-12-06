@@ -14,6 +14,12 @@ Found by the PL-135 review (2026-12-05). Slice 1's `review.json` stays in place 
 
 Every place that shows a review shows the current slice's review, or none when the current slice has not been reviewed; slice 1's review stays reachable as history.
 
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): a stored review is the current slice's when it was made at or after the current round started (its `at` against the round start, `inSlice` in src/core/sizing.js). One helper, `sliceReview` in src/core/verdicts.js, decides it; the Backlog's file cache (src/web/js/backlog/files.js) and a work order's hand-off read the review through it. No slice number is added to review.json, so reviews written before this change are told apart the same way. A review with no time is not counted as a later slice's.
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): slice 1's review.json stays where it is. While slice 2 has no review, the Review page's "Not reviewed yet" box ends with one line, "Slice 1 was reviewed <when>. Open slice 1's review", which opens the kept file in a new tab. Once slice 2 is reviewed, its review is the one shown, and slice 1's verdicts stay in the record with slice 1 (`pastSlices`).
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): a work order's hand-off for an agent in slice 2 also leaves out slice 1's review: no "Last review of the feature" line, and no path to it under the files.
+
 ## Definition of done
 
 ```gherkin
