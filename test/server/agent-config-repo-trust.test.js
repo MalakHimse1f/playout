@@ -65,4 +65,13 @@ test('A\'s trust holds in A\'s work trees, and not in a folder copied or cloned 
   const copied = path.join(trees, 'copy');
   fs.cpSync(dir, copied, { recursive: true });
   assert.deepEqual(untrustedAgentConfigs([copied]).map((c) => c.file), [path.join(copied, 'opencode.json')], 'and so is a copy of A\'s folder');
+
+  // A folder unpacked from an archive can bring a .git file of its own naming A's Git folder, or one of A's work
+  // trees': git never wrote it, A's work trees do not name it back, so it is not A.
+  for (const [label, gitdir] of [['A\'s Git folder', path.join(dir, '.git')], ['a work tree\'s Git folder', path.join(dir, '.git', 'worktrees', 'feature')]]) {
+    const unpacked = fs.mkdtempSync(path.join(trees, 'unpacked-'));
+    fs.copyFileSync(path.join(dir, 'opencode.json'), path.join(unpacked, 'opencode.json'));
+    fs.writeFileSync(path.join(unpacked, '.git'), `gitdir: ${gitdir}\n`);
+    assert.deepEqual(untrustedAgentConfigs([unpacked]).map((c) => c.file), [path.join(unpacked, 'opencode.json')], label);
+  }
 });
