@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-170](work/PL-170/) | A single decisions run can redo Ground while facts wait for people | Serious bugs | Bug | Queued |
 | [PL-171](work/PL-171/) | The Platforms answer can't be changed from its card | Serious bugs | Bug | Queued |
 | [PL-172](work/PL-172/) | Decisions added later can't be linked to backlog questions | Serious bugs | Bug | Queued |
 | [PL-177](work/PL-177/) | Gap children's pinned parent references don't show outside the stop | Serious bugs | Bug | Queued |
@@ -58,6 +57,8 @@ Open work on the Playout web app.
 | [PL-362](work/PL-362/) | Opening a question file from Decide's note drops keyboard focus | UI/UX | Bug | Queued |
 | [PL-363](work/PL-363/) | While a scenario plays, the first key press on any Decide button only skips the playback | UI/UX | Bug | Queued |
 | [PL-367](work/PL-367/) | The out-of-date orders note gives wrong advice for dropped orders and to visitors | UI/UX | Bug | Queued |
+| [PL-370](work/PL-370/) | The waiting note tells app users to run with --auto and Agent activity doesn't say why it waits | UI/UX | Bug | Queued |
+| [PL-371](work/PL-371/) | A longer Agent activity label folds the step tabs into the picker at 1440 px | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -205,6 +206,9 @@ Open work on the Playout web app.
 | [PL-366](work/PL-366/) | Plain words for EPERM say read-only when Windows means the file is locked | Minor bugs | Bug | Queued |
 | [PL-368](work/PL-368/) | Out-of-date order notes repeat in the log, give one reason for many files, and stay after the orders are cleared | Minor bugs | Bug | Queued |
 | [PL-369](work/PL-369/) | Playout's own bookkeeping files are counted as exported files and served as feature files | Minor bugs | Bug | Queued |
+| [PL-372](work/PL-372/) | The Research tab keeps its done tick while Ground is out of date | Minor bugs | Bug | Queued |
+| [PL-373](work/PL-373/) | A finished job marks every planned stage done, even stages it only waited before | Minor bugs | Bug | Queued |
+| [PL-374](work/PL-374/) | The Brief wires replay their animation once when the board settles after load | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
