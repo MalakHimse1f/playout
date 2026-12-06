@@ -24,6 +24,8 @@ Open work on the Playout web app.
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-510](work/PL-510/) | While a run is in progress the top bar calls it "Research" but Agent activity says "Researching" | UI/UX | Bug | Queued |
+| [PL-511](work/PL-511/) | A run that ran stages and then waited says "Ground to Facts done" in the top bar while Agent activity says it waits | UI/UX | Bug | Queued |
 | [PL-505](work/PL-505/) | The concept waiting line points people at Redraw decisions, which shows only to the lead and product seats | UI/UX | Bug | Queued |
 | [PL-501](work/PL-501/) | On the home and project bars the Agent activity title is still cut mid-word | UI/UX | Bug | Queued |
 | [PL-500](work/PL-500/) | At 1280 px the step tabs fold into the picker even with nothing running | UI/UX | Bug | Queued |
@@ -97,7 +99,6 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
 | [PL-487](work/PL-487/) | Agent activity opened from a replaced top bar loses focus on Escape and closes on resize | Moderate bugs | Bug | Queued |
-| [PL-236](work/PL-236/) | An ended run in Agent activity is named after its last stage, "Writing the outputs" | Moderate bugs | Bug | Queued |
 | [PL-239](work/PL-239/) | Agent activity can name the wrong agent for a job with no stage line | Moderate bugs | Bug | Queued |
 | [PL-240](work/PL-240/) | An ask counts as answered by an exception granted for another slice | Moderate bugs | Bug | Queued |
 | [PL-248](work/PL-248/) | Outcomes loses the Limit exceptions tile once any agent spend is recorded | Moderate bugs | Bug | Queued |
@@ -219,6 +220,10 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-509](work/PL-509/) | While research runs, its Agent activity line shows the start-up note instead of what the agent is doing | Minor bugs | Bug | Queued |
+| [PL-512](work/PL-512/) | The open feature's failed run row capitalizes the error and shows only the last one, unlike the server's row | Minor bugs | Bug | Queued |
+| [PL-513](work/PL-513/) | A finished run whose stages the playbook all skipped is named just "Run" in Agent activity | Minor bugs | Bug | Queued |
+| [PL-514](work/PL-514/) | The open feature's ended run row says how long it took while other ended rows say how long ago | Minor bugs | Bug | Queued |
 | [PL-507](work/PL-507/) | The command line suggests --auto for the facts and decisions waits without saying what it accepts unreviewed | Minor bugs | Bug | Queued |
 | [PL-504](work/PL-504/) | A waiting run's Open link in Agent activity goes to the feature, not the step where people can act | Minor bugs | Bug | Queued |
 | [PL-503](work/PL-503/) | At 360 px the bar still gets a width limit for the Agent activity title while the title is hidden | Minor bugs | Bug | Queued |
