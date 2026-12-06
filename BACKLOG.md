@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-171](work/PL-171/) | The Platforms answer can't be changed from its card | Serious bugs | Bug | Queued |
 | [PL-172](work/PL-172/) | Decisions added later can't be linked to backlog questions | Serious bugs | Bug | Queued |
 | [PL-177](work/PL-177/) | Gap children's pinned parent references don't show outside the stop | Serious bugs | Bug | Queued |
 | [PL-209](work/PL-209/) | A concept change killed mid-swap leaves a mixed concept, and a stray .next/ can be committed | Serious bugs | Bug | Queued |
@@ -59,6 +58,10 @@ Open work on the Playout web app.
 | [PL-367](work/PL-367/) | The out-of-date orders note gives wrong advice for dropped orders and to visitors | UI/UX | Bug | Queued |
 | [PL-370](work/PL-370/) | The waiting note tells app users to run with --auto and Agent activity doesn't say why it waits | UI/UX | Bug | Queued |
 | [PL-371](work/PL-371/) | A longer Agent activity label folds the step tabs into the picker at 1440 px | UI/UX | Bug | Queued |
+| [PL-375](work/PL-375/) | The Platforms fact can't be deferred with I don't know yet | UI/UX | Bug | Queued |
+| [PL-376](work/PL-376/) | Platforms reads as the answer in some places and as the devices in others | UI/UX | Bug | Queued |
+| [PL-378](work/PL-378/) | Picking a Platforms answer doesn't show what it would set | UI/UX | Bug | Queued |
+| [PL-379](work/PL-379/) | At 360 px the floating zoom bar covers the lower part of an open fact card | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -126,6 +129,8 @@ Open work on the Playout web app.
 | [PL-359](work/PL-359/) | A crash between writing record.json and its question file is not replayed on startup | Moderate bugs | Bug | Queued |
 | [PL-360](work/PL-360/) | After adding the Custom answers line Decide says the file was changed since Playout wrote it | Moderate bugs | Bug | Queued |
 | [PL-364](work/PL-364/) | Another export file that can't be written still stops the whole rebuild | Moderate bugs | Bug | Queued |
+| [PL-377](work/PL-377/) | There is no way back to devices that follow the Platforms answer | Moderate bugs | Bug | Queued |
+| [PL-380](work/PL-380/) | A Platforms answer with no targets effect never shows the note when the devices differ | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -209,6 +214,8 @@ Open work on the Playout web app.
 | [PL-372](work/PL-372/) | The Research tab keeps its done tick while Ground is out of date | Minor bugs | Bug | Queued |
 | [PL-373](work/PL-373/) | A finished job marks every planned stage done, even stages it only waited before | Minor bugs | Bug | Queued |
 | [PL-374](work/PL-374/) | The Brief wires replay their animation once when the board settles after load | Minor bugs | Bug | Queued |
+| [PL-381](work/PL-381/) | After Confirm or Change to this answer, focus drops to the page on every fact card | Minor bugs | Bug | Queued |
+| [PL-382](work/PL-382/) | A number key above a fact card's answer count switches step | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
