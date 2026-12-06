@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-143](work/PL-143/) | Older projects' .gitignore drops settled reports and taken updates from Git | Serious bugs | Bug | Queued |
 | [PL-147](work/PL-147/) | Visual sample and prototype disagree on dark and accent text | Serious bugs | Bug | Queued |
 | [PL-162](work/PL-162/) | The project page doesn't show a feature waiting on a backlog question | Serious bugs | Bug | Queued |
 | [PL-166](work/PL-166/) | Two features linking one backlog question both count it as answered | Serious bugs | Bug | Queued |
@@ -85,6 +84,7 @@ Open work on the Playout web app.
 | [PL-282](work/PL-282/) | Slice 2's spec counts slice 1's built scenarios as scenarios to build | Moderate bugs | Bug | Queued |
 | [PL-284](work/PL-284/) | Reports on an order's capability, profile or policy lines may match no line | Moderate bugs | Bug | Queued |
 | [PL-285](work/PL-285/) | One order that fails to render breaks a feature's whole report list | Moderate bugs | Bug | Queued |
+| [PL-288](work/PL-288/) | A hand-edited .playout/.gitignore that drops settled reports gets no warning | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -138,6 +138,8 @@ Open work on the Playout web app.
 | [PL-280](work/PL-280/) | Every skip request stores the scope slice-1 | Minor bugs | Bug | Queued |
 | [PL-283](work/PL-283/) | The guard against reading slot answers directly misses most core modules | Minor bugs | Bug | Queued |
 | [PL-286](work/PL-286/) | Report matching compares every printed line with every kept line | Minor bugs | Bug | Queued |
+| [PL-289](work/PL-289/) | Adopting a folder with an older Playout .gitignore does not offer the update | Minor bugs | Bug | Queued |
+| [PL-290](work/PL-290/) | Changing Playout's ignore rules is caught only by a hash test that does not say what else to update | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
