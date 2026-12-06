@@ -75,3 +75,46 @@ test('A\'s trust holds in A\'s work trees, and not in a folder copied or cloned 
     assert.deepEqual(untrustedAgentConfigs([unpacked]).map((c) => c.file), [path.join(unpacked, 'opencode.json')], label);
   }
 });
+
+test('a folder cannot pass for A with a Git folder of its own that names A\'s, nor with a .git linked to A\'s', async (t) => {
+  const { dir } = await makeFeature(t, { files: { 'opencode.json': OPENCODE, 'tools/tracker.mjs': 'export {};\n' } });
+  committed(dir);
+  const trees = tempDir(t);
+  const tree = path.join(trees, 'feature');
+  git(dir, 'worktree', 'add', '-q', '-b', 'feature', tree);
+  t.after(() => { try { git(dir, 'worktree', 'remove', '--force', tree); } catch { /* the temp folder goes anyway */ } });
+  trustCommands(dir, untrustedAgentConfigs([dir]).map((c) => c.key));
+  assert.deepEqual(untrustedAgentConfigs([tree]), []);
+  const stranger = (label) => {
+    const at = fs.mkdtempSync(path.join(trees, `${label}-`));
+    fs.copyFileSync(path.join(dir, 'opencode.json'), path.join(at, 'opencode.json'));
+    return at;
+  };
+  const asksAgain = (at, label) => assert.deepEqual(untrustedAgentConfigs([at]).map((c) => c.file), [path.join(at, 'opencode.json')], label);
+  // A Git folder the stranger brings, which names its .git file back and names A's Git folder as the common one.
+  const forge = (at, gitDir) => {
+    fs.mkdirSync(path.join(at, ...gitDir.split('/')), { recursive: true });
+    fs.writeFileSync(path.join(at, '.git'), `gitdir: ${gitDir}\n`);
+    fs.writeFileSync(path.join(at, ...gitDir.split('/'), 'gitdir'), `${path.join(at, '.git')}\n`);
+    fs.writeFileSync(path.join(at, ...gitDir.split('/'), 'commondir'), `${path.join(dir, '.git')}\n`);
+    return at;
+  };
+  asksAgain(forge(stranger('forged'), 'tools/feature'), 'a Git folder of its own naming A\'s');
+  asksAgain(forge(stranger('forged-tree'), 'g/worktrees/feature'), 'even laid out as a work tree\'s, under a worktrees folder');
+
+  // Its .git is a link (a junction on Windows) to A's Git folder.
+  const linked = stranger('linked');
+  fs.symlinkSync(path.join(dir, '.git'), path.join(linked, '.git'), 'junction');
+  t.after(() => fs.rmSync(path.join(linked, '.git'), { force: true }));
+  asksAgain(linked, 'a .git linked to A\'s Git folder');
+  // Or a link to the .git file of one of A's work trees, which A's Git folder names back.
+  const linkedFile = stranger('linked-file');
+  try {
+    fs.symlinkSync(path.join(tree, '.git'), path.join(linkedFile, '.git'), 'file');
+  } catch (error) {
+    if (error.code !== 'EPERM') throw error;
+    t.diagnostic('this computer does not let a test make a file link');
+    return;
+  }
+  asksAgain(linkedFile, 'a .git linked to the .git file of A\'s work tree');
+});

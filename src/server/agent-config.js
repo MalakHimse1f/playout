@@ -79,18 +79,25 @@ const canonical = (dir) => {
  * The repository whose top is `top`, named by its Git folder. A work tree's .git file names a Git folder of its own,
  * whose "commondir" names the repository's, so every work tree of a repository is that repository; a clone, or a copy
  * of the folder, has a Git folder of its own. A .git file counts only when that Git folder names this .git file back,
- * as git keeps it for each work tree: a folder unpacked from an archive could bring a .git file naming another
- * repository's. Any other is the folder's own (a submodule's too). Read from the files, without starting git.
+ * as git keeps it for each work tree, from inside the "worktrees" folder of the repository's Git folder, where a
+ * folder that is not the repository cannot write: a folder unpacked from an archive could bring a .git file naming
+ * another repository's, or a Git folder of its own naming another repository's as its common one. A .git that is a
+ * link (a junction too) is never followed, so a folder cannot borrow another repository's Git folder or work tree.
+ * Any other is the folder's own (a submodule's too). Read from the files, without starting git.
  */
 function repositoryOf(top) {
   const dotGit = path.join(top, '.git');
-  if (stat(dotGit)?.isDirectory()) return canonical(dotGit);
+  const own = canonical(top);
+  const info = fs.lstatSync(dotGit, { throwIfNoEntry: false });
+  if (!info || info.isSymbolicLink()) return own;
+  if (info.isDirectory()) return canonical(dotGit);
   try {
     const gitDir = path.resolve(top, /^gitdir:\s*(.+?)\s*$/m.exec(fs.readFileSync(dotGit, 'utf8'))[1]);
     const back = path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'gitdir'), 'utf8').trim());
-    if (canonical(back) !== canonical(dotGit)) return canonical(top);
-    return canonical(path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()));
-  } catch { return canonical(top); }
+    if (canonical(back) !== canonical(dotGit)) return own;
+    const common = canonical(path.resolve(gitDir, fs.readFileSync(path.join(gitDir, 'commondir'), 'utf8').trim()));
+    return path.dirname(canonical(gitDir)) === path.join(common, 'worktrees') ? common : own;
+  } catch { return own; }
 }
 
 /** Whether `dir` is `inner` or a folder above it. */
