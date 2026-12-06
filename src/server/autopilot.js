@@ -25,6 +25,11 @@ export const autopilotDir = (projectDir, featureId) => path.join(featureDir(proj
 export const DRAWING = '.drawing';
 /** Where the last run's concepts wait while the new ones are swapped in, until the swap is through. */
 const REPLACED = '.replaced';
+/**
+ * PL-396: the Playout process running the run ({ pid, host, started }), only while it runs. A dot file, so local-only
+ * and never tracked: run.json is a tracked file and holds no machine facts (docs/REPOSITORY-FORMAT.md section 5).
+ */
+const RUNNING = '.running.json';
 
 const RF = { recursive: true, force: true };
 const has = (file) => Boolean(fs.lstatSync(file, { throwIfNoEntry: false }));
@@ -53,26 +58,28 @@ function liveKey(dir) {
 }
 
 /**
- * PL-396: whether the run in `dir` may still be going on. This process knows its own runs. A run.json that says running
- * names the process running it (`by`): one on this machine goes on while that process is alive, and one on another
- * machine cannot be told, so it counts as going on. A run that names no process (written before runs named theirs), or
- * names this process, which does not run it, ended when its Playout did.
+ * PL-396: whether the run in `dir` may still be going on. This process knows its own runs. A run that says running is
+ * named in .running.json by the process running it: one on this machine goes on while that process is alive, and one on
+ * another machine cannot be told, so it counts as going on. A run that names no process (written before runs named
+ * theirs, or a clone made while it ran, the file being local-only), or names this process, which does not run it, ended
+ * when its Playout did.
  */
 function goingOn(dir, run) {
   if (live.has(liveKey(dir))) return true;
-  if (run?.state !== 'running' || !run.by || typeof run.by !== 'object') return false;
-  if (run.by.host !== os.hostname()) return true;
-  return Number.isInteger(run.by.pid) && run.by.pid !== process.pid && processAlive(run.by.pid);
+  if (run?.state !== 'running') return false;
+  let by = null;
+  try { by = readJson(writeTarget(dir, path.join(dir, RUNNING)), null); } catch { /* unreadable: names no process */ }
+  if (!by || typeof by !== 'object') return false;
+  if (by.host !== os.hostname()) return true;
+  return Number.isInteger(by.pid) && by.pid !== process.pid && processAlive(by.pid);
 }
 
 /** PL-396: a run its Playout left running is marked stopped, saying so plainly and what stayed on the canvas. */
 function stopLeftRun(dir, file, run) {
   const concepts = path.join(dir, 'concepts');
   const kept = fs.existsSync(concepts) && fs.readdirSync(concepts).some((n) => /^[1-3]$/.test(n) && fs.existsSync(path.join(concepts, n, 'concept.json')));
-  const ended = { ...run };
-  delete ended.by; // only a running run names its process
   writeJson(file, {
-    ...ended, state: 'stopped', finished: now(), now: [],
+    ...run, state: 'stopped', finished: now(), now: [],
     steps: (Array.isArray(run.steps) ? run.steps : []).map((s) => (s?.state === 'running' ? { ...s, state: 'stopped' } : s)),
     note: `Playout stopped while this run was going. ${kept ? 'The concepts on the canvas are kept.' : 'No concepts were kept.'}`,
   });
@@ -90,6 +97,7 @@ export function settleRun(dir) {
   let run = null;
   try { run = readJson(file, null); } catch { /* an unreadable run.json is not a run to mark */ }
   if (goingOn(dir, run)) return null;
+  fs.rmSync(writeTarget(dir, path.join(dir, RUNNING)), { force: true }); // a run that is not going on names no process
   const outcome = settleReplaced(dir);
   const drawing = writeTarget(dir, path.join(dir, DRAWING));
   const cleared = has(drawing);
@@ -173,8 +181,7 @@ export async function runAutopilot(ctx) {
   // The toolbox as the project set it (PL-183): what is on, plus the person's own; App Store reviews only for iOS.
   const ios = shipsToIos(featureTargetIds(record, ctx.project.settings));
   const tools = runTools({ web: lookup.mode === 'web', ios, choices: ctx.project.settings.autopilot });
-  // PL-396: while it runs, run.json names this process, so a later start can tell a run that is going on from one left.
-  const run = { state: 'running', started: now(), finished: null, tools: tools.map((t) => t.id), now: [], steps: [], assumptions: [], by: { pid: process.pid, host: os.hostname() } };
+  const run = { state: 'running', started: now(), finished: null, tools: tools.map((t) => t.id), now: [], steps: [], assumptions: [] };
   const asks = [];
   const stopped = () => Boolean(ctx.signal?.aborted);
   const core = await useCore(ctx);
@@ -235,16 +242,22 @@ export async function runAutopilot(ctx) {
     run.state = state;
     run.finished = now();
     run.now = [];
-    delete run.by;
-    live.delete(liveKey(dir));
     if (error) run.error = error;
     for (const step of run.steps) if (step.state === 'running') step.state = state === 'stopped' ? 'stopped' : 'failed';
     save(state === 'done' ? 'Autopilot finished' : state === 'stopped' ? 'Autopilot stopped' : error);
+    unmark();
     const entry = recordRun(ctx, { stage: 'autopilot', started, asks: asks.length ? asks : [{ ...researchRoute, ok: false, errors: [], tries: 0 }], ok: state === 'done', errors: error ? [error] : [] });
     emit(ctx, 'stage-end', 'autopilot', summary(entry));
     closed = { ok: state === 'done', result: { state, concepts: readAutopilot(ctx.projectDir, ctx.featureId).concepts.length }, error };
     return closed;
   };
+  // PL-396: while it runs, this process is named in the local-only .running.json (and known in `live`), so a later start
+  // can tell a run that is going on from one its Playout left. Both go once the run has ended, however it ends.
+  const unmark = () => {
+    live.delete(liveKey(dir));
+    try { fs.rmSync(at(RUNNING), { force: true }); } catch { /* the next start removes it */ }
+  };
+  writeJson(at(RUNNING), { pid: process.pid, host: os.hostname(), started: run.started });
   live.add(liveKey(dir));
   // Stop ends the run at once (PL-208): its workers' agents are told to stop and nothing they return is written.
   let onAbort;
@@ -263,7 +276,7 @@ export async function runAutopilot(ctx) {
     throw error;
   } finally {
     ctx.signal?.removeEventListener('abort', onAbort);
-    live.delete(liveKey(dir));
+    unmark();
   }
 
   async function drive() {
