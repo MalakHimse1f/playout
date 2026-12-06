@@ -57,7 +57,9 @@ test('after the toast has gone, the change\'s entry in Ask offers Undo until ano
       <script type="module">
         import { actions } from ${JSON.stringify(js('state'))};
         import { askAbout } from ${JSON.stringify(js('ask'))};
-        import { noteConcepts } from ${JSON.stringify(js('concepts/undo'))};
+        import * as undo from ${JSON.stringify(js('concepts/undo'))};
+        const { noteConcepts } = undo;
+        const shown = (n) => (undo.undoShown ? undo.undoShown('p', 'f', n) : 'no undoShown');
         const settle = () => new Promise((resolve) => { setTimeout(resolve, 100); });
         const panel = () => [...document.querySelectorAll('aside.ak')].find((el) => !el.classList.contains('out'));
         const look = () => {
@@ -74,19 +76,33 @@ test('after the toast has gone, the change\'s entry in Ask offers Undo until ano
         askAbout(${JSON.stringify(runway)});
         await settle();
         result.opened = look();
+        result.shownOpened = shown(1);
         panel().querySelector('.ak-fold').click();
         await settle();
         result.unfolded = look();
-        [...panel().querySelectorAll('.ak-e button')].find((b) => b.textContent === 'Undo').click();
+        const undoButton = [...panel().querySelectorAll('.ak-e button')].find((b) => b.textContent === 'Undo');
+        undoButton.focus();
+        undoButton.click();
+        result.pending = { disabled: undoButton.disabled, busy: undoButton.getAttribute('aria-disabled'), focused: document.activeElement === undoButton };
+        undoButton.click(); // pressed again while the first is on its way
         await settle();
         result.undone = look();
+        result.shownUndone = shown(1);
+        result.focusAfterUndo = document.activeElement === document.body ? 'body' : panel().contains(document.activeElement) ? 'panel' : document.activeElement.tagName;
         result.sent = sent;
         askAbout({ kind: 'concept', ref: '2', label: 'Daybook' });
         await settle();
         result.elsewhere = look();
+        result.shownElsewhere = [shown(1), shown(2)];
         askAbout({ kind: 'concept', ref: '3', label: 'What-if' });
         await settle();
         result.none = look();
+        result.shownNone = [shown(2), shown(3)];
+        askAbout({ kind: 'concept', ref: '2', label: 'Daybook' });
+        await settle();
+        panel().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await settle();
+        result.shownClosed = shown(2);
         document.querySelector('output').textContent = JSON.stringify(result);
       </script>`,
   });
@@ -112,12 +128,23 @@ test('after the toast has gone, the change\'s entry in Ask offers Undo until ano
   assert.deepEqual(result.elsewhere.entries, [{ q: 'add a weekly view', said: 'Daybook is updated on the canvas.Undo', buttons: ['Undo'] }], 'a latest change made in another tab has its entry and Undo');
   assert.equal(result.elsewhere.heading, 'Changes and questions');
   assert.deepEqual(result.none, { heading: null, entries: [], folded: [] }, 'nothing to undo, no entry');
+
+  // Undo pressed from the keyboard: focus stays in Ask rather than falling to the page.
+  // (A disabled button drops focus to the page once Chrome next draws it, so a pressed Undo is marked busy instead.)
+  assert.deepEqual(result.pending, { disabled: false, busy: 'true', focused: true }, 'a pressed Undo keeps focus while it is on its way');
+  assert.equal(result.focusAfterUndo, 'panel', 'focus stays in Ask after Undo');
+  // One Undo on screen: the toast leaves Undo to Ask while Ask shows that concept's Undo.
+  assert.equal(result.shownOpened, true, 'Ask says it shows the Undo of Runway');
+  assert.equal(result.shownUndone, false, 'not once it is undone');
+  assert.deepEqual(result.shownElsewhere, [false, true]);
+  assert.deepEqual(result.shownNone, [false, false]);
+  assert.equal(result.shownClosed, false, 'nor once Ask is closed');
 });
 
 test('the toast and Ask offer one Undo: from the same source, through the same call', () => {
   const read = (name) => readFileSync(new URL(`../../src/web/js/${name}.js`, import.meta.url), 'utf8');
   const canvas = read('concepts/canvas');
-  assert.match(canvas, /canUndo\(projectId, featureId, n, change\.id\) \? \{ action: \{ label: 'Undo', on: \(\) => undoChange\(projectId, featureId, n, change\.id, name\) \}/, 'the toast offers Undo only while the server says it can');
+  assert.match(canvas, /canUndo\(projectId, featureId, n, change\.id\) && !undoShown\(projectId, featureId, n\) \? \{ action: \{ label: 'Undo', on: \(\) => undoChange\(projectId, featureId, n, change\.id, name\) \}/, 'the toast offers Undo only while the server says it can, and Ask does not already show it');
   assert.equal((canvas.match(/noteConcepts\(projectId, featureId, reply\.concepts\)/g) ?? []).length, 3, 'every read of the concepts tells the one source');
   for (const name of ['concepts/canvas', 'ask']) assert.doesNotMatch(read(name), /\/undo`/, `${name} posts no Undo of its own`);
 });

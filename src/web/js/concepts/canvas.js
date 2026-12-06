@@ -31,7 +31,7 @@ import { canvasZoom } from '../zoom.js';
 import { clear, dialog, h, icon, markWorking, reducedMotion, spinner, toast } from '../ui.js';
 import { APP_SANDBOX, SCREEN_SANDBOX, appRun, conceptIndex, landedText, prototypeLocked, rowColumns, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
 import { backlogButton } from './backlog.js'; // PL-187
-import { canUndo, noteConcepts, undoChange, watchUndo } from './undo.js'; // PL-202
+import { canUndo, noteConcepts, undoChange, undoShown, watchUndo } from './undo.js'; // PL-202
 
 const enc = encodeURIComponent;
 export const conceptsPath = (projectId, featureId) => `/p/${enc(projectId)}/f/${enc(featureId)}/concepts`;
@@ -152,9 +152,10 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     if (change?.state === 'done') {
       const c = concept();
       const said = landedText(c?.n === n ? c : null, c && viewOf(c));
-      // The layer stays until the new app is loading, then fades. Undo is offered once the server says it can be.
+      // The layer stays until the new app is loading, then fades. Undo is offered once the server says it can be,
+      // and not when Ask's open panel already shows it: one Undo on screen.
       reload(n).then(() => {
-        if (alive) toast(said, canUndo(projectId, featureId, n, change.id) ? { action: { label: 'Undo', on: () => undoChange(projectId, featureId, n, change.id, name) }, ms: 8000 } : {});
+        if (alive) toast(said, canUndo(projectId, featureId, n, change.id) && !undoShown(projectId, featureId, n) ? { action: { label: 'Undo', on: () => undoChange(projectId, featureId, n, change.id, name) }, ms: 8000 } : {});
       }, (error) => toast(error.message)).finally(paintWorking);
       return;
     }

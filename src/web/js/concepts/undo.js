@@ -10,6 +10,7 @@ const enc = encodeURIComponent;
 const latest = new Map();   // "project/feature/n" → the change Undo puts back, or null
 const undone = new Set();   // jobs undone in this visit, so their entries say so
 const watchers = new Set(); // called with { p, f, n? } whenever what can be undone changes
+let inAsk = null;           // "project/feature/n" whose Undo Ask's panel shows now
 
 const keyOf = (p, f, n) => `${p}/${f}/${n}`;
 const tell = (what) => { for (const fn of watchers) fn(what); };
@@ -30,6 +31,14 @@ export function canUndo(p, f, n, job) {
 }
 
 export const wasUndone = (job) => Boolean(job) && undone.has(job);
+
+/** Ask says whose Undo its panel shows now (no n: none). The toast then leaves Undo to it: one Undo on screen. */
+export function showingUndo(p, f, n) {
+  inAsk = n == null ? null : keyOf(p, f, n);
+}
+
+/** Whether Ask's panel shows concept n's Undo now. */
+export const undoShown = (p, f, n) => inAsk === keyOf(p, f, n);
 
 /** Calls `fn({ p, f, n? })` when what can be undone changes; returns the way to stop. */
 export function watchUndo(fn) {

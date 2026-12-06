@@ -22,6 +22,8 @@ Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): when this 
 
 Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): on a concept the log heading reads "Changes and questions"; elsewhere it stays "Asked about this". The toast keeps its 8 seconds and offers Undo once the concept has been read again.
 
+Decided 2026-12-06 by the reviewer for Lane (Lane may change it): one Undo on screen. When the change lands while Ask is open on that concept and its entry shows Undo, the toast says what changed without an Undo of its own; with Ask closed or on another concept, the toast offers it as before.
+
 ## Definition of done
 
 ```gherkin

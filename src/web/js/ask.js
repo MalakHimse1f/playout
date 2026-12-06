@@ -17,7 +17,7 @@ import { formatOptionSize, isAgentTime } from '/core/sizing.js';
 import { featureTargets, projectTargets } from '/core/targets.js';
 import { api, jobId, request } from './api.js';
 import { agentPicker, agentWords } from './assist/agent.js';
-import { canUndo, lastChange, undoChange, wasUndone, watchUndo } from './concepts/undo.js';
+import { canUndo, lastChange, showingUndo, undoChange, wasUndone, watchUndo } from './concepts/undo.js';
 import { questionsFor } from './assist/questions.js';
 import { keepProposal, registerCapabilitiesWeb, reviewAddition } from './capabilities.js';
 import { disclosure } from './controls.js';
@@ -302,7 +302,12 @@ function changedView(key, entry) {
   return h('p.ak-changed', icon('ok'), h('span', `${name} is updated on the canvas.`),
     owner() && canUndo(p, f, n, entry.job) ? h('button.btn.sm', {
       type: 'button', data: { k: `ak-undo-${entry.at}` }, title: 'Put back the concept as it was before this change',
-      onclick: (e) => { e.currentTarget.disabled = true; undoChange(p, f, n, entry.job, name); },
+      // Marked busy, not disabled: a disabled button drops focus to the page, and Ask keeps it (paint).
+      onclick: (e) => {
+        if (e.currentTarget.getAttribute('aria-disabled') === 'true') return;
+        e.currentTarget.setAttribute('aria-disabled', 'true');
+        undoChange(p, f, n, entry.job, name);
+      },
     }, 'Undo') : null);
 }
 
@@ -471,6 +476,9 @@ function open(about = onScreen(), anchor = null) {
       ? [h('div.ak-lh', list.length === 1 ? heading : `${heading} (${list.length})`),
         ...list.map((entry, i) => entryView(key, entry, { folded: i > 0 && !unfolded.has(entry.at), onUnfold: () => { unfolded.add(entry.at); paint(); } }))]
       : null);
+    // The toast leaves Undo to Ask while this panel shows it (PL-202: one Undo on screen).
+    const [p, f] = key.split('/');
+    showingUndo(p, f, concept && log.querySelector('[data-k^="ak-undo-"]') ? panel.about.ref : null);
     if (list.length !== count && count >= 0) log.querySelector('.ak-e')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
     count = list.length;
     go.disabled = busy();
@@ -515,6 +523,7 @@ function open(about = onScreen(), anchor = null) {
   cleanups.push(select((s) => [s.providers, s.me?.agent], () => paintAgent(), { now: false }));
   // What can be undone changed (a change landed, an Undo here or in the toast): the entries' Undo follows (PL-202).
   cleanups.push(watchUndo(({ p, f }) => { if (key === `${p}/${f}`) paint(); }));
+  cleanups.push(() => showingUndo());
 }
 
 /** Opens Ask on a thing, beside the element that asked. For a step's own "Ask about this" button. */
