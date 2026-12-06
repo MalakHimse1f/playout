@@ -133,6 +133,16 @@ export function projectGitignoreState(text) {
   return EARLIER_PROJECT_GITIGNORES.includes(t) ? 'older' : 'own';
 }
 
+/**
+ * Whether an older Playout's `.playout/.gitignore` (projectGitignoreState 'older') leaves answered reports and taken
+ * updates out of Git (PL-143): it ignores inside `reports/` or `updates/` without PL-085's `settled/` and `taken/`
+ * rules. The first texts shared all of both folders and PL-085's shares them, so their update only follows later rules.
+ */
+export function olderLeavesMovedOut(text) {
+  const t = String(text ?? '').replace(/\r\n/g, '\n');
+  return (/^\/reports\/\*$/m.test(t) && !/^!\/reports\/settled\/$/m.test(t)) || (/^\/updates\/\*$/m.test(t) && !/^!\/updates\/taken\/$/m.test(t));
+}
+
 /** Logs merge by keeping both sides' lines. */
 export const PROJECT_GITATTRIBUTES = `# Written by Playout with your consent. Append-only logs keep both sides' lines when branches merge.
 *.jsonl merge=union

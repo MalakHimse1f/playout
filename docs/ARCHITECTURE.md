@@ -334,7 +334,8 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // requireLinkable's lock; an unlink is kept in record.unlinked; drafted decisions that ask an Open D-NN of the
 // feature's item again are linked by saveRecord, store.js linkDrafted, which keeps links across a redraw by decision id),
 // GET and POST .../tracking (PL-143: a .gitignore an earlier Playout wrote and nobody edited is `older` in the offer and
-// in the project as `olderGitignore`, and consent replaces it; core/project-files.js projectGitignoreState tells it from
+// in the project as `olderGitignore: { movedOut }` (movedOut: its rules leave answered reports and taken updates out of
+// Git, core/project-files.js olderLeavesMovedOut; only then does the Backlog step say so), and consent replaces it; core/project-files.js projectGitignoreState tells it from
 // a person's, which is kept, by the texts in core/project-gitignore-history.js). A refused write answers 409 with "This changed. Review the latest version.", the newer
 // file in `current` and the unsaved answer in `draft`. The pure reader and patcher is src/core/backlog.js, which
 // work/check.mjs uses too; the checker keeps columns it does not name, as the format asks.

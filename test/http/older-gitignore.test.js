@@ -52,7 +52,7 @@ test('Project from before PL-085: an answered report moves to settled, Playout o
 
   // Then Playout offers the updated ignore rules, and writes nothing until the person agrees
   const project = await call(server, 'GET', `/api/projects/${p}`);
-  assert.equal(project.json.olderGitignore, true, 'the project page offers it');
+  assert.deepEqual(project.json.olderGitignore, { movedOut: true }, 'the project page offers it, and says moved files left Git');
   const offer = await call(server, 'GET', `/api/projects/${p}/tracking`);
   const file = offer.json.files.find((x) => x.file === '.playout/.gitignore');
   assert.deepEqual([file.present, file.same, file.older, file.current, file.text], [true, false, true, BEFORE_PL_085, PROJECT_GITIGNORE]);
@@ -81,4 +81,9 @@ test('a .gitignore a person edited is not offered the update and is kept on cons
   const accepted = await call(server, 'POST', `/api/projects/${p}/tracking`, { body: { consent: true } });
   assert.equal(accepted.status, 200, accepted.text);
   assert.equal(fs.readFileSync(gitignore(dir), 'utf8'), mine, 'the person\'s rules are kept');
+});
+
+test('the .gitignore PL-085 wrote is offered the update without saying answered reports leave Git', async (t) => {
+  const { server, p } = await olderProject(t, EARLIER_PROJECT_GITIGNORES.at(-1));
+  assert.deepEqual((await call(server, 'GET', `/api/projects/${p}`)).json.olderGitignore, { movedOut: false });
 });

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 
 import { EARLIER_PROJECT_GITIGNORES } from '../../src/core/project-gitignore-history.js';
-import { PROJECT_GITIGNORE, projectGitignoreState } from '../../src/core/project-files.js';
+import { PROJECT_GITIGNORE, olderLeavesMovedOut, projectGitignoreState } from '../../src/core/project-files.js';
 
 const BEFORE_PL_085 = EARLIER_PROJECT_GITIGNORES.at(-2);
 
@@ -30,6 +30,14 @@ test('the project from before PL-085 is among them: its rules leave reports/sett
   assert.match(PROJECT_GITIGNORE, /^!\/reports\/settled\/\*\.md$/m);
   assert.equal(new Set(EARLIER_PROJECT_GITIGNORES).size, EARLIER_PROJECT_GITIGNORES.length);
   assert.ok(!EARLIER_PROJECT_GITIGNORES.includes(PROJECT_GITIGNORE));
+});
+
+test('only the texts from before PL-085 that ignore inside reports/ and updates/ leave answered reports and taken updates out', () => {
+  // The first ones shared all of reports/ and updates/; PL-085's shares settled/ and taken/: their update says only that
+  // the rules changed, and the Backlog step does not say moved files left Git.
+  assert.deepEqual(EARLIER_PROJECT_GITIGNORES.map(olderLeavesMovedOut), [false, false, true, true, true, false]);
+  assert.equal(olderLeavesMovedOut(BEFORE_PL_085.replace(/\n/g, '\r\n')), true);
+  assert.equal(olderLeavesMovedOut(PROJECT_GITIGNORE), false);
 });
 
 test('changing the offered .gitignore keeps the text it had among the earlier ones', () => {

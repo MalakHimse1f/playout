@@ -19,7 +19,7 @@ import { ensureSmallChangesStyle } from '../single.js';
 import { pathWarning } from '../path-warn.js';
 import { backlogSection } from './project-backlog.js';
 import { refactorDialog } from '../refactor.js';
-import { GITIGNORE_WORDS, offersGitignore, reviewGitignore } from '../tracking.js';
+import { gitignoreWords, offersGitignore, reviewGitignore } from '../tracking.js';
 
 // Until app.js registers it at startup (wiring/small-changes.md), the project page does, before any frame mounts.
 
@@ -119,8 +119,9 @@ export function mount(root, { project: projectId }, { navigate }) {
       ...(project.absent ?? []).map((a) => a.why),
     ].filter(Boolean);
     // An older Playout's .gitignore leaves files the project shares out of Git (PL-143): offered under any other note.
+    const [lead, words] = gitignoreWords(project.olderGitignore?.movedOut);
     const gitignore = offersGitignore(project, getState().me) ? h('div.pj-note.card.soft.pj-gitignore', { attrs: { role: 'status' } }, icon('folder'),
-      h('p', h('b', 'Git leaves out some of this project’s files. '), GITIGNORE_WORDS),
+      h('p', h('b', lead), words),
       h('div.pj-note-a', h('button.btn.sm', { type: 'button', onclick: () => reviewGitignore(project.id, () => actions.openProject(project.id, { quiet: true })) }, 'Review the update'))) : null;
     if (problems.length) {
       return clear(aside, h('div.pj-note.card.soft', { attrs: { role: 'status' } }, icon('doc'),

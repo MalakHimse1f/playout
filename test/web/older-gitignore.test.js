@@ -20,6 +20,7 @@ test('the slice summary offers the updated .gitignore after a report is answered
   const dir = tempDir(t);
   const reports = new URL('../../src/web/js/backlog/reports.js', import.meta.url).href;
   const apiJs = new URL('../../src/web/js/api.js', import.meta.url).href;
+  const trackingJs = new URL('../../src/web/js/tracking.js', import.meta.url).href;
   const imports = { '/core/': new URL('../../src/core/', import.meta.url).href, '/kits/': new URL('../../kits/', import.meta.url).href };
   const offer = { files: [{ file: '.playout/.gitignore', text: PROJECT_GITIGNORE, present: true, same: false, older: true, current: EARLIER_PROJECT_GITIGNORES.at(-2) }], tracked: [] };
   write(dir, {
@@ -31,12 +32,13 @@ test('the slice summary offers the updated .gitignore after a report is answered
         addEventListener('unhandledrejection', (event) => report(event.reason.message));
         // The Mac's answers: the offer, and the files as written after consent.
         window.sent = [];
-        const offer = ${JSON.stringify(offer)};
+        window.offer = ${JSON.stringify(offer)};
+        const offer = window.offer;
         window.fetch = async (url, init = {}) => {
           const body = init.body ? JSON.parse(init.body) : undefined;
           window.sent.push({ url: String(url), method: init.method, body });
           const json = String(url).endsWith('/tracking')
-            ? (init.method === 'POST' ? { files: [{ ...offer.files[0], same: true, older: false, current: offer.files[0].text }], tracked: [] } : offer)
+            ? (init.method === 'POST' ? { files: [{ ...offer.files[0], same: true, older: false, current: offer.files[0].text }], tracked: [] } : window.offer)
             : {};
           return new Response(JSON.stringify(json), { status: 200, headers: { 'content-type': 'application/json' } });
         };
@@ -44,6 +46,7 @@ test('the slice summary offers the updated .gitignore after a report is answered
       <script type="module">
         import { reportSummary } from ${JSON.stringify(reports)};
         import { api } from ${JSON.stringify(apiJs)};
+        import { reviewGitignore } from ${JSON.stringify(trackingJs)};
         const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         api.reports = { list: async () => ({ reports: [], versions: [], unread: null }) };
         const main = document.querySelector('main');
@@ -55,14 +58,15 @@ test('the slice summary offers the updated .gitignore after a report is answered
           return reportSummary(model, ctx)?.textContent ?? '';
         };
         const owner = { name: 'Lane', seat: 'product', owner: true };
-        summary({ id: 'habits', olderGitignore: true }, owner, { reports: answered });
+        summary({ id: 'habits', olderGitignore: { movedOut: true } }, owner, { reports: answered });
         await wait(50);
         const cases = {
-          visitor: summary({ id: 'habits', olderGitignore: true }, { name: 'Vera', seat: 'engineering', owner: false }, { reports: answered }),
+          visitor: summary({ id: 'habits', olderGitignore: { movedOut: true } }, { name: 'Vera', seat: 'engineering', owner: false }, { reports: answered }),
           current: summary({ id: 'habits' }, owner, { reports: answered }),
-          unanswered: summary({ id: 'habits', olderGitignore: true }, owner, {}),
+          unanswered: summary({ id: 'habits', olderGitignore: { movedOut: true } }, owner, {}),
+          sharedAlready: summary({ id: 'habits', olderGitignore: { movedOut: false } }, owner, { reports: answered }),
         };
-        const ctx = { s: { project: { id: 'habits', olderGitignore: true }, view: { record: { id: 'streaks', updated: 'u1', reports: answered } }, me: owner }, open() {} };
+        const ctx = { s: { project: { id: 'habits', olderGitignore: { movedOut: true } }, view: { record: { id: 'streaks', updated: 'u1', reports: answered } }, me: owner }, open() {} };
         ctx.repaint = () => { main.replaceChildren(reportSummary(model, ctx) ?? ''); };
         ctx.repaint();
         const line = main.querySelector('.rp-gitignore')?.textContent ?? '';
@@ -74,7 +78,16 @@ test('the slice summary offers the updated .gitignore after a report is answered
         dlg.querySelector('.dlg-f .btn.pri').click();
         await wait(100);
         const posted = window.sent.find((s) => s.method === 'POST');
-        document.querySelector('output').textContent = JSON.stringify({ line, cases, title: dlg.querySelector('h2').textContent, added, before, posted, closed: !document.querySelector('.dlg-scrim:not(.out)') });
+        const closed = !document.querySelector('.dlg-scrim:not(.out)');
+        const firstWords = dlg.querySelector('.tk-dlg p').textContent;
+        // The text PL-085 wrote shares answered reports already: its update does not say they leave Git.
+        window.offer = { ...window.offer, files: [{ ...window.offer.files[0], current: ${JSON.stringify(EARLIER_PROJECT_GITIGNORES.at(-1))} }] };
+        reviewGitignore('habits');
+        await wait(100);
+        const later = [...document.querySelectorAll('.dlg')].at(-1);
+        const laterWords = later.querySelector('.tk-dlg p').textContent;
+        [...later.querySelectorAll('.dlg-f .btn')].find((b) => b.textContent.includes('Not now')).click();
+        document.querySelector('output').textContent = JSON.stringify({ line, cases, title: dlg.querySelector('h2').textContent, added, before, posted, closed, firstWords, laterWords });
       </script>`,
   });
   const { stdout } = await promisify(execFile)(browser, [
@@ -85,10 +98,12 @@ test('the slice summary offers the updated .gitignore after a report is answered
   const result = JSON.parse(stdout.match(/<output>([^<]*)<\/output>/)?.[1].replaceAll('&quot;', '"').replaceAll('&amp;', '&'));
   assert.equal(result.error, undefined);
   assert.match(result.line, /Answered reports and taken updates are left out of Git: an older Playout wrote this project’s \.playout\/\.gitignore\. Review the update/);
-  assert.deepEqual(result.cases, { visitor: '', current: '', unanswered: '' }, 'only for the owner, an older file, and once something moved');
+  assert.deepEqual(result.cases, { visitor: '', current: '', unanswered: '', sharedAlready: '' }, 'only for the owner, an older file that leaves moved files out, and once something moved');
   assert.equal(result.title, 'Update .playout/.gitignore?');
   assert.deepEqual(result.added, ['!/reports/settled/', '/reports/settled/*', '!/reports/settled/*.md', '!/updates/taken/', '/updates/taken/*', '!/updates/taken/*.md', '!/features/*/autopilot/']);
   assert.deepEqual(result.before, ['GET /api/projects/habits/tracking'], 'shown first: nothing is written before Update');
   assert.deepEqual(result.posted, { url: '/api/projects/habits/tracking', method: 'POST', body: { consent: true } });
   assert.equal(result.closed, true);
+  assert.match(result.firstWords, /answered reports and taken updates/);
+  assert.doesNotMatch(result.laterWords, /answered reports|taken updates/);
 });

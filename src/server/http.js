@@ -21,7 +21,7 @@ import { foldersStatus, repoStatus } from './repo-guard.js';
 import { discardSpace, discardView, markSpace, mergeSpace, onSpace, openSpace, readSpace, spaceView } from './work-trees.js';
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
-import { projectGitignoreState } from '../core/project-files.js';
+import { olderLeavesMovedOut, projectGitignoreState } from '../core/project-files.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
 import { activityFeed, activityList, activityRow, agentWords, buildRow, byAudience, describeJob } from './activity.js';
 import { Busy, createJobs } from './jobs.js';
@@ -185,9 +185,13 @@ function projectDetail(dir, receipt) {
   const hasRepo = folders.some((f) => f.found);
   const canExplore = Boolean(workspace(project, { sources: true }));
   const sizing = projectSizing(dir);
-  // A .playout/.gitignore an earlier Playout wrote, unedited: the page offers the updated rules (PL-143).
-  let olderGitignore = false;
-  try { olderGitignore = projectGitignoreState(readText(path.join(dir, '.playout', '.gitignore'))) === 'older'; } catch { /* not a file Playout reads */ }
+  // A .playout/.gitignore an earlier Playout wrote, unedited: the page offers the updated rules, and says whether they
+  // leave answered reports and taken updates out of Git (PL-143).
+  let olderGitignore = null;
+  try {
+    const text = readText(path.join(dir, '.playout', '.gitignore'));
+    if (projectGitignoreState(text) === 'older') olderGitignore = { movedOut: olderLeavesMovedOut(text) };
+  } catch { /* not a file Playout reads */ }
   return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, revisions, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(olderGitignore ? { olderGitignore } : {}), ...(receipt ? { receipt } : {}) };
 }
 

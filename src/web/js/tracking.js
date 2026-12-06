@@ -3,6 +3,7 @@
 // update beside the file as it is; Playout writes it only when the person agrees, and never over a .gitignore a person
 // edited (the server tells the two apart, src/core/project-files.js).
 
+import { olderLeavesMovedOut } from '/core/project-files.js';
 import { request } from './api.js';
 import { lineDiff } from './settings/draft.js';
 import { diffView } from './settings/files.js';
@@ -10,10 +11,19 @@ import { dialog, h, toast } from './ui.js';
 
 const route = (projectId) => `/api/projects/${encodeURIComponent(projectId)}/tracking`;
 
-export const GITIGNORE_WORDS = 'An older Playout wrote this project’s .playout/.gitignore, before newer versions shared more files, such as answered reports and taken updates.';
+/**
+ * The project page's note: [bold lead, sentence]. Only a file that leaves answered reports and taken updates out of Git
+ * (`movedOut`) says so; the others are told the rules changed.
+ */
+export const gitignoreWords = (movedOut) => movedOut
+  ? ['Git leaves out some of this project’s files. ', 'An older Playout wrote this project’s .playout/.gitignore, before newer versions shared more files, such as answered reports and taken updates.']
+  : ['This project’s .gitignore has older rules. ', 'An older Playout wrote this project’s .playout/.gitignore, and newer versions changed which files a project shares.'];
 
 /** Whether to offer the update: the project's .gitignore is an older Playout's, and the person may change the project. */
 export const offersGitignore = (project, me) => Boolean(project?.olderGitignore) && me?.owner !== false;
+
+/** Whether the project's older .gitignore leaves answered reports and taken updates out of Git (the Backlog step says so). */
+export const leavesMovedOut = (project, me) => offersGitignore(project, me) && project.olderGitignore.movedOut === true;
 
 /**
  * Shows the updated rules against the project's, and writes them only on Update. Resolves true when written. `changed`
@@ -29,12 +39,15 @@ export async function reviewGitignore(projectId, changed) {
     toast('The .gitignore changed since. Nothing to update.', { quiet: true });
     return false;
   }
+  const movedOut = olderLeavesMovedOut(file.current);
   const written = await dialog({
     title: 'Update .playout/.gitignore?',
     sub: 'Written by an older Playout, not edited since',
     wide: true,
     body: h('div.tk-dlg',
-      h('p', 'An older Playout wrote this project’s .playout/.gitignore, and nobody has edited it since. Its rules leave out files newer versions share, such as answered reports and taken updates. The updated rules keep them in Git, as the project format says.'),
+      h('p', movedOut
+        ? 'An older Playout wrote this project’s .playout/.gitignore, and nobody has edited it since. Its rules leave out files newer versions share, such as answered reports and taken updates. The updated rules keep them in Git, as the project format says.'
+        : 'An older Playout wrote this project’s .playout/.gitignore, and nobody has edited it since. Newer versions changed which files a project shares; the updated rules follow the project format as it is now.'),
       diffView(lineDiff(String(file.current).replace(/\r\n/g, '\n'), file.text), 'From the project’s .gitignore to the updated one'),
       h('p.tk-k', 'Playout changes only this file and commits nothing. Files Git tracks now stay tracked. Commit the change when you are ready.')),
     actions: [{ label: 'Not now' }, {
@@ -48,7 +61,7 @@ export async function reviewGitignore(projectId, changed) {
     }],
   });
   if (written !== true) return false;
-  toast('.playout/.gitignore updated. Git now sees answered reports and taken updates; commit them when you are ready.', { ms: 7000 });
+  toast(movedOut ? '.playout/.gitignore updated. Git now sees answered reports and taken updates; commit them when you are ready.' : '.playout/.gitignore updated. Commit it when you are ready.', { ms: 7000 });
   changed?.();
   return true;
 }

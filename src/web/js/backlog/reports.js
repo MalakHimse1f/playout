@@ -10,7 +10,7 @@ import { api, registerApi } from '../api.js';
 import { dialog, h, icon, plural, relTime, toast } from '../ui.js';
 import { isOwner } from './commands.js';
 import { actions } from '../state.js';
-import { offersGitignore, reviewGitignore } from '../tracking.js';
+import { leavesMovedOut, reviewGitignore } from '../tracking.js';
 
 export const REPORTS_STYLE = '/web/css/reports.css';
 
@@ -278,7 +278,7 @@ export function reportSummary(model, ctx, d = 1) {
   // of Git: the update is offered here too (PL-143).
   const record = ctx.s.view?.record;
   const moved = Object.keys(record?.reports ?? {}).length + Object.keys(record?.updates ?? {}).length > 0;
-  const gitignore = moved && offersGitignore(ctx.s.project, ctx.s.me)
+  const gitignore = moved && leavesMovedOut(ctx.s.project, ctx.s.me)
     ? h('p.rp-lead.rp-gitignore', 'Answered reports and taken updates are left out of Git: an older Playout wrote this project’s .playout/.gitignore. ',
       h('button.lk', { type: 'button', onclick: () => reviewGitignore(ctx.s.project.id, () => actions.openProject(ctx.s.project.id, { quiet: true })) }, 'Review the update'))
     : null;
