@@ -54,9 +54,9 @@ export function itemList({ projectId, featureId, frame, onChange }) {
   const items = () => proposal()?.result.items ?? [];
   const dropped = () => new Set(proposal()?.dropped ?? []);
 
-  /** A feature proposes from its spec at once, the first time the step opens ready with nothing proposed or written. */
+  /** A feature proposes from its spec at once when the step opens ready with nothing proposed, cancelled or written. */
   function proposeIfDue() {
-    if (!data || proposedOnce || !owner() || data.route === 'concept' || !data.ready || data.proposal || data.written.length) return;
+    if (!data || proposedOnce || !owner() || data.route === 'concept' || !data.ready || data.proposal || data.cancelled || data.written.length) return;
     proposedOnce = true;
     propose();
   }
@@ -165,7 +165,7 @@ export function itemList({ projectId, featureId, frame, onChange }) {
           h('button.btn.sm', { type: 'button', attrs: { 'aria-label': `Edit ${item.title}` }, onclick: () => { editing = i; onChange(); } }, 'Edit'),
           h('button.btn.sm', { type: 'button', attrs: { 'aria-label': `Drop ${item.title}` }, onclick: () => { if (editing === i) editing = null; change({ i, drop: true }); } }, 'Drop')) : null),
       h('p.bl-it-m', [screens.length ? `Screens: ${screens.join(', ')}` : 'No screen drawn yet', plural(item.scenarios.length, 'scenario')].join(' · ')),
-      h('dl.bl-it-s', scopeRows(item, titleOf).flatMap(([k, v]) => [h('dt', k), h('dd', v)])),
+      h('dl.bl-it-s', scopeRows(item, titleOf).flatMap(([k, v]) => [h('dt', k), h('dd', Array.isArray(v) ? h('ul.bl-it-l', v.map((x) => h('li', x))) : v)])),
       problems?.length ? h('p.bl-it-x', { attrs: { role: 'alert' } }, problems.join(' ')) : null);
   }
 

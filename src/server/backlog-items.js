@@ -135,6 +135,8 @@ export function backlogItemsView(projectDir, featureId, record, project) {
     proposal: proposal && { ...proposal, stale: Boolean(revision && proposal.route !== 'concept' && !proposal.written && proposal.revision !== revision) },
     problems: proposal ? proposal.result.items.map((item, i) => [...itemProblems(item, rules), ...(circle.includes(i) ? ['It waits on an item that waits on it. Change Waits on.'] : [])]) : [],
     written: writtenWithStatus(project, record),
+    // The person's last proposal was cancelled: the step does not propose again on its own.
+    cancelled: !proposal && Boolean(latestProposal(projectDir, featureId, { discarded: true })?.discarded),
     folder: backlogFolderView(projectDir),
   };
 }

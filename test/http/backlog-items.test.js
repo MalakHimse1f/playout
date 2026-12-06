@@ -138,6 +138,7 @@ test('a dropped item is written nowhere, Cancel discards the proposal, and a sta
   let { job } = (await get(server, `${base}/backlog-items`)).json.proposal;
   const discarded = await post(server, `${base}/backlog-items/discard`, { job });
   assert.equal(discarded.json.proposal, null, 'Cancel leaves no proposal');
+  assert.equal(discarded.json.cancelled, true, 'and the step does not propose again on its own');
   await post(server, `${base}/backlog-items`);
   ({ job } = (await get(server, `${base}/backlog-items`)).json.proposal);
   // The spec changes after the proposal: it is shown as out of date and not written.
@@ -240,6 +241,6 @@ test('a concept proposes on the same step: retitle one, drop another, write two'
   const backlog = fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8');
   assert.doesNotMatch(backlog, /See every day/);
   assert.match(fs.readFileSync(path.join(dir, 'work', 'PL-005', 'item.md'), 'utf8'), /- Waits on: See every day \(not in this backlog\)/);
-  assert.match(fs.readFileSync(path.join(dir, 'work', 'PL-004', 'item.md'), 'utf8'), /- Assumptions: Rent is due on the 1st/);
+  assert.match(fs.readFileSync(path.join(dir, 'work', 'PL-004', 'item.md'), 'utf8'), /- Assumptions:\n {2}- Rent is due on the 1st/);
   assert.match(check(dir), /OK: 5 items/);
 });

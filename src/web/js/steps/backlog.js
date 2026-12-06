@@ -521,8 +521,9 @@ export default {
         return;
       }
       // PL-528: the item list takes the center while a proposal waits for confirm, or before there are work orders.
+      // A feature with nothing proposed or written proposes its items when the step opens, whether or not its plan ran.
+      if (!(isPlanJob(s.job) && !model)) items.proposeIfDue();
       if (items.wants(Boolean(model)) && !(isPlanJob(s.job) && !model)) {
-        items.proposeIfDue();
         paintItems(s);
         return;
       }

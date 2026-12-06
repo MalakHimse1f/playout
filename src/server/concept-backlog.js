@@ -113,7 +113,7 @@ function scopeText({ size, waits, assumptions, notIn, revision }) {
     '',
     `- Size: ${oneLine(prose(size)) || 'not sized'}`,
     `- Waits on: ${waits.length ? waits.map((w) => oneLine(prose(w))).join(', ') : 'nothing, it works on its own'}`,
-    `- Assumptions: ${assumptions?.length ? assumptions.map((a) => oneLine(prose(a)).replace(/[.;]+$/, '')).join('; ') : 'none'}`,
+    ...(assumptions?.length ? ['- Assumptions:', ...assumptions.map((a) => `  - ${oneLine(prose(a))}`)] : ['- Assumptions: none']),
     `- Not in this item: ${notIn?.length ? notIn.map((x) => oneLine(prose(x))).join(', ') : 'nothing named'}`,
     `- Spec revision: ${oneLine(revision) || 'not known'}`,
   ].join('\n');
@@ -249,11 +249,11 @@ export function keptProposal(projectDir, featureId, job) {
   return readJson(proposalFile(projectDir, featureId, job), null);
 }
 
-/** The feature's latest proposal that was not discarded, or null: what its Backlog step shows. */
-export function latestProposal(projectDir, featureId) {
+/** The feature's latest proposal that was not discarded (or, with `discarded`, its latest at all), or null: what its Backlog step shows. */
+export function latestProposal(projectDir, featureId, { discarded = false } = {}) {
   let names = [];
   try { names = fs.readdirSync(proposalDir(projectDir, featureId)).filter((n) => /^[a-f0-9]{6,64}\.json$/.test(n)); } catch { return null; }
-  const kept = names.map((n) => readJson(path.join(proposalDir(projectDir, featureId), n), null)).filter((p) => p?.result?.items && !p.discarded);
+  const kept = names.map((n) => readJson(path.join(proposalDir(projectDir, featureId), n), null)).filter((p) => p?.result?.items && (discarded || !p.discarded));
   return kept.sort((a, b) => String(b.at).localeCompare(String(a.at)))[0] ?? null;
 }
 

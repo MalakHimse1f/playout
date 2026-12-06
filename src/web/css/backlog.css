@@ -768,6 +768,8 @@ a.bl-shot:hover .bl-shot-i { transform: translateY(-3px); box-shadow: var(--sh-l
 .bl-it-s dt, .bl-it-s dd { margin: 0; padding: 4px 0; border-top: 1px solid var(--hair); }
 .bl-it-s dt { color: var(--t2); }
 .bl-it-s dd { overflow-wrap: anywhere; line-height: var(--lh-text); }
+.bl-it-l { margin: 0; padding-left: 16px; }
+.bl-it-l li + li { margin-top: 2px; }
 .bl-it-x { margin: 8px 0 0; padding: 6px 10px; border: 1px dashed var(--ink); border-radius: var(--r-m); font-size: var(--fs-s); overflow-wrap: anywhere; }
 .bl-it-sub { margin-top: 10px; font-size: var(--fs-l); }
 .bl-it-foot { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; padding: 10px 14px; border: 1px solid var(--bd); border-radius: var(--r-l); background: var(--paper); box-shadow: var(--sh-float); font-size: var(--fs-m); }
