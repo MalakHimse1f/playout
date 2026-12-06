@@ -12,7 +12,7 @@ Frozen signatures and registration seams for Wave 2 parallel packages (`profile`
   - `profileRef?: { v: 1, digest, capturedAt, route?, footingLine?, used?: Record<string, string> }`
   - `engineeringRefs?: Array<{ id, question, decisions, options?, scenarios, owner?, link?, status: 'open'|'decided'|'superseded', effects?, history?, supersededBy?, created, decided? }>`
   - `playbookPin?: { v: 1, revision, playbook, templateText?, scale? }`
-  - `departures?: Array<{ id, step?, rule?, scope, reason, requested, approved?, status: 'pending'|'approved'|'rejected' }>`
+  - `departures?: Array<{ id, step?, rule?, scope, slice?, reason, requested, approved?, status: 'pending'|'approved'|'rejected' }>`
   - `slotAnswers?: Record<string, { slot, scopeId, value, refKind: 'decision'|'convention'|'na', refId?, naReason?, by, at }>`
   - `actuals?: Array<{ id, releaseId, orderId?, amount, unit, scaleId?, scaleRev?, shipDate, evidence, by, seat, at, supersedes? }>`
   - `askProposals?: Array<{ id, base?, subject, key, targets, additions, kitRefs?, applied?, createdAt? }>`

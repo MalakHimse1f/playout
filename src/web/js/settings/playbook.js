@@ -74,7 +74,7 @@ export function registerPlaybookWeb() {
     const screenless = isScreenless(record);
     const extraChecks = playbookReadyChecks(record, settings);
     const departures = R.approvedDepartures(record);
-    const pendingDepartures = (record?.departures ?? []).filter((d) => d?.status === 'pending');
+    const pendingDepartures = R.sliceDepartures(record).filter((d) => d.status === 'pending');
     const mapped = mapWorkOrders(record, settings);
     const backingByComment = Object.fromEntries(
       (record?.comments ?? [])
@@ -345,18 +345,28 @@ export function departureDialog(ctx) {
 }
 
 /**
- * Every request on this feature to skip a step, as a card: why, who asked, each approval it needs and who gave it,
- * and Approve and Turn down for a person whose seat it waits on. Each approval comes from a different person, in
- * their own seat, so a request is never approved by one person alone.
+ * Every request to skip a step for the current slice, as a card: why, who asked, each approval it needs and who gave
+ * it, and Approve and Turn down for a person whose seat it waits on. Each approval comes from a different person, in
+ * their own seat, so a request is never approved by one person alone. A request holds for its own slice only:
+ * earlier slices' granted skips are named in one quiet line, so it is clear why the step is back.
  */
 export function departureRequests(ctx, record, seat) {
   ensurePlaybookCss();
   const me = getState().me ?? {};
-  const list = [...(record.departures ?? [])].sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1));
-  return list.map((d) => {
+  const list = [...R.sliceDepartures(record)].sort((a, b) => (a.status === 'pending' ? 0 : 1) - (b.status === 'pending' ? 0 : 1));
+  const past = new Map();
+  for (const d of R.pastDepartures(record)) {
+    const n = R.departureSlice(record, d);
+    const what = d.step ? `skipped ${STEP_NAME[d.step] ?? d.step}` : `set aside ${d.rule}`;
+    past.set(n, [...new Set([...(past.get(n) ?? []), what])]);
+  }
+  const earlier = past.size
+    ? h('p.pb-dep-note', { data: { k: 'dep-earlier' } },
+      `${[...past].map(([n, list]) => `${n ? `Slice ${n}` : 'An earlier slice'} ${joinWords(list)}`).join('. ')}. A request holds only for the slice it was granted for: slice ${R.sliceNumber(record)} runs the step again unless a new request is approved.`)
+    : null;
+  return [...list.map((d) => {
     const { what, pending, status, required, approvals, canAct, note } = departureState(d, { seat, name: me.name });
-    const asked = R.sliceAt(record, d.requested?.at);
-    const forSlice = asked ? `for slice ${asked}` : 'for the slice';
+    const forSlice = `for slice ${R.departureSlice(record, d)}`;
 
     async function decide(decision) {
       if (decision === 'rejected') {
@@ -387,7 +397,7 @@ export function departureRequests(ctx, record, seat) {
       canAct ? h('div.pb-dep-acts',
         h('button.btn.sm', { type: 'button', data: { k: `dep-no-${d.id}` }, onclick: () => decide('rejected') }, 'Turn down'),
         h('button.btn.sm.pri', { type: 'button', data: { k: `dep-yes-${d.id}` }, onclick: () => decide('approved') }, `Approve as ${roleName(seat).toLowerCase()}`)) : null);
-  });
+  }), earlier].filter(Boolean);
 }
 
 // ---------- main Settings -> Playbook section ----------
