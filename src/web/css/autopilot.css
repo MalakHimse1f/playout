@@ -5,8 +5,8 @@
 .bf-pilot { align-self: center; }
 .ap { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-color: var(--ink); animation: rn-in .7s var(--glide) backwards; }
 .ap-idle { border-style: dashed; border-color: #b4b4b4; box-shadow: none; }
-.ap-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.ap-h { font-size: var(--fs-m); font-weight: 600; }
+.ap-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 10px; }
+.ap-h { display: flex; align-items: center; gap: 8px; font-size: var(--fs-m); font-weight: 600; }
 .ap-note { font-size: var(--fs-s); line-height: 1.45; color: var(--t2); }
 .ap ul { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
 .ap-done li { display: flex; align-items: center; gap: 6px; font-size: var(--fs-s); color: var(--t2); opacity: .7; }

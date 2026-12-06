@@ -9,6 +9,7 @@ import { shipsToIos, visualRoute } from '/core/autopilot.js';
 import { agentWords } from '../assist/agent.js';
 import { stageRoute } from '/core/discovery.js';
 import { autopilotPanel } from '../autopilot.js';
+import { showInActivity } from '../activity.js';
 import { refactorBoardUrl, refactorPanel } from '../refactor.js';
 import { api, fileBase } from '../api.js';
 import { segmented } from '../settings/parts.js';
@@ -152,15 +153,19 @@ export default {
       // Instant: the list repaints on every line, which would cut a smooth scroll short.
       if (running && !wasRunning) setTimeout(() => pilot.isConnected && pilot.scrollIntoView({ block: 'nearest' }), 60);
       wasRunning = running;
-      clear(pilot, autopilotPanel(run, {
+      // PL-237: Agent activity lists the job and stops it; the card points there.
+      const next = autopilotPanel(run, {
         running,
         stopping: Boolean(s.job?.stopping || s.job?.line?.startsWith('Stopping')),
-        onStop: () => actions.stopJob(),
+        onShow: () => showInActivity(state.get().job?.id),
         fileUrl: (file) => api.fileUrl(frame.projectId, s.feature.id, file),
         // conceptsPath() of concepts/canvas.js, spelled out: importing it here loops back to this step through the canvas.
         conceptsUrl: `/p/${encodeURIComponent(frame.projectId)}/f/${encodeURIComponent(s.feature.id)}/concepts`,
         error: s.job?.kind === 'autopilot' ? s.job.error : null,
-      }));
+      });
+      // Put in only when what it shows changed: a new card on every agent event would restart its entrance and take
+      // the focus off its button.
+      if (pilot.firstElementChild?.outerHTML !== next.outerHTML) clear(pilot, next);
     }
     const stages = () => {
       const { project, view } = state.get();

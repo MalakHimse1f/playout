@@ -212,10 +212,12 @@ export function activityButton(cleanups) {
 }
 
 /** One row of the panel. `update(row)` changes it in place, so a focused button keeps its focus. */
+let rowIds = 0;
 function rowView(close) {
+  const id = `act-r${++rowIds}`;
   let row = null;
   let job = null; // the open feature's job, when the row is it
-  const title = h('div.act-t');
+  const title = h('div.act-t', { id: `${id}-t` });
   const where = h('span.act-w');
   const doing = h('span.act-d');
   const time = h('span.act-c');
@@ -240,7 +242,10 @@ function rowView(close) {
     },
   }, 'Dismiss');
   const open = h('a.btn.sm', { onclick: () => close() }, 'Open', icon('arrow'));
-  const el = h('article.act-row', title, h('div.act-m', where, doing, time), line, h('div.act-b', stop, again, dismiss, open));
+  // Focusable from code only, so Show in Agent activity (PL-237) can put the focus on its job, which is then read by
+  // its name and what it does.
+  const el = h('article.act-row', { attrs: { tabindex: '-1', 'aria-labelledby': `${id}-t`, 'aria-describedby': `${id}-m` } },
+    title, h('div.act-m', { id: `${id}-m` }, where, doing, time), line, h('div.act-b', stop, again, dismiss, open));
   let label = null;
   let running = null;
   const tick = () => {
@@ -268,6 +273,7 @@ function rowView(close) {
     row = next;
     job = hereJob(row);
     el.dataset.s = row.state;
+    el.dataset.job = row.id;
     el.classList.toggle('here', Boolean(job));
     const name = job ? titleOf(job, row) : row.label;
     if (label !== name || running !== (row.state === 'running')) {
@@ -332,4 +338,16 @@ export function openActivity(anchor) {
   }, { cls: 'act-pop', minWidth: 'min(340px, calc(100vw - 16px))', follow: true });
   pop?.el.setAttribute('aria-label', 'Agent activity');
   return pop;
+}
+
+/**
+ * Agent activity with one job's row in focus (PL-237: the Brief's "Show in Agent activity"). Opens the panel as the
+ * top bar's control opens it (a press on it), unless it is open already, then puts the focus on the job's row.
+ */
+export function showInActivity(id) {
+  if (!document.querySelector('.act-pop:not(.out)')) [...document.querySelectorAll('.act-btn')].find((b) => b.getClientRects().length)?.click();
+  const row = document.querySelector(`.act-pop:not(.out) .act-row[data-job="${CSS.escape(id)}"]`);
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: 'nearest' });
+  return Boolean(row);
 }
