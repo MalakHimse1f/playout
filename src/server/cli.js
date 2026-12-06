@@ -14,7 +14,7 @@ import { reviewSettings } from '../core/verdicts.js';
 import { actor, openContext, update, useDetect } from './stage.js';
 import { addProject, historicalFile, listProjects, readJson, readProject, readText } from './store.js';
 import { commandLines, commandsHold, trustCommands } from './trust.js';
-import { markSpace, openSpace } from './work-trees.js';
+import { holdSpace, markSpace, openSpace } from './work-trees.js';
 
 const USAGE = `Usage: playout <command> [options]
 
@@ -135,6 +135,30 @@ async function serve(args, values) {
   return { ok: true, lines: [] };
 }
 
+/** A command-line build in the feature's work tree, then its checks and review unless the project turned that off. */
+async function buildIn(building, args, values, signal) {
+  await openSpace(building); // every build in its own work tree and branch (PL-047)
+  const result = await runBuild(building, { orders: values.order, standIn: values.all });
+  markSpace(building.projectDir, building.featureId); // what a discard may take as the build's (PL-093)
+  const lines = [
+    ...result.entries.map(runLine),
+    `built: ${result.built.join(', ') || 'nothing'}`,
+    result.skipped.length > result.held.length ? `left for a person: ${result.skipped.filter((id) => !result.held.includes(id)).join(', ')}` : null,
+    result.held.length ? `held: ${result.held.join(', ')}. --order <id> builds one.` : null,
+    result.stopped ? `stopped: ${result.stopped.why}` : null,
+    ...(result.git?.commits ?? []).map((c) => `committed ${c.sha}: ${c.title}`),
+    result.cleanup?.branch ? `unfinished work saved on the branch ${result.cleanup.branch}; changed files put back as they were at the last commit` : null,
+  ].filter(Boolean);
+  // As in the app: the checks and the review follow a build on their own, unless the project turned that off.
+  const ctx = context(args, values, signal);
+  if (result.ok && result.built.length && reviewSettings(ctx.project.settings).afterBuild) {
+    const review = await runChecks(ctx, { trigger: 'build' });
+    markSpace(ctx.projectDir, ctx.featureId);
+    return { ok: result.ok, data: { ...result, review }, lines: [...lines, ...checkLines(review)] };
+  }
+  return { ok: result.ok, data: result, lines };
+}
+
 const COMMANDS = {
   '': (args, values) => serve(args, { ...values, open: true }),
   serve,
@@ -193,34 +217,27 @@ const COMMANDS = {
   async build(args, values, signal) {
     const building = context(args, values, signal);
     holdCommands(building.project);
-    await openSpace(building); // every build in its own work tree and branch (PL-047)
-    const result = await runBuild(building, { orders: values.order, standIn: values.all });
-    markSpace(building.projectDir, building.featureId); // what a discard may take as the build's (PL-093)
-    const lines = [
-      ...result.entries.map(runLine),
-      `built: ${result.built.join(', ') || 'nothing'}`,
-      result.skipped.length > result.held.length ? `left for a person: ${result.skipped.filter((id) => !result.held.includes(id)).join(', ')}` : null,
-      result.held.length ? `held: ${result.held.join(', ')}. --order <id> builds one.` : null,
-      result.stopped ? `stopped: ${result.stopped.why}` : null,
-      ...(result.git?.commits ?? []).map((c) => `committed ${c.sha}: ${c.title}`),
-      result.cleanup?.branch ? `unfinished work saved on the branch ${result.cleanup.branch}; changed files put back as they were at the last commit` : null,
-    ].filter(Boolean);
-    // As in the app: the checks and the review follow a build on their own, unless the project turned that off.
-    const ctx = context(args, values, signal);
-    if (result.ok && result.built.length && reviewSettings(ctx.project.settings).afterBuild) {
-      const review = await runChecks(ctx, { trigger: 'build' });
-      markSpace(ctx.projectDir, ctx.featureId);
-      return { ok: result.ok, data: { ...result, review }, lines: [...lines, ...checkLines(review)] };
+    // Marked as running in the feature's work tree, so a discard or merge from the web app waits for it (PL-151).
+    const hold = holdSpace(building.projectDir, building.featureId, 'A build from the command line');
+    try {
+      building.spaceHold = hold.token;
+      return await buildIn(building, args, values, signal);
+    } finally {
+      hold.release();
     }
-    return { ok: result.ok, data: result, lines };
   },
 
   async review(args, values, signal) {
     const ctx = context(args, values, signal);
     holdCommands(ctx.project);
-    const result = await runChecks(ctx);
-    markSpace(ctx.projectDir, ctx.featureId);
-    return { ok: result.checks.every((c) => c.ok), data: result, lines: checkLines(result) };
+    const hold = holdSpace(ctx.projectDir, ctx.featureId, 'A review from the command line');
+    try {
+      const result = await runChecks(ctx);
+      markSpace(ctx.projectDir, ctx.featureId);
+      return { ok: result.checks.every((c) => c.ok), data: result, lines: checkLines(result) };
+    } finally {
+      hold.release();
+    }
   },
 
   async export(args, values) {

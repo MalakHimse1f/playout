@@ -18,7 +18,7 @@ import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { crewProblem, folderProblem, orderProblem, runBuild } from './build.js';
 import { foldersStatus, repoStatus } from './repo-guard.js';
-import { discardSpace, discardView, markSpace, mergeSpace, onSpace, openSpace, readSpace, spaceView } from './work-trees.js';
+import { discardSpace, discardView, holdSpace, markSpace, mergeSpace, onSpace, openSpace, readSpace, removedSpace, spaceView } from './work-trees.js';
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
 import { olderLeavesMovedOut, projectGitignoreState } from '../core/project-files.js';
@@ -1268,10 +1268,15 @@ function createApp({ share, deps }) {
       by: person.id,
       request,
       run: async (job) => {
+        // A build or review works in the feature's work tree: marked so, for a discard or merge from anywhere (PL-151).
+        const hold = kind === 'build' || kind === 'review' ? holdSpace(dir, f, kind === 'build' ? 'A build' : 'A review') : null;
         try {
-          return await work(await featureContext(job, { dir, p, f, by, looked }));
+          const ctx = await featureContext(job, { dir, p, f, by, looked });
+          if (hold) ctx.spaceHold = hold.token;
+          return await work(ctx);
         } finally {
-          if (kind === 'build' || kind === 'review') markSpace(dir, f); // what a discard may take as the build's (PL-093)
+          hold?.release();
+          if (hold) markSpace(dir, f); // what a discard may take as the build's (PL-093)
           announce(dir, p, f, by);
         }
       },
@@ -1978,6 +1983,9 @@ function createApp({ share, deps }) {
       const { dir, f, project, record } = about(request);
       const space = readSpace(dir, f);
       const state = verdictState(record);
+      // A work tree with a part removed outside Playout is shown too, so it can be discarded before the next build.
+      const left = space ? null : removedSpace(dir, f);
+      if (left) return { workTree: spaceView(project, left, record.title), ready: false, why: 'Part of its work tree was removed outside Playout.' };
       return { workTree: space ? spaceView(project, space, record.title, { ready: state.finished }) : null, ready: state.finished, why: state.finished ? null : state.label };
     },
 
