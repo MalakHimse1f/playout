@@ -129,10 +129,11 @@ function correctedOrders(orders, corrections) {
 
 /** Decisions from the decisions stage, plus what settled versions added later and answers in a person's own words. */
 export function allDecisions(record) {
-  const base = record.stage.decisions?.decisions ?? [];
-  return [...base, ...record.extra.decisions].map((d) => {
+  // A record may leave out `extra` (recordShapeProblem allows it): a minimal one, `stage: {}`, has no decisions (PL-162).
+  const base = record.stage?.decisions?.decisions ?? [];
+  return [...base, ...(record.extra?.decisions ?? [])].map((d) => {
     const own = ownEntry(record, d.id);
-    const added = [...(record.extra.options[d.id] ?? []), ...(own ? [ownOption(own)] : [])];
+    const added = [...(record.extra?.options?.[d.id] ?? []), ...(own ? [ownOption(own)] : [])];
     return added.length ? { ...d, options: [...d.options, ...added] } : d;
   });
 }
@@ -497,6 +498,27 @@ export function currentStep(record, project = {}, opts = {}) {
   return steps.findLast((id) => reached[id]) ?? steps[0] ?? 'brief';
 }
 
+/** The backlog items a record links: its own link, then each decision-level link's item, once each. */
+export function linkedItems(record) {
+  const all = [record?.link, ...(record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)]
+    .filter((l) => l && typeof l.repo === 'string' && typeof l.item === 'string');
+  return [...new Map(all.map((l) => [`${l.repo}|${l.item}`, { repo: l.repo, item: l.item }])).values()];
+}
+
+/**
+ * Whether the feature waits on the person whatever step it reached: a linked item has an Open D-NN file, read from
+ * `backlogs` (by folder label, each { rows: [{ id, decisions: [{ id, open }] }] }, as GET /backlog gives them). A file
+ * this record answers (authority "record") is left out: Decide's own decision says whether it waits. The one rule:
+ * Decide's step mark says "needs you" by it (PL-105) and the project page marks the feature by it, next to
+ * currentStep (PL-162).
+ */
+export function waitsOnPerson(record, backlogs) {
+  const ours = new Set((record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)
+    .filter((l) => l?.authority === 'record').map((l) => `${l.repo}|${l.item}|${l.decision}`));
+  return linkedItems(record).some((t) => backlogs?.[t.repo]?.rows?.find((r) => r.id === t.item)?.decisions
+    ?.some((d) => d.open && !ours.has(`${t.repo}|${t.item}|${d.id}`)));
+}
+
 /**
  * A new or early app gets the visual direction step: before Layout, else before Spec, else last. It stays while the
  * record holds directions, also once a later ground run calls the app established, so an accepted one stays in sight.
@@ -674,7 +696,7 @@ function resolve(record, picks) {
   return { path, effects: inForce(path), picks };
 }
 
-const chosenPicks = (record) => Object.fromEntries(Object.entries(record.choices).map(([id, c]) => [id, c.option]));
+const chosenPicks = (record) => Object.fromEntries(Object.entries(record.choices ?? {}).map(([id, c]) => [id, c.option]));
 const fullView = (record) => resolve(record, chosenPicks(record));
 
 // The decisions this one cannot do without: those it needs, and those whose choice added it.

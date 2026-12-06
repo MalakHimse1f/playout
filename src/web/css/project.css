@@ -31,14 +31,15 @@
 .pj-list { container: pj / inline-size; overflow: hidden; }
 .pj-lst { grid-template-columns: minmax(180px, 1fr) 96px minmax(150px, 220px) max-content; }
 .pj-lst .lst-n:last-child, .pj-lst .lst-h span:last-child { text-align: right; }
-.pj-reach { display: flex; align-items: center; gap: 10px; font-size: var(--fs-s); color: var(--t2); white-space: nowrap; }
+.pj-reach { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--fs-s); color: var(--t2); white-space: nowrap; }
 .pj-dots { display: flex; gap: 3px; }
 .pj-dots i { width: 6px; height: 6px; border-radius: 50%; border: 1px solid #b4b4b4; }
 .pj-dots i.done { background: var(--ink); border-color: var(--ink); }
 .pj-dots i.at { border-color: var(--ink); box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--bd); }
 
 @container pj (max-width: 600px) {
-  .pj-lst { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+  /* The step reached takes only what its widest part needs: a "Needs you" mark goes under the label (PL-162). */
+  .pj-lst { grid-template-columns: minmax(0, 1fr) min-content max-content; }
   .pj-lst > .lst-r > :nth-child(2), .pj-lst .lst-h span:nth-child(2) { display: none; }
   .pj-lst .lst-t > :is(strong, span) { white-space: normal; overflow-wrap: anywhere; }
   .pj-dots { display: none; }

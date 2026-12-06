@@ -19,7 +19,7 @@ import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './htt
 import { StoreError, backlogFolder, decisionLinks, linkableOptions, listFeatures, ownRevision, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
-import { Refused, recordFingerprint, requireLinkable } from '../core/record.js';
+import { Refused, linkedItems, recordFingerprint, requireLinkable } from '../core/record.js';
 import { labelOf, storedFolders, withFolders } from '../core/folders.js';
 import { commitSettings, prepareSettingsWrite } from './settings-log.js';
 
@@ -162,6 +162,32 @@ export function readBacklog(projectDir, repo) {
     statuses: parsed.vocabulary.known, waiting: parsed.vocabulary.waiting, finished: parsed.vocabulary.finished,
     columns: parsed.columns, rows, problems: parsed.problems, readOnly: parsed.readOnly,
   };
+}
+
+/**
+ * Only the rows `records` link, with whether each D-NN is open, in readBacklog's shape by folder label:
+ * { [label]: { rows: [{ id, decisions: [{ id, open }] }] } }. What the project page's waitsOnPerson reads (PL-162),
+ * without reading every item of a large backlog. A folder this Mac lacks, or has no BACKLOG.md, is left out.
+ */
+export function linkedBacklogs(projectDir, records) {
+  const wanted = new Map();
+  for (const t of records.flatMap(linkedItems)) wanted.set(t.repo, new Set([...(wanted.get(t.repo) ?? []), t.item]));
+  if (!wanted.size) return {};
+  const project = readProject(projectDir);
+  const backlogs = {};
+  for (const [repo, items] of wanted) {
+    try {
+      const folder = backlogFolder(project, repo);
+      const text = readRevised(backlogFile(folder))?.text;
+      if (text === undefined) continue;
+      const parsed = parseBacklog(text);
+      const rows = parsed.rows.filter((row) => row.id && items.has(row.id)).map((row) => ({
+        id: row.id, decisions: readDecisions(folder, row.id, parsed.declarations.customAnswers).map(({ id, open }) => ({ id, open })),
+      }));
+      backlogs[repo] = { rows };
+    } catch { /* a folder this project no longer has: nothing waits there */ }
+  }
+  return backlogs;
 }
 
 /** One item: its row, its item.md, and every decision with its text and revision. */

@@ -28,7 +28,8 @@ test('Decide answers a linked D-NN by its revision, keeps the answer over an out
         addEventListener('unhandledrejection', (event) => report(event.reason.message));
       </script>
       <script type="module">
-        import { createLinked, linkedTargets } from ${JSON.stringify(linked)};
+        import { createLinked } from ${JSON.stringify(linked)};
+        import { linkedItems as linkedTargets } from '/core/record.js';
         const decision = (id, revision, extra = {}) => ({
           id, name: id + '.md', title: 'Weekly first', status: 'Open', open: true, question: 'Weekly or monthly?',
           options: [{ letter: 'A', text: 'Weekly' }, { letter: 'B', text: 'Monthly' }], recommendation: 'A',
