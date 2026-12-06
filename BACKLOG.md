@@ -18,7 +18,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-172](work/PL-172/) | Decisions added later can't be linked to backlog questions | Serious bugs | Bug | Queued |
 | [PL-177](work/PL-177/) | Gap children's pinned parent references don't show outside the stop | Serious bugs | Bug | Queued |
 | [PL-209](work/PL-209/) | A concept change killed mid-swap leaves a mixed concept, and a stray .next/ can be committed | Serious bugs | Bug | Queued |
 | [PL-211](work/PL-211/) | Undo after a change and a Make it work rebuild drops the rebuild; big prototypes may not fit one reply | Serious bugs | Bug | Queued |
@@ -29,6 +28,7 @@ Open work on the Playout web app.
 | [PL-219](work/PL-219/) | Ready check passes when a slice says it has no screen but has wireframes, and when assumptions change the build | Serious bugs | Bug | Queued |
 | [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Serious bugs | Bug | Queued |
 | [PL-343](work/PL-343/) | A fast-forward in the owner's folder can change files while the branch stays put | Serious bugs | Bug | Queued |
+| [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-237](work/PL-237/) | The Brief page keeps its own Autopilot Stop beside Agent activity | UI/UX | Bug | Queued |
 | [PL-238](work/PL-238/) | The Agent activity control never says whether its panel is open | UI/UX | Bug | Queued |
 | [PL-252](work/PL-252/) | A slice size chart with one bar leaves most of its height empty | UI/UX | Bug | Queued |
@@ -62,6 +62,9 @@ Open work on the Playout web app.
 | [PL-376](work/PL-376/) | Platforms reads as the answer in some places and as the devices in others | UI/UX | Bug | Queued |
 | [PL-378](work/PL-378/) | Picking a Platforms answer doesn't show what it would set | UI/UX | Bug | Queued |
 | [PL-379](work/PL-379/) | At 360 px the floating zoom bar covers the lower part of an open fact card | UI/UX | Bug | Queued |
+| [PL-383](work/PL-383/) | The Link to a backlog question button doesn't hint that a close match exists | UI/UX | Bug | Queued |
+| [PL-387](work/PL-387/) | Focus is lost after Link and Unlink, and the chooser opens on its Link button | UI/UX | Bug | Queued |
+| [PL-389](work/PL-389/) | At 360 px the Linked to read-only view text wraps in a narrow column | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -131,6 +134,7 @@ Open work on the Playout web app.
 | [PL-364](work/PL-364/) | Another export file that can't be written still stops the whole rebuild | Moderate bugs | Bug | Queued |
 | [PL-377](work/PL-377/) | There is no way back to devices that follow the Platforms answer | Moderate bugs | Bug | Queued |
 | [PL-380](work/PL-380/) | A Platforms answer with no targets effect never shows the note when the devices differ | Moderate bugs | Bug | Queued |
+| [PL-386](work/PL-386/) | Linking a chosen decision to a file that can't hold its answer is allowed | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -216,6 +220,8 @@ Open work on the Playout web app.
 | [PL-374](work/PL-374/) | The Brief wires replay their animation once when the board settles after load | Minor bugs | Bug | Queued |
 | [PL-381](work/PL-381/) | After Confirm or Change to this answer, focus drops to the page on every fact card | Minor bugs | Bug | Queued |
 | [PL-382](work/PL-382/) | A number key above a fact card's answer count switches step | Minor bugs | Bug | Queued |
+| [PL-384](work/PL-384/) | Close-title matching treats weekly and week as different words | Minor bugs | Bug | Queued |
+| [PL-388](work/PL-388/) | Unlinking a view is not byte-exact when its Answer section ended oddly | Minor bugs | Bug | Queued |
 | [PL-036](work/PL-036/) | Verify copied orders with a real outside agent | Minor bugs | Enhancement | Queued |
 | [PL-038](work/PL-038/) | Verify agent sizing with recorded time and tokens | Minor bugs | Enhancement | Queued |
 | [PL-039](work/PL-039/) | Verify the long Layout information card with a real agent | Minor bugs | Enhancement | Queued |
