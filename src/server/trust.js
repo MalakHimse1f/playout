@@ -148,13 +148,18 @@ export const projectAgentConfigs = (project) => agentConfigsIn(foldersFound(proj
 
 /**
  * The agent settings in the project's folders that an agent it chose could load and the owner has not trusted
- * (PL-316), as commandsHold lists them: { where: 'agent-config', command: <key>, file }. None when every agent the
- * project or `crew` names ignores a folder's own settings, as Claude and Codex do.
+ * (PL-316), as commandsHold lists them: { where: 'agent-config', command: <key>, file }, `file` named from the
+ * project's folder when it is inside it. None when every agent the project or `crew` names ignores a folder's own
+ * settings, as Claude and Codex do.
  */
 export function untrustedProjectAgentConfigs(project, crew) {
   if (!providersNamed(project.settings, crew).some(loadsProjectConfig)) return [];
   const trusted = trustedAgentConfigs();
-  return projectAgentConfigs(project).filter((c) => !trusted.has(c.key)).map((c) => ({ where: 'agent-config', command: c.key, file: c.file }));
+  const named = (file) => {
+    const rel = path.relative(project.dir, file);
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : file;
+  };
+  return projectAgentConfigs(project).filter((c) => !trusted.has(c.key)).map((c) => ({ where: 'agent-config', command: c.key, file: named(c.file) }));
 }
 
 const listed = (commands) => commands.map((c) => (c.where === 'agent-config' ? `the agent settings in ${c.file}` : visibleCommand(c.command))).join(', ');

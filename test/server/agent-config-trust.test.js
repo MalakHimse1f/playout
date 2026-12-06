@@ -21,7 +21,7 @@ test('a project routed to an agent that loads folder settings holds until the ow
   const p = await project(t, { default: { provider: 'gemini' } });
   const hold = commandsHold(p.read());
   assert.equal(hold?.reason, 'untrusted-commands');
-  const file = path.join(p.dir, '.gemini', 'settings.json');
+  const file = path.join('.gemini', 'settings.json'); // named from the project's folder
   assert.deepEqual(hold.commands.map((c) => ({ where: c.where, file: c.file })), [{ where: 'agent-config', file }]);
   assert.match(hold.commands[0].command, /^agent-config \.gemini\/settings\.json sha256:[0-9a-f]{64}$/);
   assert.equal(hold.message, `Playout has not used this from the project on this computer before: the agent settings in ${file}. Trust it first.`);
@@ -39,7 +39,7 @@ test('Claude and Codex ignore a folder\'s agent settings, so a project routed on
   assert.equal(commandsHold(p.read()), null);
   // A crew sent with a build that names such an agent does.
   const crew = { builders: [{ provider: 'kiro', use: 'the screens' }] };
-  assert.deepEqual(commandsHold(p.read(), { crew }).commands.map((c) => path.relative(p.dir, c.file)).sort(), ['.claude/settings.json', '.gemini/settings.json', '.mcp.json'].map((f) => f.split('/').join(path.sep)).sort());
+  assert.deepEqual(commandsHold(p.read(), { crew }).commands.map((c) => c.file).sort(), ['.claude/settings.json', '.gemini/settings.json', '.mcp.json'].map((f) => f.split('/').join(path.sep)).sort());
 });
 
 test('agent settings and commands are trusted apart, and trusting one keeps the other', async (t) => {

@@ -25,7 +25,7 @@ test('a clone with an opencode.json MCP server: the first build with an agent th
   const refused = await startBuild();
   assert.equal(refused.status, 409, refused.text);
   assert.equal(refused.json.reason, 'untrusted-commands');
-  const file = path.join(w.dir, 'opencode.json');
+  const file = 'opencode.json'; // named from the project's folder
   assert.deepEqual(refused.json.commands.map((c) => ({ where: c.where, file: c.file })), [{ where: 'agent-config', file }]);
   assert.equal(w.agent.calls.filter((c) => c.stage === 'build').length, 0, 'no agent was started');
 
