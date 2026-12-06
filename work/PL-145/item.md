@@ -14,6 +14,10 @@ The server's `stepOf` (`src/server/http.js` ~153) has no scope or visual case, s
 
 Each feature's current dot and label match the step it is actually on, including Scope and Visual, and a skipped step falls back to the nearest earlier step.
 
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): one function, `currentStep` in `src/core/record.js` beside `effectiveSteps`, says where a feature is; the server's `stepOf` is gone and the project page's features read `currentStep`. It names the furthest of the feature's own steps its record has reached, so a skipped step is never named and the nearest earlier reached step is. Scope is reached once every decision on the slice's path is chosen; Visual once an agent has proposed directions, even while a decision is still open, because the column says how far the feature has reached.
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): `project.js` is unchanged. The server now always names one of the feature's own steps, so the page's fallback to the first dot is never used; the page keeps no second copy of the step rule.
+
 ## Definition of done
 
 ```gherkin

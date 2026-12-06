@@ -413,6 +413,29 @@ export function effectiveSteps(record, project = {}, opts = {}) {
 }
 
 /**
+ * Where a feature is, in the playbook's words: "handed-off" or "accepted" once handed off, else the furthest of its own
+ * steps (effectiveSteps) its record has reached. A step it skips is never named; the nearest earlier step it reached is.
+ * The one place that says it: the project page's dots and label read it (PL-145).
+ */
+export function currentStep(record, project = {}, opts = {}) {
+  if (record.handoff) return record.handoff.accepted ? 'accepted' : 'handed-off';
+  const { stage } = record;
+  const reached = {
+    brief: true,
+    research: Boolean(stage.ground || stage.research),
+    decide: Boolean(stage.decisions || stage.facts),
+    // Every decision on the slice's path is chosen: Decide is behind it, the slice is being scoped.
+    scope: Boolean(stage.decisions) && slicePath(record, 1).every((d) => record.choices[d.id]),
+    visual: Boolean(record.visual),
+    layout: Boolean(stage.layout),
+    spec: Boolean(stage.layout) && Boolean(conceptOf(record)),
+    backlog: Boolean(stage.plan),
+  };
+  const steps = effectiveSteps(record, project, opts);
+  return steps.findLast((id) => reached[id]) ?? steps[0] ?? 'brief';
+}
+
+/**
  * A new or early app gets the visual direction step: before Layout, else before Spec, else last. It stays while the
  * record holds directions, also once a later ground run calls the app established, so an accepted one stays in sight.
  */
