@@ -201,7 +201,7 @@ export function itemList({ projectId, featureId, frame, onChange, onWritten }) {
     return [toggle, h('ul.bl-as', list.map((a, at) => h('li.bl-as-a', { data: { disposition: a.disposition } },
       h('div.bl-as-t', h('span', a.text), h('span.bl-as-w', [a.owner ? `Owner: ${a.owner}` : null, dispositionWords(a), a.note].filter(Boolean).join(' · '))),
       owner() && a.disposition !== 'answered'
-        ? h('button.btn.sm', { type: 'button', data: { k: `disposition-${i}-${at}` }, onclick: async () => { if (await change({ i, item: { disposition: { at, to: a.disposition === 'decision' ? 'default' : 'decision' } } })) focusSoon(`[data-k="disposition-${i}-${at}"]`); } },
+        ? h('button.btn.sm', { type: 'button', data: { k: `disposition-${i}-${at}` }, attrs: { 'aria-label': `${a.disposition === 'decision' ? 'Accept as default' : 'Needs a decision'}: ${a.text}` }, onclick: async () => { if (await change({ i, item: { disposition: { at, to: a.disposition === 'decision' ? 'default' : 'decision' } } })) focusSoon(`[data-k="disposition-${i}-${at}"]`); } },
           a.disposition === 'decision' ? 'Accept as default' : 'Needs a decision')
         : null)))];
   }

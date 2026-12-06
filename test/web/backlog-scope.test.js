@@ -64,6 +64,7 @@ test('a card\'s assumptions open with owner and disposition; Needs a decision ho
             tags: [...c.querySelectorAll('.bl-it-h .tag')].map((x) => x.textContent),
             assumptions: c.querySelector('dt + dd')?.textContent,
             rows: [...c.querySelectorAll('.bl-as-a')].map((a) => [a.querySelector('.bl-as-t').textContent, a.querySelector('button')?.textContent]),
+            names: [...c.querySelectorAll('.bl-as-a button')].map((b) => b.getAttribute('aria-label')),
             rev: c.querySelector('.bl-it-rev')?.textContent, href: c.querySelector('.bl-it-rev a')?.getAttribute('href'),
           })),
           foot: center.querySelector('.bl-it-foot')?.textContent ?? null,
@@ -101,4 +102,7 @@ test('a card\'s assumptions open with owner and disposition; Needs a decision ho
   assert.equal(held.cards[1].assumptions.startsWith('1 needs a decision (owner: Lane)'), true);
   assert.deepEqual(held.cards[1].rows, [['Undo is allowed only on the same dayOwner: Lane · Needs a decision', 'Accept as default']]);
   assert.match(held.foot, /1 will be held as Needs decision\.CancelWrite 2 items$/);
+  // A screen reader hears which assumption a button sets, not a bare "Needs a decision" among several.
+  assert.deepEqual(opened.cards[1].names, ['Needs a decision: Undo is allowed only on the same day']);
+  assert.deepEqual(held.cards[1].names, ['Accept as default: Undo is allowed only on the same day']);
 });
