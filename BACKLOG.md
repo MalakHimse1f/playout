@@ -71,6 +71,8 @@ Open work on the Playout web app.
 | [PL-431](work/PL-431/) | An item opened from the project's Backlog list closes whenever the list repaints | UI/UX | Bug | Queued |
 | [PL-443](work/PL-443/) | Decided assumptions can't be seen or reopened from the Spec | UI/UX | Bug | Queued |
 | [PL-445](work/PL-445/) | The held-assumption detail in the document's ready check is cut off at 1440 px | UI/UX | Bug | Queued |
+| [PL-470](work/PL-470/) | A failed change or Make a demo shows the owner the agent's check text with an internal after repair: prefix | UI/UX | Bug | Queued |
+| [PL-471](work/PL-471/) | A failed Make a demo step keeps its Building concept label, struck through, instead of saying it failed | UI/UX | Bug | Queued |
 | [PL-190](work/PL-190/) | The selected concept screen shows a double ring | UI/UX | Bug | Queued |
 | [PL-191](work/PL-191/) | Standalone feature pages show the feature id in the crumb | UI/UX | Bug | Queued |
 | [PL-127](work/PL-127/) | Output mapping squashes the Choose picker for a disallowed source field | UI/UX | Bug | Queued |
@@ -163,6 +165,11 @@ Open work on the Playout web app.
 | [PL-442](work/PL-442/) | The guess that a brief asks for a screen still misfires | Moderate bugs | Bug | Queued |
 | [PL-447](work/PL-447/) | Decisions on assumption wording that has changed linger and count in the spec version | Moderate bugs | Bug | Queued |
 | [PL-448](work/PL-448/) | The evidence check ignores folder labels in projects with several code folders | Moderate bugs | Bug | Queued |
+| [PL-465](work/PL-465/) | A change's check problems number screens in the whole concept's order, so the repair can name the wrong screen | Moderate bugs | Bug | Queued |
+| [PL-466](work/PL-466/) | Make a demo spends two agent calls and then fails when a drawn screen sets the page size | Moderate bugs | Bug | Queued |
+| [PL-467](work/PL-467/) | A change checks only its own screens for script-set page sizes, so an older screen can lose the change | Moderate bugs | Bug | Queued |
+| [PL-468](work/PL-468/) | A drawn screen whose script never ends holds each page-size check for about 50 seconds and hides the other screens' results | Moderate bugs | Bug | Queued |
+| [PL-469](work/PL-469/) | A page size set by a timer after about 600 ms is not caught by the render check | Moderate bugs | Bug | Queued |
 | [PL-139](work/PL-139/) | A dismissed report with no order disappears from view | Moderate bugs | Bug | Queued |
 | [PL-144](work/PL-144/) | Updates for no feature never leave the waiting folder | Moderate bugs | Bug | Queued |
 | [PL-142](work/PL-142/) | Visual direction checks miss some of the guide's limits | Moderate bugs | Bug | Queued |
@@ -174,12 +181,12 @@ Open work on the Playout web app.
 | [PL-231](work/PL-231/) | Ask's changes skip autopilot's stricter drawing checks | Moderate bugs | Bug | Queued |
 | [PL-126](work/PL-126/) | Custom checklist definitions can't be seen or edited in Settings | Moderate bugs | Bug | Queued |
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Moderate bugs | Bug | Queued |
-| [PL-210](work/PL-210/) | Concept checks miss script-set page sizes and never check the prototype; errors show local paths | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
 | [PL-464](work/PL-464/) | The repository format says a change, an Undo and Make a demo never run together on a concept | Enhancements | Enhancement | Queued |
 | [PL-463](work/PL-463/) | A test covers the setup page following the running setup job from the reply | Enhancements | Enhancement | Queued |
 | [PL-456](work/PL-456/) | A test opens the concepts canvas and checks that the demo passes its shown screen to the spec | Enhancements | Enhancement | Queued |
+| [PL-472](work/PL-472/) | Make a demo renders the same stored screens again on every repair | Enhancements | Enhancement | Queued |
 | [PL-260](work/PL-260/) | Slice labels share one wording helper | Enhancements | Enhancement | Queued |
 | [PL-222](work/PL-222/) | Concept backlog items carry assumptions, exclusions, size, dependencies and the approved revision | Enhancements | Enhancement | Queued |
 | [PL-220](work/PL-220/) | Every action and state in a slice traces to an acceptance example | Enhancements | Enhancement | Queued |
@@ -206,6 +213,8 @@ Open work on the Playout web app.
 | [PL-452](work/PL-452/) | A failed Make a demo write and an Autopilot failure still show the raw file system message | Minor bugs | Bug | Queued |
 | [PL-453](work/PL-453/) | A demo tap's canned text renames a select's first option and does nothing on a checkbox or radio | Minor bugs | Bug | Queued |
 | [PL-454](work/PL-454/) | A demo built before PL-234 keeps the old player until it is rebuilt or changed | Minor bugs | Bug | Queued |
+| [PL-473](work/PL-473/) | The page-size render check always uses a 402x874 frame, so a size set for another device width is missed | Minor bugs | Bug | Queued |
+| [PL-474](work/PL-474/) | A failed change's message has no period between the disk error and the concept is as it was | Minor bugs | Bug | Queued |
 | [PL-241](work/PL-241/) | A code folder that is not its own git repository never runs its setup command | Minor bugs | Bug | Queued |
 | [PL-242](work/PL-242/) | The checker and the app disagree on "No UI change: …" | Minor bugs | Bug | Queued |
 | [PL-243](work/PL-243/) | The repository format does not place out/generated.json | Minor bugs | Bug | Queued |
