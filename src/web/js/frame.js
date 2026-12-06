@@ -5,6 +5,7 @@
 //   export default {
 //     id: 'research', label: 'Research',
 //     status(view, state) {},   // 'empty' | 'running' | 'ready' | 'needs you' | 'done'
+//     statusSay(view, state) {}, // optional: the words the tab says for that status, when they are not the status
 //     mount(ctx) {},            // returns an unmount function (or nothing)
 //   };
 //
@@ -21,6 +22,7 @@
 
 import * as R from '/core/record.js';
 import { kitLabel } from '/core/kit-checks.js';
+import { giveStepsRoom } from './bar/steps-room.js';
 import { mountTools } from './bar/tools.js';
 import { mountFlow } from './flow/map.js';
 import { mountBranches } from './branches.js';
@@ -181,10 +183,13 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
       btn.setAttribute('aria-current', id === current?.id ? 'step' : 'false');
       const mark = btn.querySelector('.mk');
       const status = s.view ? safeStatus(stepModule(id), s) : 'empty';
-      if (mark.dataset.s !== status) {
-        const landed = status === 'done' && mark.dataset.s !== 'empty' && !first;
+      // A step may word its status (statusSay): the tab's title and the folded picker say those words.
+      const say = (s.view && safeSay(stepModule(id), s)) || status;
+      if (mark.dataset.s !== status || mark.dataset.say !== say) {
+        const landed = status === 'done' && mark.dataset.s !== status && mark.dataset.s !== 'empty' && !first;
         mark.dataset.s = status;
-        btn.title = `${stepModule(id).label}${status === 'empty' ? '' : `: ${status}`}`;
+        mark.dataset.say = say;
+        btn.title = `${stepModule(id).label}${status === 'empty' ? '' : `: ${say}`}`;
         if (landed) { mark.classList.remove('land'); void mark.offsetWidth; mark.classList.add('land'); }
       }
     }
@@ -203,6 +208,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
   const ro = new ResizeObserver(() => moveIndicator(true));
   ro.observe(steps);
   cleanups.push(() => ro.disconnect());
+  cleanups.push(giveStepsRoom(top)); // Agent activity's title never folds the tabs into their picker (PL-371)
 
   // ---------- which step, and switching ----------
   function defaultStep() {
@@ -336,4 +342,7 @@ export function mountFrame(root, { project: projectId, feature: featureId, step 
 
 const safeStatus = (module, s) => {
   try { return module.status?.(s.view, s) ?? 'empty'; } catch { return 'empty'; }
+};
+const safeSay = (module, s) => {
+  try { return module.statusSay?.(s.view, s) ?? null; } catch { return null; }
 };

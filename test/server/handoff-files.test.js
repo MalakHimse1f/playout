@@ -122,18 +122,24 @@ test('a review whose orders cannot be written again saves its results and says s
   historyFails(feature, () => true); // the history order changes, so it is written again
   const review = path.join(folders(feature.ctx).local, 'review.json');
   fs.rmSync(review, { force: true });
-  fs.chmodSync(orders, 0o555);
-  try {
-    await runChecks(feature.open());
-  } finally {
-    fs.chmodSync(orders, 0o755); // before the fixture is removed
-  }
+  // A folder where the order file should be: no system can write it (PL-169: chmod does nothing on Windows).
+  fs.rmSync(path.join(orders, 'history.md'));
+  fs.mkdirSync(path.join(orders, 'history.md'));
+  const form = order(feature, 'form');
+  await runChecks(feature.open());
   assert.ok(fs.existsSync(review), 'the results are saved');
   const saved = JSON.parse(fs.readFileSync(review, 'utf8'));
   assert.equal(saved.orders.ok, false);
-  assert.match(saved.orders.error, /^EACCES/, 'the results say why');
-  assert.ok(feature.events.some((e) => e.type === 'note' && /orders were not written again: /.test(e.text)));
+  assert.deepEqual(saved.orders.files, ['history.md'], 'the results say which file');
+  assert.equal(saved.orders.why, 'a folder has the name the file needs', 'and why, in plain words (PL-169)');
+  assert.doesNotMatch(JSON.stringify(saved.orders), /EISDIR|EPERM|rename|[\\/]orders[\\/]|\.tmp/, 'no system message or path');
+  assert.equal(order(feature, 'form'), form, 'the other orders are still written');
+  const note = feature.events.find((e) => e.type === 'note' && /history\.md was not written again: /.test(e.text));
+  assert.ok(note, 'the note says it');
+  assert.doesNotMatch(note.text, /EISDIR|EPERM|[\\/]orders[\\/]/, 'the note too, in plain words');
 
+  fs.rmSync(path.join(orders, 'history.md'), { recursive: true });
+  fs.writeFileSync(path.join(orders, 'history.md'), 'as an earlier export wrote it\n');
   await runChecks(feature.open());
   assert.equal(JSON.parse(fs.readFileSync(review, 'utf8')).orders, undefined, 'written again: no warning kept');
 });

@@ -3,6 +3,7 @@
 // and keeps what needs a tracker or source control clearly separate.
 
 import * as R from './record.js';
+import { inSlice, roundStart, sliceRuns } from './sizing.js';
 
 const round = (n) => Math.round(n * 100) / 100;
 
@@ -150,10 +151,10 @@ function summarizeFeature({ id, record, log = [], metrics = [] }, settings = {})
   const hasException = over > 0 ? Boolean(R.exceptionFor(withExceptions, over)) : sliceExceptions.length > 0;
   const spendUsd = sumSpend(record, metrics);
   // The current slice is round pastSlices + 1; its delivery counts only what came after that round started.
-  const sliceN = (record.pastSlices?.length ?? 0) + 1;
-  const roundSince = Date.parse(record.pastSlices?.at(-1)?.started?.at ?? '') || 0;
-  const inRound = (list) => (Array.isArray(list) ? list : []).filter((x) => after(x?.at, roundSince));
-  const roundSpendUsd = roundSince ? sumSpend({ runs: inRound(record.runs) }, inRound(metrics)) : spendUsd;
+  const sliceN = R.sliceNumber(record);
+  const roundSince = roundStart(record);
+  const inRound = (list) => (Array.isArray(list) ? list : []).filter((x) => inSlice(record, x?.at));
+  const roundSpendUsd = roundSince ? sumSpend({ runs: sliceRuns(record) }, inRound(metrics)) : spendUsd;
   const buildCommits = inRound(record.buildCommits).map((c) => c.sha).filter((sha) => typeof sha === 'string' && sha.length >= 7);
 
   let status = 'brief';
@@ -251,6 +252,10 @@ export function computeOutcomes({ projectId, projectName, settings = {}, feature
   const sendBacks = rows.flatMap((r) => r.sendBackEntries).sort((a, b) => String(b.at).localeCompare(String(a.at)));
   const spendRows = rows.filter((r) => r.spendUsd > 0);
   const avgSpend = spendRows.length ? round(spendRows.reduce((sum, r) => sum + r.spendUsd, 0) / spendRows.length) : null;
+  // Slices over the limit without an exception of their own that covers it, as the chart draws them (PL-245).
+  const overWithout = rows.filter((r) => r.over > 0 && !r.hasException).length;
+  const exceptionsSub = overWithout ? `${overWithout} ${overWithout === 1 ? 'slice' : 'slices'} went over without an exception`
+    : exceptions.length ? `${exceptions.length} granted by engineering` : 'Every slice inside the limit';
 
   const tiles = [
     {
@@ -279,7 +284,7 @@ export function computeOutcomes({ projectId, projectName, settings = {}, feature
       label: formatSpend(avgSpend) ? 'Agent spend per slice' : 'Limit exceptions',
       sub: formatSpend(avgSpend)
         ? `From ${spendRows.length} ${spendRows.length === 1 ? 'feature' : 'features'} with run costs`
-        : exceptions.length ? `${exceptions.length} granted by engineering` : 'Every slice inside the limit',
+        : exceptionsSub,
     },
   ];
 

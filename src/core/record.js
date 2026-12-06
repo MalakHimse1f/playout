@@ -127,12 +127,21 @@ function correctedOrders(orders, corrections) {
   return result;
 }
 
+/**
+ * The feature's decisions as the record keeps them: the drafted ones (`stage.decisions.decisions`), then those added
+ * later (`extra.decisions`, such as a capability added from Ask). The one list every reader of a decision's own
+ * fields goes through, its `link` above all (PL-172), so no decision is left out for where it was added.
+ */
+export function featureDecisions(record) {
+  // A record may leave out `extra` (recordShapeProblem allows it): a minimal one, `stage: {}`, has no decisions (PL-162).
+  return [record?.stage?.decisions?.decisions, record?.extra?.decisions].flatMap((list) => (Array.isArray(list) ? list : [])).filter((d) => d && typeof d === 'object');
+}
+
 /** Decisions from the decisions stage, plus what settled versions added later and answers in a person's own words. */
 export function allDecisions(record) {
-  const base = record.stage.decisions?.decisions ?? [];
-  return [...base, ...record.extra.decisions].map((d) => {
+  return featureDecisions(record).map((d) => {
     const own = ownEntry(record, d.id);
-    const added = [...(record.extra.options[d.id] ?? []), ...(own ? [ownOption(own)] : [])];
+    const added = [...(record.extra?.options?.[d.id] ?? []), ...(own ? [ownOption(own)] : [])];
     return added.length ? { ...d, options: [...d.options, ...added] } : d;
   });
 }
@@ -172,7 +181,7 @@ const ESTIMATE_KEYS = ['cost', 'tradeoff', 'states', 'states_change', 'flags', '
 /** `optionId` as it is read now: the old id of an answer in own words, where no proposed option has it, is OWN. */
 export function ownId(record, decisionId, optionId) {
   if (optionId !== LEGACY_OWN || !record?.own?.[decisionId]) return optionId;
-  const proposed = [...(record.stage?.decisions?.decisions ?? []), ...(record.extra?.decisions ?? [])].find((d) => d.id === decisionId);
+  const proposed = featureDecisions(record).find((d) => d.id === decisionId);
   const taken = [...(proposed?.options ?? []), ...(record.extra?.options?.[decisionId] ?? [])].some((o) => o.id === LEGACY_OWN);
   return taken ? optionId : OWN;
 }
@@ -326,8 +335,70 @@ export function factsConfirmedForRelease(record) {
 
 export const briefMode = (record) => (record?.brief?.mode === 'single' ? 'single' : 'standard');
 export const briefOrigin = (record) => record?.brief?.origin ?? null;
-export const approvedDepartures = (record) => (Array.isArray(record?.departures) ? record.departures.filter((d) => d?.status === 'approved') : []);
-export const slotAnswers = (record) => (record?.slotAnswers && typeof record.slotAnswers === 'object' ? record.slotAnswers : {});
+/**
+ * The slice a request to skip a step is for: the one it was asked in (`slice`). One kept before PL-131 has none, so it
+ * is for the slice that was open when it was asked; when that cannot be told, for none (null), as sliceExceptions does.
+ */
+export const departureSlice = (record, d) => d?.slice ?? sliceAt(record, d?.requested?.at);
+const allDepartures = (record) => (Array.isArray(record?.departures) ? record.departures.filter(Boolean) : []);
+/**
+ * The current slice's requests to skip a step. Each holds only for its own slice: earlier slices' stay on the record
+ * as history. Everything that skips a step, lists requests or approves one reads these.
+ */
+export const sliceDepartures = (record) => allDepartures(record).filter((d) => departureSlice(record, d) === sliceNumber(record));
+/** The current slice's granted requests: the steps this slice skips. */
+export const approvedDepartures = (record) => sliceDepartures(record).filter((d) => d.status === 'approved');
+/** Requests granted for earlier slices, kept as history. They skip nothing now. */
+export const pastDepartures = (record) => allDepartures(record).filter((d) => d.status === 'approved' && departureSlice(record, d) !== sliceNumber(record));
+/** How a playbook slot answer is looked up: its slot and scope ("slice-1" for the slice being built, or a scenario id). */
+export const slotAnswerKey = (slotId, scopeId) => `${slotId}::${scopeId}`;
+/**
+ * The slice a playbook slot answer was given for: the one it was given in (`slice`). One kept before PL-132 has none,
+ * so it is for the slice that was open when it was given; when that cannot be told, for none, as departureSlice does.
+ */
+export const slotAnswerSlice = (record, a) => a?.slice ?? sliceAt(record, a?.at);
+const storedSlotAnswers = (record) => (record?.slotAnswers && typeof record.slotAnswers === 'object'
+  ? Object.entries(record.slotAnswers).filter(([, a]) => a && typeof a === 'object')
+  : []);
+const answerKeyOf = (key, a) => (a.slot && a.scopeId ? slotAnswerKey(a.slot, a.scopeId) : key);
+/**
+ * The current slice's playbook slot answers, by slotAnswerKey. Each slice answers its own slots: earlier slices'
+ * answers stay on the record as history. Everything that shows, checks, renders or exports slot answers reads these.
+ */
+export function slotAnswers(record) {
+  if (!record) return {};
+  const n = sliceNumber(record);
+  const out = {};
+  for (const [key, a] of storedSlotAnswers(record)) {
+    if (slotAnswerSlice(record, a) !== n) continue;
+    const k = answerKeyOf(key, a);
+    if (!out[k] || String(out[k].at ?? '') <= String(a.at ?? '')) out[k] = a;
+  }
+  return out;
+}
+/** Slot answers given for earlier slices, kept as history. They answer nothing now. */
+export const pastSlotAnswers = (record) => (record
+  ? storedSlotAnswers(record).map(([, a]) => a).filter((a) => slotAnswerSlice(record, a) !== sliceNumber(record))
+  : []);
+/**
+ * The record's stored slot answers with `entry` set for the current slice, which it is stamped with. It replaces only
+ * the current slice's answer to the same slot and scope; earlier slices' answers are kept. Slice 1 stores an answer
+ * under its slotAnswerKey, as before PL-132; a later slice adds its number ("event::slice-1::2").
+ */
+export function withSlotAnswer(record, entry) {
+  const n = sliceNumber(record);
+  const k = slotAnswerKey(entry.slot, entry.scopeId);
+  const store = n === 1 ? k : `${k}::${n}`;
+  const stamped = { ...entry, slice: n };
+  const out = {};
+  const kept = record.slotAnswers && typeof record.slotAnswers === 'object' ? record.slotAnswers : {};
+  for (const [key, a] of Object.entries(kept)) {
+    if (key !== store && a && typeof a === 'object' && slotAnswerSlice(record, a) === n && answerKeyOf(key, a) === k) continue;
+    out[key] = key === store ? stamped : a;
+  }
+  out[store] = stamped;
+  return out;
+}
 export const askProposals = (record) => (Array.isArray(record?.askProposals) ? record.askProposals : []);
 export const surfaceInstances = (record) => (Array.isArray(record?.surfaces) ? record.surfaces : []);
 export const engineeringRefs = (record) => (Array.isArray(record?.engineeringRefs) ? record.engineeringRefs : []);
@@ -413,6 +484,65 @@ export function effectiveSteps(record, project = {}, opts = {}) {
 }
 
 /**
+ * Where a feature is, in the playbook's words: "handed-off" or "accepted" once handed off, else the furthest of its own
+ * steps (effectiveSteps) its record has reached. A step it skips is never named; the nearest earlier step it reached is.
+ * The one place that says it: the project page's dots and label read it (PL-145).
+ */
+export function currentStep(record, project = {}, opts = {}) {
+  if (record.handoff) return record.handoff.accepted ? 'accepted' : 'handed-off';
+  const { stage } = record;
+  const reached = {
+    brief: true,
+    research: Boolean(stage.ground || stage.research),
+    decide: Boolean(stage.decisions || stage.facts),
+    // Every decision on the slice's path is chosen: Decide is behind it, the slice is being scoped.
+    scope: Boolean(stage.decisions) && slicePath(record, 1).every((d) => record.choices[d.id]),
+    visual: Boolean(record.visual),
+    layout: laidOutThisSlice(record),
+    spec: laidOutThisSlice(record) && Boolean(conceptOf(record)),
+    backlog: Boolean(stage.plan) || Boolean(record.backlogItems?.length),
+  };
+  const steps = effectiveSteps(record, project, opts);
+  return steps.findLast((id) => reached[id]) ?? steps[0] ?? 'brief';
+}
+
+/** The backlog items a record links: its own link, then each decision-level link's item, once each. */
+export function linkedItems(record) {
+  const all = [record?.link, ...featureDecisions(record).map((d) => d.link)]
+    .filter((l) => l && typeof l.repo === 'string' && typeof l.item === 'string');
+  return [...new Map(all.map((l) => [`${l.repo}|${l.item}`, { repo: l.repo, item: l.item }])).values()];
+}
+
+/**
+ * Why a decision's link to a D-NN file (section 7) cannot be followed, as a sentence, or null. `item`: that item as
+ * Decide loaded it ({ id, decisions, error }), or undefined while it loads. A link naming no item ID or no D-NN is
+ * never read (PL-166), so the decision stays open; this says why, where it would otherwise stay open unexplained.
+ */
+export function backlogLinkProblem(link, item) {
+  const id = link?.item;
+  const file = link?.decision;
+  if (typeof id !== 'string' || !/^[A-Z][A-Z0-9]*-\d+$/.test(id)) return `the link names ${typeof id === 'string' && id ? `"${id}"` : 'no item'}, which is not an item ID like SS-040`;
+  if (typeof file !== 'string' || !/^D-\d{2,}$/.test(file)) return `the link names ${typeof file === 'string' && file ? `"${file}"` : 'no decision file'}, which is not a decision file like D-01`;
+  if (item?.error) return `${id} cannot be read: ${String(item.error).replace(/\.$/, '')}`;
+  if (item && !(item.decisions ?? []).some((d) => d.id === file)) return `${id} has no decision file ${file}`;
+  return null;
+}
+
+/**
+ * Whether the feature waits on the person whatever step it reached: a linked item has an Open D-NN file, read from
+ * `backlogs` (by folder label, each { rows: [{ id, decisions: [{ id, open }] }] }, as GET /backlog gives them). A file
+ * this record answers (authority "record") is left out: Decide's own decision says whether it waits. The one rule:
+ * Decide's step mark says "needs you" by it (PL-105) and the project page marks the feature by it, next to
+ * currentStep (PL-162).
+ */
+export function waitsOnPerson(record, backlogs) {
+  const ours = new Set(featureDecisions(record).map((d) => d.link)
+    .filter((l) => l?.authority === 'record').map((l) => `${l.repo}|${l.item}|${l.decision}`));
+  return linkedItems(record).some((t) => backlogs?.[t.repo]?.rows?.find((r) => r.id === t.item)?.decisions
+    ?.some((d) => d.open && !ours.has(`${t.repo}|${t.item}|${d.id}`)));
+}
+
+/**
  * A new or early app gets the visual direction step: before Layout, else before Spec, else last. It stays while the
  * record holds directions, also once a later ground run calls the app established, so an accepted one stays in sight.
  */
@@ -423,7 +553,8 @@ function withVisualStep(record, steps) {
 }
 
 function playbookSteps(record, project = {}, opts = {}) {
-  if (conceptOf(record)) return ['brief', 'research', 'decide', 'layout', 'spec'];
+  // PL-528: a concept ends on the Backlog step too, where its spec becomes backlog items.
+  if (conceptOf(record)) return ['brief', 'research', 'decide', 'layout', 'spec', 'backlog'];
   const playbook = effectivePlaybook(record, project, opts);
   let steps = Array.isArray(playbook.steps) && playbook.steps.length ? [...playbook.steps] : [...DEFAULT_STEPS];
   if (briefMode(record) === 'single') steps = steps.filter((s) => s !== 'scope');
@@ -589,7 +720,7 @@ function resolve(record, picks) {
   return { path, effects: inForce(path), picks };
 }
 
-const chosenPicks = (record) => Object.fromEntries(Object.entries(record.choices).map(([id, c]) => [id, c.option]));
+const chosenPicks = (record) => Object.fromEntries(Object.entries(record.choices ?? {}).map(([id, c]) => [id, c.option]));
 const fullView = (record) => resolve(record, chosenPicks(record));
 
 // The decisions this one cannot do without: those it needs, and those whose choice added it.
@@ -886,10 +1017,14 @@ export function totalsWithScale(record, project = {}, opts = {}) {
   };
 }
 
-/** The policy a handed-off or pinned slice was checked and written with. */
+/**
+ * The policy a handed-off or pinned slice was checked and written with. The project's commands (`checks`) always come
+ * from its own settings, never from a record: a cloned record.json must not name what Playout runs (PL-148).
+ */
 export function settingsForSlice(record, settings = {}, opts = {}) {
   if (opts.ignoreFrozenPolicy) return settings;
-  const { limit, policy, snapshot } = record?.handoff ?? {};
+  const { limit, policy: frozen, snapshot } = record?.handoff ?? {};
+  const policy = frozen && Object.hasOwn(frozen, 'checks') ? withoutChecks(frozen, settings) : frozen;
   if (snapshot) {
     const allowance = snapshot.pricing?.allowance ?? limit?.n ?? policy?.allowance?.n ?? settings.allowance?.n;
     const unit = snapshot.pricing?.unit ?? limit?.unit ?? settings.unit ?? 'days';
@@ -917,6 +1052,12 @@ export function settingsForSlice(record, settings = {}, opts = {}) {
     };
   }
   return settings;
+}
+
+/** A frozen policy with the project's own `checks` in place of any it carries (none when the project has none). */
+function withoutChecks(policy, settings) {
+  const { checks: _ignored, ...rest } = policy;
+  return Object.hasOwn(settings, 'checks') ? { ...rest, checks: settings.checks } : rest;
 }
 
 // Does `chosen` stand on `thin`, directly or through the options between them?
@@ -1057,6 +1198,25 @@ function usedNodes(record) {
 }
 
 const ASSUMED_NOTE = /^(assumed|open question)\b/i;
+// A stage marks an assumption that changes what gets built (PL-219): a note that begins "Assumed (changes the build)",
+// or `changes_build: true` on an assumed line. Lines written before the flag existed do not change the build.
+const BUILD_NOTE = /^assumed \(changes the build\)/i;
+
+/** Stable key of one assumption: its kind and words. New words are a new assumption and need a new decision. */
+export const assumptionKey = (kind, text) => `${kind}-${hash(`${kind}\n${text}`)}${hash2(text)}`;
+
+/** One assumption in the words every output uses: with the owner's decision when there is one (PL-219). */
+export function assumptionWords(a) {
+  const text = String(a.text).replace(/\s+/g, ' ').trim();
+  if (!a.call) return text;
+  const end = /[.!?]$/.test(text) ? '' : '.';
+  return a.call.action === 'answer'
+    ? `${text}${end} Answered by ${a.call.by} (${a.call.seat}): ${a.call.answer.replace(/\s+/g, ' ').trim()}`
+    : `${text}${end} Accepted as the default by ${a.call.by} (${a.call.seat}).`;
+}
+
+/** The assumptions that change the build and that no owner has accepted or answered yet. */
+export const heldAssumptions = (record) => assumptions(record).filter((a) => a.changesBuild && !a.call);
 
 /** The notes in which a stage says what it assumed where the brief was silent, or asks: a person should see them. */
 export const assumedNotes = (record, stages = ['decisions', 'layout', 'plan']) =>
@@ -1066,10 +1226,14 @@ export const assumedNotes = (record, stages = ['decisions', 'layout', 'plan']) =
 export function assumptions(record) {
   const { ground, research, decisions, layout } = record.stage;
   const found = [];
-  const add = (kind, id, text) => found.push({ kind, id, text });
+  const calls = record.assumptionCalls ?? {};
+  const add = (kind, id, text, changesBuild = false) => {
+    const key = assumptionKey(kind, text);
+    found.push({ kind, id, text, key, changesBuild: Boolean(changesBuild), ...(calls[key] ? { call: calls[key] } : {}) });
+  };
   const assumed = (list) => (list ?? []).filter((x) => x.footing === 'assumed');
 
-  assumedNotes(record).forEach((text, i) => add('note', `note-${i + 1}`, text));
+  assumedNotes(record).forEach((text, i) => add('note', `note-${i + 1}`, text, BUILD_NOTE.test(text)));
 
   for (const fact of allFacts(record)) {
     const entry = record.facts[fact.id];
@@ -1092,10 +1256,12 @@ export function assumptions(record) {
   for (const [builtWith, names] of components) add('component', builtWith, `Components for: ${names.join(', ')}`);
 
   for (const line of assumed(ground?.conventions)) add('convention', line.id, line.text);
-  for (const screen of assumed(ground?.existing_screens)) add('screen', screen.name, `${screen.name}: ${screen.layout}`);
+  for (const screen of assumed(ground?.existing_screens)) {
+    add('screen', screen.name, `${screen.name}: ${screen.layout}${screen.unsupported ? ` (${screen.unsupported})` : ''}`, screen.changes_build);
+  }
   for (const [k, line] of Object.entries(ground?.supports ?? {})) if (line?.footing === 'assumed') add('support', k, `${k.replaceAll('_', ' ')}: ${line.v}`);
   for (const [k, line] of Object.entries(ground?.fixed ?? {})) if (line?.footing === 'assumed') add('fixed', k, `${k.replaceAll('_', ' ')}: ${line.v}`);
-  for (const line of assumed([...(research?.settled ?? []), ...(decisions?.settled ?? [])])) add('settled', line.id, line.text);
+  for (const line of assumed([...(research?.settled ?? []), ...(decisions?.settled ?? [])])) add('settled', line.id, line.text, line.changes_build);
   return found.filter((a, i) => found.findIndex((b) => b.text === a.text) === i);
 }
 
@@ -1290,7 +1456,11 @@ export function readyCheck(record, project = {}, opts = {}) {
 
   const footing = !record.stage.ground ? ['Nothing says how the project is known: run the ground stage']
     : groundCurrent(record, project) ? [] : ['The targets changed which kit builds this feature: run ground again'];
-  const toConfirm = assumptions(record).length;
+  const assumed = assumptions(record);
+  const toConfirm = assumed.length;
+  const accepted = assumed.filter((a) => a.call).length;
+  const held = assumed.filter((a) => a.changesBuild && !a.call)
+    .map((a) => `"${a.text.replace(/\s+/g, ' ').trim()}" changes the build: accept it as the default or answer it`);
 
   const comments = record.comments.filter((c) => c.state === 'open'
     && (['fact', 'slice'].includes(c.on.kind) || commentSubjects(record, c).some((id) => decided.some((s) => s.id === id))))
@@ -1307,7 +1477,8 @@ export function readyCheck(record, project = {}, opts = {}) {
     line('then', 'Every Then present', silent, `${decided.length} of ${decided.length}`),
     layoutLine(record, project, decided, line, opts),
     line('footing', 'Footing stated', footing, footingLine(record)),
-    line('assumptions', 'Assumptions listed', [], toConfirm ? `${toConfirm} for engineering to confirm` : 'Nothing is assumed'),
+    line('assumptions', 'Assumptions listed', held, toConfirm
+      ? `${toConfirm} for engineering to confirm${accepted ? `, ${accepted} decided by an owner` : ''}` : 'Nothing is assumed'),
     line('comments', `No open comment on slice ${sliceNumber(record)}`, comments, 'None'),
   ];
   for (const extraCheck of READY_CHECK_EXTENSIONS.values()) {
@@ -1317,10 +1488,39 @@ export function readyCheck(record, project = {}, opts = {}) {
   return coreLines;
 }
 
+// A screen reader is not a screen. The negation reaches over a few qualifiers and a list of screen words: "without a
+// new page", "no screens or pages".
+const SCREEN_WORD = /\b(screens?|pages?|views?|tabs?|dialogs?|forms?|ui)\b(?!\s+readers?\b)/gi;
+const NEGATED = /\b(no|not|without|never|zero)\b(\s+(a|an|any|new|extra|visible|single|separate|additional|other|more|or|and|nor|screens?|pages?|views?|tabs?|dialogs?|forms?|ui),?)*\s*$/i;
+
+/**
+ * Whether a brief asks for a screen (PL-219): it names a screen word (screen, page, view, tab, dialog, form, UI) that
+ * is not negated by the words just before it ("no screen", "without a new page"). Deterministic: no agent reads it.
+ */
+export function briefAsksForScreen(text) {
+  const words = String(text ?? '');
+  for (const match of words.matchAll(SCREEN_WORD)) {
+    if (!NEGATED.test(words.slice(Math.max(0, match.index - 24), match.index))) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the slice is screen work (PL-219): a concept, any scenario that is not system work, a brief that asks for a
+ * screen, or a layout with drawings. Only when none of those holds does the layout line say "No screen in this slice".
+ */
+export function screenWork(record, decided = scenarios(record, 1)) {
+  if (conceptOf(record) || decided.some((s) => s.kind !== 'system')) return true;
+  // A slice already handed off keeps the rule it was handed off under: this change never pulls one back.
+  if (record.handoff) return false;
+  if (briefAsksForScreen(record.brief?.text)) return true;
+  return (record.stage.layout?.screens ?? []).some((screen) => (screen.states ?? []).some((pose) => pose.screen || pose.same_as));
+}
+
 function layoutLine(record, project, decided, line, opts = {}) {
   const label = 'Layouts cover every scenario and every state';
   const skipped = !effectiveSteps(record, project, opts).includes('layout');
-  if (skipped || (!conceptOf(record) && !decided.some((s) => s.kind !== 'system'))) return line('layout', label, [], skipped ? 'This team skips layout' : 'No screen in this slice');
+  if (skipped || !screenWork(record, decided)) return line('layout', label, [], skipped ? 'This team skips layout' : 'No screen in this slice');
   const layout = record.stage.layout;
   if (!layout) return line('layout', label, ['There is no layout yet'], '');
   // A layout stored before this was recorded counts as current.
@@ -1399,6 +1599,21 @@ const matchesLayout = (record) => record.layoutFor === layoutVersion(record)
 
 export const layoutMatchesChoices = (record) => Boolean(record.stage.layout && (!record.layoutFor || matchesLayout(record)));
 
+/** What layoutFor holds once the next round starts: the stored screens were drawn for an earlier slice (startNextRound). */
+const EARLIER_SLICE = 'next-round';
+
+/**
+ * Whether the current slice has been laid out: the next round keeps the old slice's screens for the new layout to
+ * start from, and they are not the new slice's until it is laid out again (PL-265). A same-slice layout drawn for
+ * earlier choices still counts; it waits to be laid out again.
+ */
+export const laidOutThisSlice = (record) => Boolean(record.stage?.layout) && record.layoutFor !== EARLIER_SLICE;
+
+/** Marks the layout out of date, unless it is already marked as an earlier slice's, which says more. */
+function staleLayout(next, why) {
+  if (next.layoutFor !== EARLIER_SLICE) next.layoutFor = why;
+}
+
 const conceptInputs = (record) => [conceptOf(record)?.depth, conceptOf(record)?.market];
 
 export function conceptDecisionsCurrent(record) {
@@ -1430,6 +1645,8 @@ export const specVersion = (record, project) => {
     if (project?.targets && !layout) values.push(['poses', targetStates(record, project)]);
   }
   if (record.notes?.length) values.push(['notes', record.notes.map((n) => [n.on.ref, n.pin?.part ?? null, n.text])]);
+  const calls = Object.entries(record.assumptionCalls ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  if (calls.length) values.push(['assumptions', calls.map(([key, c]) => [key, c.action, c.answer ?? null])]);
   if (record.corrections?.length) values.push(['corrections', record.corrections.map((c) => [c.order ?? null, c.field, c.before, c.after])]);
   if (studio?.edits?.length || Object.keys(studio?.components ?? {}).length) values.push([studio.edits ?? [], studio.components ?? {}]);
   const library = record.stage.layout?.screens.flatMap((screen) => {
@@ -1508,7 +1725,7 @@ export function recordShapeProblem(record) {
   for (const key of ['signoffs', 'exceptions', 'comments', 'runs', 'pastSlices', 'deeperEstimates', 'buildCommits']) if (key in record && !Array.isArray(record[key])) return `"${key}" is not a list`;
   // One decision's answer of the wrong shape is as unreadable as the whole map (`choices[id]` and `own[id]` above).
   // Said in plain words: the decision by its title (its id when the record does not list it) and what is wrong.
-  const listed = [record.stage?.decisions?.decisions, record.extra?.decisions].flatMap((list) => (Array.isArray(list) ? list : []));
+  const listed = featureDecisions(record);
   const named = (id) => {
     const title = listed.find((d) => d?.id === id)?.title;
     return `"${typeof title === 'string' && title ? title : id}"`;
@@ -1564,7 +1781,7 @@ export function changeConcept(record, [depth, market, primary, expanded, autopil
     if (next.stage.decisions && !next.conceptDecisionsFor) next.conceptDecisionsFor = conceptInputs(next);
     next.brief.concept = checkConcept({ depth, market, primary, expanded, autopilot }, featureTargetStates(record, project, effects));
     if (next.stage.layout && (before.primary !== primary || before.expanded !== expanded || before.depth !== depth || before.market !== market)) {
-      next.layoutFor = 'concept-settings-changed';
+      staleLayout(next, 'concept-settings-changed');
     }
     return before;
   });
@@ -1743,7 +1960,7 @@ export function applyStage(record, stageName, output, who = { by: 'agent', seat:
 function invalidateLayoutForFactChange(next, before) {
   if (!next.stage.layout) return;
   const givens = (record) => scenarios(record, 1).map((s) => [s.id, s.given]);
-  if (JSON.stringify(givens(next)) !== JSON.stringify(givens(before))) next.layoutFor = 'fact-changed';
+  if (JSON.stringify(givens(next)) !== JSON.stringify(givens(before))) staleLayout(next, 'fact-changed');
 }
 
 function setFact(record, who, op, factId, answerId, state) {
@@ -1806,7 +2023,7 @@ function requireUnlocked(record, decisionId) {
 }
 
 /**
- * What linking a drafted decision to a backlog question, or unlinking it, needs (PL-109): the seat that chooses a
+ * What linking a feature decision to a backlog question, or unlinking it, needs (PL-109): the seat that chooses a
  * decision directly, and nothing holding the decision (a hand-off, an open or settled comment), as for a choice.
  */
 export function requireLinkable(record, decisionId, who) {
@@ -1995,6 +2212,12 @@ export function agentCount(value) {
 export const sliceNumber = (record) => (record.pastSlices?.length ?? 0) + 1;
 
 /**
+ * The slice in words: "slice 2" for the current slice `n` (from sliceNumber), "slice 3" with `later` 1. Before a record says
+ * which slice it is, "the slice" or "the next slice": a placeholder names no number rather than guess slice 1.
+ */
+export const sliceWords = (n, later = 0) => (Number.isInteger(n) && n > 0 ? `slice ${n + later}` : later ? 'the next slice' : 'the slice');
+
+/**
  * Keeps a deeper estimate of the slice for `agents` agents (before its hand-off), made by an agent that read the code. Every estimate is kept,
  * with the slice it was for, so the project can hold each one against what that slice took (server/sizing.js).
  */
@@ -2136,6 +2359,25 @@ export function signOff(record, decisionId, optionId, flag, who) {
   if (!option.flags.includes(flag)) refuse(`"${option.name}" does not touch ${flag}.`);
   return operate(record, who, 'sign-off', { decision: decisionId, option: optionId, flag }, (next) => {
     if (!isSigned(next, decisionId, optionId, flag)) next.signoffs.push({ decision: decisionId, option: optionId, flag, by: who.by, at: who.at });
+  });
+}
+
+/**
+ * An owner decides an assumption that changes the build (PL-219): `accept` keeps it as the default, `answer` replaces
+ * it with the owner's words. Both stay listed in every output with the owner's name. `reopen` takes the decision back.
+ */
+export function decideAssumption(record, key, action, answer, who) {
+  requireSeat(who, ['product', 'engineering'], 'Product or engineering decides an assumption.');
+  if (record.handoff) refuse('This slice is already handed off.');
+  if (!['accept', 'answer', 'reopen'].includes(action)) refuse(`"${action}" is not a decision: accept, answer or reopen.`);
+  const found = assumptions(record).find((a) => a.key === key);
+  if (!found) refuse('That assumption is no longer listed. Look at the ready check again.');
+  if (action === 'answer') requireText(answer, 'The answer');
+  return operate(record, who, 'decide-assumption', { key, action, ...(action === 'answer' ? { answer: answer.trim() } : {}) }, (next) => {
+    next.assumptionCalls = { ...(next.assumptionCalls ?? {}) };
+    if (action === 'reopen') delete next.assumptionCalls[key];
+    else next.assumptionCalls[key] = { action, text: found.text, ...(action === 'answer' ? { answer: answer.trim() } : {}), by: who.by, seat: who.seat, at: who.at };
+    if (!Object.keys(next.assumptionCalls).length) delete next.assumptionCalls;
   });
 }
 
@@ -2661,7 +2903,7 @@ export function startNextRound(record, who) {
   const signoff = signoffOf(record);
   if (!signoff) refuse('Sign off the built slice before starting the next round.');
   if (!scenarios(record, 2).length) refuse(`Nothing waits in slice ${sliceNumber(record) + 1}.`);
-  const n = (record.pastSlices?.length ?? 0) + 1;
+  const n = sliceNumber(record);
   const outcome = sliceOutcome(record);
   const built = scenarios(record, 1).map((s) => ({ id: s.id, title: s.title, option: s.option ?? null }));
   return operate(record, who, 'next-round', { slice: n + 1 }, (next) => {
@@ -2684,7 +2926,7 @@ export function startNextRound(record, who) {
     delete next.verdictCalls;
     delete next.sliceSignoff;
     // Drawn for the old slice: the screens are laid out again for what it adds.
-    if (next.stage.layout) next.layoutFor = 'next-round';
+    if (next.stage.layout) next.layoutFor = EARLIER_SLICE;
   });
 }
 

@@ -1,6 +1,8 @@
 // The files of a feature the Backlog step reads: review.json, metrics.json, out/builds.json and the
 // exported work orders. Each is fetched when it can exist, kept until the record or the file list moves.
 
+import { inSlice } from '/core/sizing.js';
+import { sliceReview } from '/core/verdicts.js';
 import { api } from '../api.js';
 
 export const remember = (key, value) => {
@@ -48,14 +50,17 @@ async function read(url, kind) {
 }
 
 /**
- * A small cache over one feature's files. `get()` returns { review, builds, metrics, loading, errors };
+ * A small cache over one feature's files. `get()` returns { review, earlier, builds, metrics, loading, errors };
  * `sync(state)` refreshes what the record or the file list changed, then calls onChange.
+ * `review` is the current slice's review only (core/verdicts.js, sliceReview): an earlier slice's review.json stays on
+ * disk when the next round starts, and is `earlier` then, kept as history (PL-258).
  */
 export function featureFiles(projectId, featureId, onChange) {
   const data = { review: null, builds: [], metrics: [], loading: false, errors: {}, ready: false };
   const keys = {};
   let alive = true;
   let files = [];
+  let record = null;
 
   const url = (path) => api.fileUrl(projectId, featureId, path);
   const has = (path) => files.includes(path);
@@ -78,13 +83,16 @@ export function featureFiles(projectId, featureId, onChange) {
   }
 
   return {
-    get: () => data,
+    get: () => {
+      const review = sliceReview(record, data.review);
+      return { ...data, review, earlier: review ? null : data.review };
+    },
     url,
     has,
     list: () => files,
     sync(state, { force = false } = {}) {
-      const record = state.feature?.record;
-      if (!record) return;
+      if (!state.feature?.record) return;
+      record = state.feature.record;
       files = state.feature.files ?? [];
       const version = `${record.updated}|${files.length}|${(record.runs ?? []).length}`;
       // Only what the feature lists is asked for: a file that is not there would leave a 404 in the console.
@@ -106,5 +114,8 @@ export function featureFiles(projectId, featureId, onChange) {
   };
 }
 
-/** The last build report that names an order, newest first. */
-export const buildsFor = (builds, orderId) => (Array.isArray(builds) ? builds : []).filter((b) => b.orders?.includes(orderId)).reverse();
+/**
+ * The current slice's build reports that name an order, newest first: an earlier slice's order of the same id is not
+ * this one (core/sizing.js, inSlice).
+ */
+export const buildsFor = (builds, orderId, record) => (Array.isArray(builds) ? builds : []).filter((b) => b.orders?.includes(orderId) && inSlice(record, b.at)).reverse();

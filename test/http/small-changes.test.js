@@ -497,8 +497,8 @@ test('a gap child whose handed-off revision is missing or corrupted stops naming
 
   fs.rmSync(folder, { recursive: true, force: true });
   assert.throws(() => resolveProfileForPrompt(project, gapChild), (err) => err.message.includes(pinned.digest));
-  // A handed-off feature that is not a gap keeps its old quiet behavior.
-  assert.equal(resolveProfileForPrompt(project, { profileRef: { digest: pinned.digest }, handoff }), null);
+  // A handed-off feature that is not a gap stops too, naming the revision (PL-177).
+  assert.throws(() => resolveProfileForPrompt(project, { profileRef: { digest: pinned.digest }, handoff }), (err) => err.message.includes(pinned.digest) && /handed off with/.test(err.message));
 });
 
 // PL-123: a gap opened before PL-076 has no pinned engineering context; its prompts flag the live settings.

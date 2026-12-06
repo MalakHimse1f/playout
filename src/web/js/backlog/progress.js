@@ -187,6 +187,35 @@ const some = (list) => (list.length > 2 ? `${list.slice(0, 2).join(', ')} +${lis
 /** "form, history: no reply" with each work order id as the Backlog writes it. */
 const keyed = (text, keyOf) => String(text).replace(/(^|; )([\w-]+(?:, [\w-]+)*): /g, (all, before, ids) => `${before}${ids.split(', ').map(keyOf).join(', ')}: `);
 
+/** What a person can do in the app about each reason a run waits for them (pipeline.js WAITING), by the stage it waits before. */
+const WAITING_HINTS = {
+  facts: () => 'Confirm them in Decide, then draw the decisions.',
+  concept: () => 'Redraw them from Brief, then lay it out again.',
+  decisions: (stage) => `Choose them in Decide, then ${stage === 'plan' ? 'run the plan' : 'lay it out'} again.`,
+};
+
+/**
+ * What a run that waits for people says (PL-370), from the `waiting` its note carries ({ stage, reason, why }): what it
+ * waits for, and what to do about it in the app. "Waiting before Decisions: the facts need a confirmed answer. …"
+ */
+export function waitingLine({ stage, reason, why }) {
+  const hint = Object.hasOwn(WAITING_HINTS, reason) ? WAITING_HINTS[reason](stage) : '';
+  return [`Waiting before ${stageName(stage)}${why ? `: ${why}` : ''}.`, hint].filter(Boolean).join(' ');
+}
+
+/**
+ * What a run that has ended did (PL-236), by the first and last stages it ran: "Ground to Research", "Facts". One that
+ * stopped or failed in a stage worked on it; one that waits for people did not run the stage it waits before, and is
+ * named by it only when it ran nothing. `entries` are the stages' run entries, in order. Agent activity names an ended
+ * run by this, here and on the server (src/server/activity.js), whose job has the same entries, stage and waiting.
+ */
+export function runName({ entries = [], waiting = null, stage } = {}) {
+  const ran = [...new Set([...entries.map((e) => e?.stage), ...(waiting ? [] : [stage])])].filter((s) => Object.hasOwn(STAGES, s) && s !== 'export');
+  const [first, last] = ran.length ? [ran[0], ran.at(-1)] : [waiting?.stage, waiting?.stage];
+  if (!first) return 'Run';
+  return first === last ? stageName(first) : `${stageName(first)} to ${stageName(last)}`;
+}
+
 /** Whether stripWords names this kind of job in its own words: a run's stages, and the kinds in KINDS. */
 export const stripNames = (job) => job?.kind === 'run' || Object.hasOwn(KINDS, job?.kind ?? '');
 
@@ -233,10 +262,10 @@ export function stripWords(job, reply, keyOf = (id) => id) {
     }
     if (job.kind === 'review') return { title: 'Review done', what: result?.checks ? checkWords(result.checks) : '', agent: false, line: null };
     if (kind) return { title: ENDED[job.kind]?.done ?? `${kind} done`, what: '', agent: false, line: null };
-    const ran = [...new Set((job.entries ?? []).map((e) => e.stage))].filter((s) => planned.includes(s));
-    const names = ran.length > 1 ? `${stageName(ran[0])} to ${stageName(ran.at(-1))}` : ran.length || planned.length < 2 ? stageName(ran[0] ?? planned[0] ?? job.stage) : 'Run';
-    const waiting = /^stopping before (\w+)/.exec((job.lines ?? []).findLast((l) => l.startsWith('stopping before ')) ?? '');
-    return { title: `${names} done`, what: '', agent: false, line: waiting ? `Waiting before ${stageName(waiting[1])}.` : null };
+    const ran = (job.entries ?? []).some((e) => planned.includes(e?.stage));
+    // A run that waited before its first stage ran nothing: it says so, not that a stage is done (PL-170).
+    const title = job.waiting && !ran ? 'Waiting for people' : `${runName(job)} done`;
+    return { title, what: '', agent: false, line: job.waiting ? waitingLine(job.waiting) : null };
   }
 
   const failed = job.state === 'failed';

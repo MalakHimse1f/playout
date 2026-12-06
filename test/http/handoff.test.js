@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import * as R from '../../src/core/record.js';
 import { main } from '../../src/server/cli.js';
 import { handoffHttpPackage } from '../../src/server/handoff.js';
-import { readRecord } from '../../src/server/store.js';
+import { featureDir, localFeatureDir, readRecord } from '../../src/server/store.js';
 import { readUpdates, registerUpdateHook, registerUpdatesServer, takeUpdates, unregisterUpdateHook, unregisterUpdatesServer, updatesDir, updatesHttpPackage } from '../../src/server/updates.js';
 import { VISITOR_ADDRESS, call, join, layout, world } from './helpers.test.js';
 
@@ -114,6 +114,30 @@ test('a visitor copies the order inside the text, with no path of this machine',
   const home = process.env.USERPROFILE ?? process.env.HOME;
   for (const where of [dir, dir.replaceAll('\\', '/'), home, path.resolve('.')]) assert.ok(!copied.json.text.includes(where), `no ${where}`);
   assert.doesNotMatch(copied.json.text, /node "|key=/);
+});
+
+test('a hand-off in slice 2 neither points to nor sums up slice 1’s review, kept on disk as history (PL-258)', async (t) => {
+  const { server, base, dir, f } = await world(t, { ready: true, deps: { packages } });
+  const id = R.planOrders(readRecord(dir, f))[0].id;
+  const file = path.join(localFeatureDir(dir, f), 'review.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ at: '2026-01-02T10:00:00Z', trigger: 'build', checks: [{ name: 'test', ok: true, ms: 900 }] }));
+  const said = async () => (await post(server, `${base}/handoff`, { order: id })).json.text;
+
+  // In the slice it was made in, it is the last review.
+  const before = await said();
+  assert.ok(before.includes(`- The last review: ${file}`), before);
+  assert.match(before, /Last review of the feature, /);
+
+  // The next round started after it: slice 2 has not been reviewed.
+  const record = JSON.parse(fs.readFileSync(path.join(featureDir(dir, f), 'record.json'), 'utf8'));
+  record.pastSlices = [{ n: 1, version: null, signoff: null, built: [], estimate: null, actual: null,
+    started: { by: 'Lane', seat: 'product', at: '2026-06-01T10:00:00Z' }, archived: { handoff: null, plan: null, orders: {}, verdicts: null, verdictCalls: {} } }];
+  fs.writeFileSync(path.join(featureDir(dir, f), 'record.json'), JSON.stringify(record));
+  const after = await said();
+  assert.ok(!after.includes('The last review:'), after);
+  assert.doesNotMatch(after, /Last review of the feature/);
+  assert.ok(fs.existsSync(file), 'slice 1’s review stays where it is');
 });
 
 test('an outside agent writes back with Playout not running; Playout takes it in by itself and a person undoes it', async (t) => {

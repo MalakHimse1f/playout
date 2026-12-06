@@ -71,6 +71,17 @@ test('a tap in the prototype shows the spec of the screen that describes it', ()
   assert.equal(screenOf(SPEC, screens, 'made-up').id, 'ledger', 'an element the spec does not name keeps the first screen');
 });
 
+// PL-234: a tab bar's id is on several screens; the spec follows the screen the tap was made on.
+test('a tap on an id several screens share shows the spec entry of the screen shown', () => {
+  const spec = '## Ledger\n\n### tab-home\nOn the ledger.\n\n## Settings\n\n### tab-home\nOn settings.\n\n### theme\nLight or dark.\n';
+  const screens = [{ id: 'ledger', title: 'Ledger' }, { id: 'settings', title: 'Settings' }];
+  assert.equal(screenOf(spec, screens, 'tab-home', 'settings').id, 'settings', 'Settings, the screen shown');
+  assert.equal(screenOf(spec, screens, 'tab-home', 'ledger').id, 'ledger');
+  assert.equal(screenOf(spec, screens, 'tab-home').id, 'ledger', 'a demo that does not say its screen keeps the first that names it');
+  assert.equal(screenOf(spec, screens, 'theme', 'ledger').id, 'settings', 'a screen that does not name the id gives way to one that does');
+  assert.equal(screenOf(spec, screens, null, 'settings').id, 'settings', 'a tap on nothing keeps the screen shown');
+});
+
 test('Make it work shows its live list from the job, for its own concept only', () => {
   const live = { n: 2, state: 'running', now: [{ worker: 'app', label: 'Building concept 2: Daybook as a clickable demo' }], steps: [{ id: 'read', label: 'Read 2 screens and the spec', state: 'done' }] };
   const job = { id: 'j1', kind: 'concept-app', state: 'running', stage: 'app', request: { stage: 'app', concept: 2 }, app: live };
@@ -94,4 +105,22 @@ test('the prototype is locked only while a change to its own concept runs, and o
   assert.equal(landedText(runway, 'prototype'), 'Prototype updated');
   assert.equal(landedText(runway, 'screens'), 'Concept updated');
   assert.equal(landedText(null, 'prototype'), 'Concept updated');
+});
+
+// PL-397: while a step runs on the feature, Make a demo (and Rebuild) is held, not dead: it reads as unavailable, and
+// pressing it shows the server's refusal. Its description says what to do, never that it waits: the step is refused,
+// not queued.
+import { readFileSync } from 'node:fs';
+
+test('PL-397 Make a demo is held, not dead, while a step runs, and says to wait or stop rather than that it queues', () => {
+  const canvas = readFileSync(new URL('../../src/web/js/concepts/canvas.js', import.meta.url), 'utf8');
+  const button = canvas.slice(canvas.indexOf("owner && concept.screens.length ? h(`button.btn.sm"), canvas.indexOf("concept.app ? 'Rebuild' : 'Make a demo'"));
+  assert.ok(button.length > 0, 'the Make a demo button');
+  assert.doesNotMatch(button, /disabled: busy/, 'pressable while held');
+  assert.match(button, /'\.held'/);
+  assert.match(button, /'aria-disabled': busy \? 'true' : null/);
+  assert.match(button, /onclick: \(\) => makeItWork\(concept\)/, 'pressing it asks the server, which says what runs');
+  const title = /title: busy \? '([^']+)'/.exec(button)?.[1] ?? '';
+  assert.match(title, /^Wait for the step running on this feature to finish, or stop it/, 'what to do, as the refusal says it');
+  assert.doesNotMatch(title, /\bwaits\b/i, 'a held step is refused, never queued');
 });

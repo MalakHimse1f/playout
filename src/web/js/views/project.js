@@ -19,6 +19,7 @@ import { ensureSmallChangesStyle } from '../single.js';
 import { pathWarning } from '../path-warn.js';
 import { backlogSection } from './project-backlog.js';
 import { refactorDialog } from '../refactor.js';
+import { gitignoreWords, offersGitignore, reviewGitignore } from '../tracking.js';
 
 // Until app.js registers it at startup (wiring/small-changes.md), the project page does, before any frame mounts.
 
@@ -36,6 +37,9 @@ const ROUTES = [
   { id: 'single', label: 'One scenario', hint: 'One decision, priced, then the ready check. No Scope.' },
   { id: 'standard', label: 'Full feature path', hint: 'Decisions, Scope and slices, as for a feature.' },
 ];
+
+// What the project page's mark on a waiting feature means, in its tooltip.
+const WAITS = 'Needs you: a linked backlog question is open';
 
 // ---------- the project ----------
 
@@ -55,11 +59,18 @@ export function mount(root, { project: projectId }, { navigate }) {
 
   actions.closeFeature();
   actions.openProject(projectId).then((p) => p && actions.loadBacklogs());
+  // Builds of backlog items from the phone, for the owner to merge or discard here (PL-154). Visitors get none.
+  let phone = [];
+  const loadPhone = () => {
+    if (getState().me?.owner === false) return;
+    api.phoneBuilds().then((r) => { phone = (r?.builds ?? []).filter((b) => b.project === projectId); paintBacklogs(); }, () => {});
+  };
+  loadPhone();
   cleanups.push(keys('n', () => { if (getState().me?.owner !== false) briefBox.focus(); }));
   cleanups.push(select((s) => [s.project, s.loading.project, s.errors.project, s.kits, s.me, s.providers], paint));
   cleanups.push(select((s) => [s.project?.id, s.backlogs], paintBacklogs));
   // Features made in another tab, or files changed on disk, show when the person comes back.
-  const look = () => { if (document.visibilityState === 'visible') actions.openProject(projectId, { quiet: true }); };
+  const look = () => { if (document.visibilityState === 'visible') { actions.openProject(projectId, { quiet: true }); loadPhone(); } };
   addEventListener('focus', look);
   cleanups.push(() => removeEventListener('focus', look));
 
@@ -99,7 +110,7 @@ export function mount(root, { project: projectId }, { navigate }) {
         // PL-196: research how others do a feature this project already has, beside starting a new one.
         visitor || !project.canExplore ? null : h('button.btn', { type: 'button', title: 'Research how other apps do a feature you have, and where yours breaks convention', onclick: () => refactorDialog(projectId, navigate) }, icon('search'), 'Refactor UI/UX'),
         visitor ? null : h('button.btn.pri', { type: 'button', onclick: () => briefBox.focus() }, icon('plus'), 'New feature', h('kbd', 'N'))));
-    briefBox.configure(targetList(st, kits), { folderless: !project.folders?.length, code: Boolean(project.canExplore), settings: st, providers: getState().providers });
+    briefBox.configure(targetList(st, kits), { code: Boolean(project.canExplore), settings: st, providers: getState().providers });
     paintAside(project, visitor);
     paintFeatures(project);
     if (wantsBrief && !visitor) { wantsBrief = false; requestAnimationFrame(() => briefBox.focus()); }
@@ -117,18 +128,23 @@ export function mount(root, { project: projectId }, { navigate }) {
       project.moveProblem ? `${project.moveProblem}. Every file is as it was; Playout tries again the next time the project opens.` : null,
       ...(project.absent ?? []).map((a) => a.why),
     ].filter(Boolean);
+    // An older Playout's .gitignore leaves files the project shares out of Git (PL-143): offered under any other note.
+    const [lead, words] = gitignoreWords(project.olderGitignore?.movedOut);
+    const gitignore = offersGitignore(project, getState().me) ? h('div.pj-note.card.soft.pj-gitignore', { attrs: { role: 'status' } }, icon('folder'),
+      h('p', h('b', lead), words),
+      h('div.pj-note-a', h('button.btn.sm', { type: 'button', onclick: () => reviewGitignore(project.id, () => actions.openProject(project.id, { quiet: true })) }, 'Review the update'))) : null;
     if (problems.length) {
       return clear(aside, h('div.pj-note.card.soft', { attrs: { role: 'status' } }, icon('doc'),
         ...problems.map((text) => h('p', text)),
-        project.absent?.some((a) => !a.tool) ? h('div.pj-note-a', h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/about` }, 'Attach the folder')) : null));
+        project.absent?.some((a) => !a.tool) ? h('div.pj-note-a', h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/about` }, 'Attach the folder')) : null), gitignore);
     }
     const blank = (name, text) => !String(text ?? '').trim() || fileInfo(name).placeholder.test(text);
     const empty = [blank('PROJECT.md', project.projectMd) ? ['product', 'PROJECT.md', 'what the product is'] : null, blank('AGENTS.md', project.teamMd) ? ['team', 'AGENTS.md', 'how your team writes specs'] : null].filter(Boolean);
     // The default AGENTS.md is usable as it is; only an unwritten product description is worth raising.
-    if (!empty.some(([id]) => id === 'product')) return clear(aside);
+    if (!empty.some(([id]) => id === 'product')) return clear(aside, gitignore);
     clear(aside, h('div.pj-note.card.soft', icon('doc'),
       h('p', h('b', 'Agents know nothing about this product yet. '), 'Two short files make every answer better. You can also start a feature now.'),
-      h('div.pj-note-a', empty.map(([id, name]) => h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/${id}` }, `Write ${name}`)))));
+      h('div.pj-note-a', empty.map(([id, name]) => h('a.btn.sm', { href: `/p/${encodeURIComponent(project.id)}/settings/${id}` }, `Write ${name}`)))), gitignore);
   }
 
   function paintFeatures(project) {
@@ -147,12 +163,15 @@ export function mount(root, { project: projectId }, { navigate }) {
         const mine = past ? own.length : Math.max(0, own.indexOf(f.step));
         const label = past ?? stepModule(own[mine] ?? 'brief').label;
         const from = f.origin?.feature ? list.find((x) => x.id === f.origin.feature) : null;
-        return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, data: { k: `f-${f.id}`, v: `${f.updated ?? ''}|${f.title}|${f.step}` }, style: { '--i': i }, attrs: { role: 'row' } },
+        // Waiting on the person whatever step it reached: an Open question of a linked backlog item (PL-162).
+        const waits = f.waits ? WAITS : '';
+        return h('a.lst-r', { href: `/p/${encodeURIComponent(projectId)}/f/${encodeURIComponent(f.id)}`, data: { k: `f-${f.id}`, v: `${f.updated ?? ''}|${f.title}|${f.step}|${waits}` }, style: { '--i': i }, attrs: { role: 'row' } },
           h('span.lst-t', h('strong', f.title), from ? h('span', `Gap in ${from.title}`) : null),
           h('span', h('span.tag', f.size ?? 'feature'), f.mode === 'single' ? h('span.tag.pj-one', 'one scenario') : null),
-          h('span.pj-reach', { title: `Reached ${label}` },
+          h('span.pj-reach', { title: `Reached ${label}${waits ? `. ${waits}` : ''}` },
             h('span.pj-dots', own.map((id, k) => h(`i${k < mine ? '.done' : k === mine ? '.at' : ''}`))),
-            h('span', label)),
+            h('span', label),
+            waits ? h('span.tag.ink.pj-wait', 'Needs you') : null),
           h('span.lst-n', f.updated ? relTime(f.updated) : ''));
       })));
     features.dataset.rows = '1';
@@ -163,7 +182,8 @@ export function mount(root, { project: projectId }, { navigate }) {
   function paintBacklogs() {
     const { project, backlogs: all } = getState();
     const shown = project?.id === projectId ? Object.values(all ?? {}).filter((b) => b && !b.missing) : [];
-    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1 })));
+    const own = getState().me?.owner === false ? [] : phone;
+    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1, builds: own.filter((x) => x.repo === b.repo), onBuildsChange: loadPhone, projectId })));
   }
 
   return () => cleanups.forEach((fn) => fn());
@@ -316,7 +336,7 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   return {
     el,
     /** The project's devices as `targetList` gives them. A device that is no longer the project's drops out. */
-    configure(list, { folderless, code, settings: nextSettings, providers }) {
+    configure(list, { code, settings: nextSettings, providers }) {
       const conceptInputs = JSON.stringify([nextSettings?.autopilot, nextSettings?.routing, providers?.map((p) => [p.id, p.available])]);
       if (conceptInputs !== JSON.stringify([projectSettings?.autopilot, projectSettings?.routing, agents?.map((p) => [p.id, p.available])])) {
         projectSettings = nextSettings;
@@ -331,9 +351,9 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
         crew = discoveryControls({ settings: nextSettings, providers, canExplore: code, initial: crew?.read() });
         crewSlot.replaceChildren(crew.el);
       }
-      if (allowConcept !== folderless) {
-        allowConcept = folderless;
-        if (!allowConcept && size === 'concept') size = 'feature';
+      // PL-206: a concept is offered in a project with code folders too.
+      if (!allowConcept) {
+        allowConcept = true;
         paintSeg();
       }
       const key = (l) => JSON.stringify(l.map((t) => [t.id, t.name, t.min_os]));

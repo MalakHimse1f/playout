@@ -2,7 +2,7 @@
 // It never stages, commits, reverts or deletes a person's own changes, never moves a branch other than by adding
 // a commit on top, never rewrites history, and never pushes. Every snapshot is built in a throwaway index, so the
 // person's index and working tree are only touched where the rules say so.
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,27 +59,49 @@ const within = (child, parent) => {
 };
 const same = (a, b) => path.relative(path.resolve(a), path.resolve(b)) === '';
 
+/** git, waited for: only for the two quick questions repoTop asks, so work-trees.js can ask them too. */
+const gitNow = (cwd, args) => execFileSync('git', ['-c', 'core.quotepath=false', ...args], {
+  cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, timeout: GIT_TIMEOUT_MS,
+  env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_INDEX_FILE: undefined },
+}).trim();
+
 /**
- * The root of the project's own repository, or null. A repository that only happens to hold the project
- * folder further up (a home folder kept in git, say) is not the project's, and a build never touches it.
+ * The top of the folder's repository when it is the project's own, or null: the one place that decides whether a
+ * folder is under git for a build, and where its repository starts. It is the project's own when its top is the folder
+ * itself, lies inside the project folder, or is a build's own work tree (work-trees.js), also for a code folder inside
+ * it. One further up is the project's own only when it has the folder's files committed, as a monorepo has a package's
+ * (PL-305): a build's work tree is made from that commit. One that only happens to hold the folder further up (a home
+ * folder kept in git, say) is not the project's, and a build never touches it; nor one whose top is the home folder or
+ * holds it, whatever it has committed.
+ * Throws when git refuses the project's own repository.
  */
-async function topOf(dir, projectDir) {
+export function repoTop(dir, projectDir) {
   if (!dir || !fs.existsSync(dir)) return null;
   const real = (p) => (fs.existsSync(p) ? fs.realpathSync.native(p) : path.resolve(p));
-  // A build's own work tree (work-trees.js) is the project's repository too, also for a code folder inside it.
   const isOwn = (top) => same(top, real(dir)) || (projectDir && within(top, real(projectDir))) || within(top, real(treesHome()));
-  const inside = await git(dir, ['rev-parse', '--is-inside-work-tree']).then((s) => s.trim(), (error) => error);
-  if (inside instanceof Error) {
+  let top;
+  try {
+    top = path.resolve(real(gitNow(dir, ['rev-parse', '--show-toplevel'])));
+  } catch (error) {
     // Git refuses a repository another user owns. The project's own one must not pass for "not under git": the
     // person's changes there would go unsaved. One further up (a home folder kept in git) is not the project's anyway.
-    const refused = refusedRepo(inside.stderr);
+    const refused = refusedRepo(error.stderr);
     if (refused && isOwn(path.resolve(refused))) throw new Error(REFUSED);
     return null;
   }
-  if (inside !== 'true') return null;
-  const top = path.resolve(fs.realpathSync.native(await git(dir, ['rev-parse', '--show-toplevel']).then((s) => s.trim())));
-  return isOwn(top) ? top : null;
+  if (isOwn(top)) return top;
+  // A home folder kept in git, or one that holds it, is never the project's, even with the folder's files committed
+  // (a `git add .` there once): its work tree would hold the whole home folder, and its snapshot read every file in it.
+  if (within(real(os.homedir()), top)) return null;
+  try {
+    gitNow(dir, ['rev-parse', '--verify', '-q', 'HEAD:./']);
+    return top;
+  } catch {
+    return null;
+  }
 }
+
+const topOf = async (dir, projectDir) => repoTop(dir, projectDir);
 
 const REFUSED = 'Git will not work in this repository because another user account on this computer owns it. Mark the folder as safe in git, then build.';
 

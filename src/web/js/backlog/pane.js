@@ -1,16 +1,19 @@
 // The right pane of the list: the slice and what to do next, or the selected work order in full.
 
+import { asSentence } from '/core/legible.js';
 import { aboutWords, settingsForSlice, templateMissing } from '/core/record.js';
 import { orderAnswers } from '/core/render.js';
-import { clear, compact, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
-import { engineeringRefsForOrder } from '/core/engineering-refs.js';
+import { clear, clock, dialog, h, icon, plural, prose, relTime, seatName } from '../ui.js';
+import { engineeringRefsForOrder, openedBeforePinning } from '/core/engineering-refs.js';
 import { agentsState, flagName, poseText, providerName } from '../steps/common.js';
 import { buildsFor } from './files.js';
 import { agentWords } from '../assist/agent.js';
 import { checkCommands, commandText, isOwner, kbd, startingCrew } from './commands.js';
 import { STATES, amount, buildSet, num, openOrders, waitReason, whyNotBuild } from './model.js';
 import { glyph, keyChip } from './list.js';
-import { money, runTotals } from './runs.js';
+import { money, sliceMeasured } from './runs.js';
+import { sliceRuns } from '/core/sizing.js';
+import { sliceHasBuild } from '/core/verdicts.js';
 import { reviewHeadline } from './review.js';
 import { countWords, roundsBlock, sendAll, verdictRow } from './verdicts.js';
 import { gapSection } from './gap.js';
@@ -119,7 +122,6 @@ export function summaryPane(model, ctx) {
   const waiting = model.items.filter((x) => x.state === 'waiting');
   const onFile = waiting.filter((x) => x.openBlockers.length && x.openBlockers.every((b) => b.file)).length;
   const open = openOrders(model);
-  const runs = runTotals(s.view.record.runs ?? []);
   const rv = ctx.files.review;
   const chain = model.chain.ids.map((id) => model.byId.get(id).key);
 
@@ -140,7 +142,7 @@ export function summaryPane(model, ctx) {
     setupSection(ctx, 3),
     sec(4, h('h4', 'Measured so far'),
       h('ul.kv',
-        h('li', h('b', `${compact(runs.total)} tokens`), `, ${clock(runs.ms)} of agent time over ${plural(runs.runs, 'run')}${runs.priced ? `, ${money(runs.cost)}` : ''}. `, h('button.lk', { type: 'button', onclick: () => ctx.view('runs') }, 'Runs and cost')),
+        sliceMeasured(s.view.record, () => ctx.view('runs')),
         h('li', rv ? reviewHeadline(rv, s.view.record) : ctx.files.errors.review ? 'The last review could not be read.' : 'Not reviewed yet.', ' ', h('button.lk', { type: 'button', onclick: () => ctx.view('review') }, 'Review')))),
     sec(5, h('h4', 'Files'),
       h('div.bl-links',
@@ -156,7 +158,8 @@ export function summaryPane(model, ctx) {
           // The bar under the list builds what is selected; this one builds everything open, and says so.
           ? h('button.btn.wide', { type: 'button', disabled: Boolean(gate.build), onclick: () => ctx.build(null, open) }, `Build all ${plural(open.orders.length, 'open order')}`)
           : primary(live?.kind === 'build' ? 'Building' : open.orders.length ? `Build ${plural(open.orders.length, 'open order')}` : 'Nothing to build yet', () => ctx.build(null, open), gate.build || !open.orders.length),
-      model.done === model.items.length ? null : h('button.btn.wide', { type: 'button', disabled: Boolean(gate.review), onclick: ctx.review }, 'Review the build'),
+      // Offered beside the build only once the slice has one (PL-135): a freshly planned slice has nothing to review.
+      model.done === model.items.length || !sliceHasBuild(s.view.record) ? null : h('button.btn.wide', { type: 'button', disabled: Boolean(gate.review), onclick: ctx.review }, 'Review the build'),
       reason(model.done === model.items.length ? gate.review : gate.build, ctx)
         ?? (ctx.picking && model.done !== model.items.length ? h('small', `${plural(ctx.picking, 'order')} selected. The bar under the list builds only ${ctx.picking === 1 ? 'that one' : 'those'}.`) : null)
         ?? (open.left.length && !live ? h('small', !open.orders.length && model.questions.length ? `Settle the question on ${model.questions.map((x) => x.key).join(', ')} first.` : `${open.left.map((x) => x.key).slice(0, 4).join(', ')}${open.left.length > 4 ? ' and more' : ''} ${open.left.length === 1 ? 'stays' : 'stay'}: a person first, held, asked, or waiting on one of those.`) : null)),
@@ -229,8 +232,9 @@ function answered(item, record) {
 }
 
 function lastBuild(item, ctx) {
-  const reports = buildsFor(ctx.files.builds, item.id);
-  const runs = (ctx.s.view.record.runs ?? []).filter((r) => ['build', 'fix'].includes(r.stage) && /^orders: /.test(r.note ?? '') && r.note.slice(8).split(', ').includes(item.id));
+  // Work orders are the slice's: an earlier slice's order of the same id is not this one.
+  const reports = buildsFor(ctx.files.builds, item.id, ctx.s.view.record);
+  const runs = sliceRuns(ctx.s.view.record).filter((r) => ['build', 'fix'].includes(r.stage) && /^orders: /.test(r.note ?? '') && r.note.slice(8).split(', ').includes(item.id));
   const report = reports[0];
   const run = runs.at(-1);
   if (!report && !run) return null;
@@ -257,17 +261,20 @@ function lastBuild(item, ctx) {
     ] : run?.errors?.length ? h('p.bl-said', run.errors.at(-1)) : null);
 }
 
-function orderFile(item, ctx) {
+export function orderFile(item, ctx) {
   const path = `out/orders/${item.id}.md`;
   const exists = ctx.files.has(path);
+  // The file Playout could not write again says what an earlier plan said (PL-169).
+  const stale = ctx.s.feature?.ordersOutOfDate?.find((o) => o.order === item.id);
   return sec(9, h('h4', 'Work order file'),
+    stale ? h('p.bl-warn', h('b', 'Out of date. '), `Playout could not write it again. ${asSentence(stale.why)} Copy this order to hand over its current text, or export again once that is fixed.`) : null,
     exists
       ? [h('p.bl-path', h('code', path)),
         h('div.bl-act',
           h('button.btn.sm', { type: 'button', onclick: () => ctx.readOrder(item, path) }, icon('doc'), 'Read'),
           h('a.btn.sm', { href: ctx.files.url(path), target: '_blank', rel: 'noopener' }, 'Open')),
         h('p.bl-after', 'As last written to the feature folder. ', isOwner(ctx.s.me) ? h('button.lk', { type: 'button', onclick: ctx.export }, 'Export the files') : null)]
-      : [h('p', 'Not written yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
+      : [stale ? null : h('p', 'Not written yet.'), isOwner(ctx.s.me) ? h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: ctx.export }, 'Export the files')) : null]);
 }
 
 /** Engineering's way to stop a released work order with a question, as a coding agent does. */
@@ -316,6 +323,23 @@ function engineeringStop(item, model, ctx) {
   }
   if (!model.slice.released || !isOwner(ctx.s.me) || !canEngineer || ['question', 'done'].includes(item.stored)) return null;
   return sec(4, h('button.btn.sm', { type: 'button', onclick: () => change(false) }, 'Stop for engineering'));
+}
+
+/**
+ * The engineering records an order works under, a gap child's pinned parent records with them, each with its owner
+ * (PL-177). A gap opened before Playout pinned them (PL-076) says it follows today's settings.
+ */
+export function engineeringRecords(item, ctx) {
+  const record = ctx.s.view.record;
+  const refs = engineeringRefsForOrder(record, item.order);
+  const unpinned = openedBeforePinning(record);
+  if (!refs.length && !unpinned) return null;
+  return sec(4, h('h4', 'Engineering records'),
+    unpinned ? h('p.bl-warn', h('b', 'Today’s settings. '), 'This gap was opened before Playout kept its parent release’s engineering records, so it follows today’s engineering settings. If one conflicts with the released parent, stop for engineering instead of following it.') : null,
+    refs.length ? h('ul.bl-ul',refs.map((r) => h('li',
+      h('b', r.title || r.question),
+      ` · owned by ${r.owner || 'Unassigned'} · ${r.status === 'decided' ? 'decided' : 'open'}${'pinnedId' in r ? ' · from the parent release' : ''} `,
+      h('code', r.id)))) : null);
 }
 
 export function orderPane(item, model, ctx) {
@@ -376,6 +400,7 @@ export function orderPane(item, model, ctx) {
       h('p.bl-after', `In the plan: day ${num(item.start)} to ${num(item.end)}, wave ${item.wave}, slot ${item.lane + 1}.`)),
     stopAndAsk(item, model, ctx),
     engineeringStop(item, model, ctx),
+    engineeringRecords(item, ctx),
     item.stored === 'done' ? null : gapSection(item, model, ctx, 4),
     sec(5, h('h4', 'Files it touches'), bullets(item.order.touches, 'bl-files'), h('p.bl-after', 'A change outside this list is scope drift.')),
     sec(6, h('h4', 'Done means'), h('ul.bl-done', item.order.done.map((t) => h('li', t, lineReports(ctx, item, 'done', t))))),

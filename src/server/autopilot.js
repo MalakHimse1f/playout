@@ -7,6 +7,7 @@
 // workers at once, all with the same direction and the entry screen as their style reference. A run draws into
 // autopilot/.drawing/ and swaps it in at the end, so the last run's concepts stay until the new ones exist.
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import { AUTOPILOT_SHAPES, conceptSlug, conceptsProblems, distinctConcepts, drawProblems, joinSpecs, researchLine, runTools, screenBatches, screensFor, shipsToIos, toolsFor } from '../core/autopilot.js';
@@ -14,15 +15,97 @@ import { agentRoute } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { deviceById, featureTargetIds } from '../core/targets.js';
 import { DV } from '../../kits/devices/devices.js';
+import { drawnSizeProblems } from './page-size.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { featureDir, readJson, writeFileAtomic, writeJson, writeTarget } from './store.js';
+import { StoreError, featureDir, processAlive, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 export const autopilotDir = (projectDir, featureId) => path.join(featureDir(projectDir, featureId), 'autopilot');
 /** Where a run draws its concepts until it swaps them in (PL-208). */
 export const DRAWING = '.drawing';
 /** Where the last run's concepts wait while the new ones are swapped in, until the swap is through. */
 const REPLACED = '.replaced';
+/**
+ * PL-396: the Playout process running the run ({ pid, host, started }), only while it runs. A dot file, so local-only
+ * and never tracked: run.json is a tracked file and holds no machine facts (docs/REPOSITORY-FORMAT.md section 5).
+ */
+const RUNNING = '.running.json';
+
+const RF = { recursive: true, force: true };
+const has = (file) => Boolean(fs.lstatSync(file, { throwIfNoEntry: false }));
+
+/**
+ * PL-209: a run's swap of its concepts that a killed Playout left halfway is finished or rolled back. The last run's
+ * concepts wait in .replaced/ only during the swap, so .replaced/ is its marker: with no concepts/ beside it the new
+ * ones never came in and the last run's go back; with concepts/ beside it the new ones are in and the last run's go.
+ * Returns 'finished', 'rolled back' or null.
+ */
+function settleReplaced(dir) {
+  const at = (file) => writeTarget(dir, path.join(dir, file)); // never through a link (PL-205)
+  if (!has(at(REPLACED))) return null;
+  if (has(at('concepts'))) { fs.rmSync(at(REPLACED), RF); return 'finished'; }
+  renamePath(at(REPLACED), at('concepts'));
+  return 'rolled back';
+}
+
+/** The autopilot folders whose run this process runs now (PL-396): run.json says running only while one does. */
+const live = new Set();
+/** The folder by its real path, so a project named another way (a link, other letter case) is still known as one. */
+function liveKey(dir) {
+  const full = path.resolve(dir);
+  try { return fs.realpathSync.native(full); } catch { /* not made yet: before a first run's first save */ }
+  try { return path.join(fs.realpathSync.native(path.dirname(full)), path.basename(full)); } catch { return full; }
+}
+
+/**
+ * PL-396: whether the run in `dir` may still be going on. This process knows its own runs. A run that says running is
+ * named in .running.json by the process running it: one on this machine goes on while that process is alive, and one on
+ * another machine cannot be told, so it counts as going on. A run that names no process (written before runs named
+ * theirs, or a clone made while it ran, the file being local-only), or names this process, which does not run it, ended
+ * when its Playout did.
+ */
+function goingOn(dir, run) {
+  if (live.has(liveKey(dir))) return true;
+  if (run?.state !== 'running') return false;
+  let by = null;
+  try { by = readJson(writeTarget(dir, path.join(dir, RUNNING)), null); } catch { /* unreadable: names no process */ }
+  if (!by || typeof by !== 'object') return false;
+  if (by.host !== os.hostname()) return true;
+  return Number.isInteger(by.pid) && by.pid !== process.pid && processAlive(by.pid);
+}
+
+/** PL-396: a run its Playout left running is marked stopped, saying so plainly and what stayed on the canvas. */
+function stopLeftRun(dir, file, run) {
+  const concepts = path.join(dir, 'concepts');
+  const kept = fs.existsSync(concepts) && fs.readdirSync(concepts).some((n) => /^[1-3]$/.test(n) && fs.existsSync(path.join(concepts, n, 'concept.json')));
+  writeJson(file, {
+    ...run, state: 'stopped', finished: now(), now: [],
+    steps: (Array.isArray(run.steps) ? run.steps : []).map((s) => (s?.state === 'running' ? { ...s, state: 'stopped' } : s)),
+    note: `Playout stopped while this run was going. ${kept ? 'The concepts on the canvas are kept.' : 'No concepts were kept.'}`,
+  });
+}
+
+/**
+ * On start (PL-209): settles a run's swap of its concepts (settleReplaced), removes the .drawing/ of a run that was
+ * killed before it ended (concepts drawn there were never in), and marks a run.json its Playout left running as stopped
+ * (PL-396). A run that is going on (goingOn) is left as it is. Returns what it did ('finished' or 'rolled back' for the
+ * swap, else 'stopped', or 'cleared' for the drawing alone) or null.
+ */
+export function settleRun(dir) {
+  if (!fs.existsSync(dir)) return null;
+  const file = writeTarget(dir, path.join(dir, 'run.json'));
+  let run = null;
+  try { run = readJson(file, null); } catch { /* an unreadable run.json is not a run to mark */ }
+  if (goingOn(dir, run)) return null;
+  fs.rmSync(writeTarget(dir, path.join(dir, RUNNING)), { force: true }); // a run that is not going on names no process
+  const outcome = settleReplaced(dir);
+  const drawing = writeTarget(dir, path.join(dir, DRAWING));
+  const cleared = has(drawing);
+  if (cleared) fs.rmSync(drawing, RF);
+  const stopped = run?.state === 'running';
+  if (stopped) stopLeftRun(dir, file, run);
+  return outcome ?? (stopped ? 'stopped' : cleared ? 'cleared' : null);
+}
 
 /** The last run as the app shows it: run.json, and the concepts drawn so far with their files. Null before any run. */
 export function readAutopilot(projectDir, featureId) {
@@ -135,13 +218,13 @@ export async function runAutopilot(ctx) {
     // The drawn concepts replace the last run's only when this run has some to show (PL-208). The last run's are moved
     // aside first and put back when the swap fails (Windows refuses a rename while a file in it is open), so a failed
     // swap never leaves the canvas empty.
-    const fresh = fs.existsSync(drawing) && fs.readdirSync(path.join(drawing)).some((n) => fs.existsSync(path.join(drawing, n, 'concept.json')));
+    const fresh = fs.existsSync(drawing) && fs.readdirSync(path.join(drawing)).some((n) => /^[1-3]$/.test(n) && fs.existsSync(path.join(drawing, n, 'concept.json')));
     const earlier = readAutopilot(ctx.projectDir, ctx.featureId)?.concepts.length ?? 0;
     if (fresh && (state === 'done' || (state === 'stopped' && !earlier))) {
       const concepts = at('concepts'); // never through a link (PL-205)
       const aside = at(REPLACED);
       try {
-        fs.rmSync(aside, { recursive: true, force: true });
+        settleReplaced(dir); // the last run's concepts a killed swap left aside come back first, never removed (PL-209)
         if (fs.existsSync(concepts)) fs.renameSync(concepts, aside);
         try {
           fs.renameSync(drawing, concepts);
@@ -162,11 +245,20 @@ export async function runAutopilot(ctx) {
     if (error) run.error = error;
     for (const step of run.steps) if (step.state === 'running') step.state = state === 'stopped' ? 'stopped' : 'failed';
     save(state === 'done' ? 'Autopilot finished' : state === 'stopped' ? 'Autopilot stopped' : error);
+    unmark();
     const entry = recordRun(ctx, { stage: 'autopilot', started, asks: asks.length ? asks : [{ ...researchRoute, ok: false, errors: [], tries: 0 }], ok: state === 'done', errors: error ? [error] : [] });
     emit(ctx, 'stage-end', 'autopilot', summary(entry));
     closed = { ok: state === 'done', result: { state, concepts: readAutopilot(ctx.projectDir, ctx.featureId).concepts.length }, error };
     return closed;
   };
+  // PL-396: while it runs, this process is named in the local-only .running.json (and known in `live`), so a later start
+  // can tell a run that is going on from one its Playout left. Both go once the run has ended, however it ends.
+  const unmark = () => {
+    live.delete(liveKey(dir));
+    try { fs.rmSync(at(RUNNING), { force: true }); } catch { /* the next start removes it */ }
+  };
+  writeJson(at(RUNNING), { pid: process.pid, host: os.hostname(), started: run.started });
+  live.add(liveKey(dir));
   // Stop ends the run at once (PL-208): its workers' agents are told to stop and nothing they return is written.
   let onAbort;
   const aborted = new Promise((resolve) => {
@@ -184,6 +276,7 @@ export async function runAutopilot(ctx) {
     throw error;
   } finally {
     ctx.signal?.removeEventListener('abort', onAbort);
+    unmark();
   }
 
   async function drive() {
@@ -266,7 +359,7 @@ export async function runAutopilot(ctx) {
       begin(id, k === 0 ? `Drawing concept ${n}: ${c.name}, ${names} first` : `Drawing concept ${n}: ${c.name}, ${names}`, `concept-${n}-${k + 1}`);
       const ask = await askForShape(ctx, {
         label: `draw ${n}.${k + 1}`, route, system: system('draw'), shape: AUTOPILOT_SHAPES.draw,
-        check: (value) => drawProblems(value, screens, { strict: true }),
+        check: async (value) => [...drawProblems(value, screens, { strict: true }), ...await drawnSizeProblems(value, screens)],
         prompt: [brief, block('Research', research), block('Concept', c), block('draw these screens', screens),
           reference ? block(`style reference: ${reference.title}`, reference.html) : null,
           block('device', deviceSize(concept.primary)), block('tools', toolsFor(tools, 'draw')),
@@ -286,14 +379,23 @@ export async function runAutopilot(ctx) {
     const parts = [first, ...rest.filter(Boolean)];
     const html = new Map(parts.flatMap((p) => p.value.screens.filter((s) => p.screens.some((x) => x.id === s.id)).map((s) => [s.id, s.html])));
     const screens = c.screens.filter((s) => html.has(s.id)).map((s) => ({ ...s, file: `screens/${s.id}.html` }));
+    // PL-209: each concept is written whole to a temp folder, then renamed in: a failed save leaves no part of it.
     const folder = path.join(DRAWING, String(n));
+    const temp = path.join(DRAWING, `.${n}.next`);
     try {
-      for (const screen of screens) writeFileAtomic(at(path.join(folder, screen.file)), html.get(screen.id));
-      writeFileAtomic(at(path.join(folder, 'spec.md')), joinSpecs(parts.map((p) => p.value.spec), screens));
-      writeJson(at(path.join(folder, 'concept.json')), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
+      at(path.join(folder, 'screens', '-')); // the folder it goes to, refused when it is a link or reaches one (PL-205)
+      fs.rmSync(at(temp), RF);
+      for (const screen of screens) writeFileAtomic(at(path.join(temp, screen.file)), html.get(screen.id));
+      writeFileAtomic(at(path.join(temp, 'spec.md')), joinSpecs(parts.map((p) => p.value.spec), screens));
+      writeJson(at(path.join(temp, 'concept.json')), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
+      renamePath(at(temp), at(folder));
     } catch (error) {
+      try { fs.rmSync(at(temp), RF); } catch { /* the run's .drawing/ goes when it ends */ }
       begin(`save-${n}`, `Saving concept ${n}: ${c.name}`, `concept-${n}`);
-      end(`save-${n}`, 'failed', `Concept ${n}: ${c.name} could not be saved: ${error.message}`);
+      // PL-234: the file system's own message names the machine's paths; its code says what failed. Playout's own
+      // refusals (writeTarget) name the folder inside the feature only.
+      end(`save-${n}`, 'failed', error instanceof StoreError ? `Concept ${n}: ${c.name} could not be saved: ${error.message}`
+        : `Concept ${n}: ${c.name} could not be saved (${error.code ?? 'the folder could not be written'}).`);
       return false;
     }
     return true;

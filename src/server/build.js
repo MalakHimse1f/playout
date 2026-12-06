@@ -15,6 +15,7 @@ import { guardFolders } from './repo-guard.js';
 import { folders, fromRepo, writeScreensManifest } from './shots.js';
 import { actor, askForShape, emit, now, recordRun, routeFor, summary, update, useCore } from './stage.js';
 import { foldersFound, historicalFile, localFeatureDir, readJson, writeJson } from './store.js';
+import { trustedCommands } from './trust.js';
 import { workspace } from './folders.js';
 
 /** Why the project's folders cannot take a build, or null. */
@@ -153,10 +154,14 @@ export function orderProblem(record, wanted) {
 /** The other folders' build and test commands (PL-029), which the agent runs in their folders (PL-083). */
 const otherCommands = (project) => folderChecks(project).slice(1).flatMap((f) => [f.commands.build, f.commands.test]);
 
-/** What a build agent may run besides its usual tools: every folder's check commands and `checks.allow`. */
+/**
+ * What a build agent may run besides its usual tools: every folder's check commands and `checks.allow`, those the
+ * owner trusted on this computer only (PL-148; a build does not start before they are).
+ */
 export function commandsFor(ctx, label) {
   const { build, test, screens, allow = [] } = ctx.project.settings.checks ?? {};
-  const all = [...new Set([build, test, screens, ...otherCommands(ctx.project), ...allow].filter(Boolean))];
+  const trusted = trustedCommands(ctx.project.dir);
+  const all = [...new Set([build, test, screens, ...otherCommands(ctx.project), ...(Array.isArray(allow) ? allow : [])].filter((c) => typeof c === 'string' && trusted.has(c.trim())))];
   const unfit = all.filter((command) => !PLAIN_COMMAND.test(command));
   if (unfit.length) emit(ctx, 'note', label, `the agent may not run ${unfit.map((c) => `"${c}"`).join(', ')}: put it in a script and name the script in "checks"`);
   return all.filter((command) => PLAIN_COMMAND.test(command));
@@ -314,7 +319,7 @@ async function checksFail(ctx, changed = []) {
   if (!runs.length) return 'the project names no build or test command';
   for (const { command, cwd } of runs) {
     stopIfAsked(ctx, 'build');
-    const result = await runCommand(command, { cwd, timeoutMs, signal: ctx.signal });
+    const result = await runCommand(command, { projectDir: ctx.projectDir, cwd, timeoutMs, signal: ctx.signal });
     stopIfAsked(ctx, 'build');
     if (!result.ok) return checkFailure(result);
   }

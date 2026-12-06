@@ -12,6 +12,8 @@ import { loadConfiguredProviders } from './config.js';
 import { execute } from './lib/execute.js';
 import { resolveCommand, runProcess } from './lib/proc.js';
 import { antigravityInstall, geminiInstall } from './presets.js';
+import { loadsProjectConfig } from '../agent-config.js';
+import { untrustedAgentConfigs } from '../trust.js';
 import { harnessCatalog, harnessCompatibility } from './t3/catalog.js';
 import { T3_DRIVERS } from './t3/drivers.js';
 
@@ -195,6 +197,27 @@ export async function detectProviders() {
 }
 
 /**
+ * Why this agent may not start on these options, or null (PL-316). An ACP agent works in the project's own folders
+ * and loads the agent settings it finds there (MCP servers, hooks, tools): it starts only once the owner trusted every
+ * such file it would see, as it is now. Claude and Codex are started so they ignore them, and the other adapters, and
+ * any agent given no tools, work in an empty folder. `opts` are runAgent's, checked (absolute folders).
+ */
+export function agentConfigProblem(entry, opts) {
+  if (opts.tools === 'none' || !(entry.adapter === acpAdapter || loadsProjectConfig(entry.id))) return null;
+  const found = untrustedAgentConfigs([opts.cwd, ...(opts.addDirs ?? []), ...(opts.writeDirs ?? [])]);
+  if (!found.length) return null;
+  const files = found.map((c) => c.file).join(', ');
+  return `${entry.id}: not started, because the agent settings it would load are not trusted on this computer: ${files}. `
+    + 'They can start MCP servers, hooks or tools. Start the build again in Playout to see and trust them, or run `playout trust <project folder>`.';
+}
+
+/** The adapter, behind the PL-316 check: every agent start goes through here. */
+const guarded = (entry) => (opts, install, context) => {
+  const problem = agentConfigProblem(entry, opts);
+  return problem ? { ok: false, error: problem } : entry.adapter(opts, install, context);
+};
+
+/**
  * Runs one agent on one prompt. Never throws: failures come back with `ok: false` and `error`.
  * @param {{ provider: string, model?: string, effort?: string, system: string, prompt: string, cwd: string,
  *   tools: 'none'|'read'|'write'|'web', addDirs?: string[], writeDirs?: string[], commands?: string[], timeoutMs?: number, signal?: AbortSignal,
@@ -217,5 +240,5 @@ export async function runAgent(opts) {
     problem = `providers could not be read: ${error.message}`;
   }
   if (problem) return execute(async () => ({ ok: false, error: problem }), opts, {});
-  return execute(entry.adapter, opts, entry.install);
+  return execute(guarded(entry), opts, entry.install);
 }

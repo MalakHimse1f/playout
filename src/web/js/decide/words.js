@@ -1,6 +1,7 @@
 // Words for Decide and Scope: costs in the project's unit, what an effect does, what a version would do.
 // Everything here only formats what the record and /core/record.js already say. Nothing is computed here.
 
+import { sliceWords } from '/core/record.js';
 import {
   formatMinutes,
   formatMinutesRange,
@@ -90,14 +91,14 @@ export function effectChip(e, look) {
 }
 
 /** What a version does, as one sentence. `n` is the current slice: a version's slice 1 is it, its slice 2 the next. */
-export function versionLine(v, look, n = 1) {
+export function versionLine(v, look, n) {
   const d = look.decision(v.decision);
   const name = (id) => d?.options.find((o) => o.id === id)?.name ?? id;
   if (v.kind === 'other-option') return `Choose “${name(v.pick)}” for “${d?.title ?? v.decision}”.`;
   if (v.kind === 'new-option') return `A new option for “${d?.title ?? v.decision}”: “${v.option?.name ?? v.name}”. ${v.option?.then ?? ''}`.trim();
   if (v.kind === 'cut') {
-    if (v.pick) return `Ship “${name(v.pick)}” first in slice ${n}. The chosen option waits in slice ${n + 1}.`;
-    return `Move “${d?.title ?? v.decision}” to slice ${n + v.slice - 1}.`;
+    if (v.pick) return `Ship “${name(v.pick)}” first in ${sliceWords(n)}. The chosen option waits in ${sliceWords(n, 1)}.`;
+    return `Move “${d?.title ?? v.decision}” to ${sliceWords(n, v.slice - 1)}.`;
   }
   return v.name;
 }

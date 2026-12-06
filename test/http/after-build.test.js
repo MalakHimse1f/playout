@@ -5,9 +5,9 @@ import { test } from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { handoffHttpPackage } from '../../src/server/handoff.js';
-import { readRecord } from '../../src/server/store.js';
+import { readRecord, saveRecord } from '../../src/server/store.js';
 import { takeUpdates, updatesDir, updatesHttpPackage } from '../../src/server/updates.js';
-import { call, finished, world } from './helpers.test.js';
+import { builtOutside, call, finished, world } from './helpers.test.js';
 
 const packages = [handoffHttpPackage, updatesHttpPackage];
 
@@ -57,8 +57,38 @@ test('a project can turn the automatic review off: a build then starts nothing a
   assert.ok(!agent.calls.some((c) => c.stage === 'review'));
 });
 
+// PL-135: the server refuses a review before the current slice has a build, whatever the page offered.
+test('a review of a slice with nothing built is refused and runs nothing; slice 1’s build does not count for slice 2', async (t) => {
+  const { server, base, agent, dir, f } = await world(t, { ready: true, over: { checks, review: { after_build: false } }, files });
+  const refused = await post(server, `${base}/review`);
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.json.error, 'Nothing is built in slice 1 yet. Build first, then review.');
+
+  // Slice 1 was built; then the next round started, and slice 2 is planned with nothing built in it.
+  const at = (min) => new Date(Date.now() - (60 - min) * 60_000).toISOString();
+  const record = readRecord(dir, f);
+  saveRecord(dir, {
+    ...record, orders: {},
+    runs: [...record.runs, { stage: 'build', at: at(10), ms: 60_000, ok: true }],
+    pastSlices: [{ n: 1, version: null, signoff: null, built: [], started: { by: 'Lane', seat: 'product', at: at(20) }, archived: null }],
+  });
+  const again = await post(server, `${base}/review`);
+  assert.equal(again.status, 409, again.text);
+  assert.equal(again.json.error, 'Nothing is built in slice 2 yet. Build first, then review.');
+  assert.deepEqual((await call(server, 'GET', base)).json.jobs, []);
+  assert.ok(!agent.calls.some((c) => c.stage === 'review'));
+
+  // Once slice 2 has a build of its own, the review runs.
+  const built = readRecord(dir, f);
+  saveRecord(dir, { ...built, runs: [...built.runs, { stage: 'build', at: at(30), ms: 60_000, ok: true }] });
+  const started = await post(server, `${base}/review`);
+  assert.equal(started.status, 200, started.text);
+  assert.equal((await finished(server, started.json.job.id)).state, 'done');
+});
+
 test('a person can send a missed scenario back to a builder, and judge a verdict', async (t) => {
   const { server, base } = await world(t, { ready: true, over: { checks, review: { after_build: false, rounds: 0 } }, files });
+  await builtOutside(server, base);
   assert.equal((await post(server, `${base}/review`, { send: 'history' })).status, 400);
   const first = await finished(server, (await post(server, `${base}/review`)).json.job.id);
   assert.equal(first.state, 'done', first.error);

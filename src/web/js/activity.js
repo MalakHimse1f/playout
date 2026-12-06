@@ -12,7 +12,7 @@ import { announcement, elapsed, headline, insidePlayout, rowWords, unseen } from
 import { api } from './api.js';
 import { followed, startJob, watch } from './backlog/follow.js';
 import { featureKey } from './backlog/model.js';
-import { canRunAgain, runAgainRequest, sameBuild, stripNames, stripWords } from './backlog/progress.js';
+import { canRunAgain, runAgainRequest, runName, sameBuild, stripNames, stripWords, waitingLine } from './backlog/progress.js';
 import { actions, getState, select } from './state.js';
 import { compact, h, icon, popover, spinner, toast } from './ui.js';
 
@@ -21,7 +21,9 @@ const WATCHED = 'playout-activity-watched';     // jobs whose ending was watched
 const DISMISSED = 'playout-activity-dismissed'; // ended jobs put away from the panel in this browser
 const KEEP = 40;
 const DONE_MS = 7000; // a run done on the feature you are on says so this long, then the control goes quiet
-const painters = new Set(); // the controls on the page: told when the panel was looked at
+const painters = new Set(); // the controls on the page: told when the panel was looked at, opened or closed
+const PANEL_ID = 'act-panel';
+let panel = null; // the open panel ({ el, close }), whichever control or link opened it
 
 /** When the panel was last opened in this browser. The first time, now: what ended before is not news. */
 let seenHere = null; // when the browser keeps nothing
@@ -93,6 +95,13 @@ function jobWords(job) {
 /** The name of the open feature's job: the strip's, where it has words of its own for the kind, else its row's label. */
 const titleOf = (job, row) => (stripNames(job) || !row?.label ? jobWords(job).title : row.label);
 
+/**
+ * The name of the open feature's job in its row of the panel. A run is named as the server names it, so its row reads
+ * the same from the store and from the stream (PL-236): the stage it is on while it runs ("Researching", the stream's
+ * label), and once it has ended what it ran ("Ground to Research"), with how it ended on the line below.
+ */
+const rowNameOf = (job, row) => (job.kind !== 'run' ? titleOf(job, row) : job.state === 'running' ? row?.label || titleOf(job, row) : runName(job));
+
 /** Starts the open feature's failed or stopped job again, where the same run can start again. */
 async function runAgain(job) {
   const { project, feature } = getState();
@@ -135,7 +144,21 @@ export function activityButton(cleanups) {
   const time = h('span.act-bc', { hidden: true });
   const count = h('b.act-n', { hidden: true });
   const dot = h('i.act-dot', { hidden: true });
-  const btn = h('button.btn.sm.quiet.act-btn', { type: 'button', attrs: { 'aria-haspopup': 'dialog' }, onclick: () => openActivity(btn) }, sign, title, time, count, dot);
+  // A press on this control while the panel is open, opened by another control or a link: the popover's press-outside
+  // closes it before the click, and the click must not open it again. (A keyboard's click has no press, detail 0.)
+  let pressedOpen = false;
+  const btn = h('button.btn.sm.quiet.act-btn', {
+    type: 'button', attrs: { 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
+    onclick: (e) => {
+      const pressed = pressedOpen;
+      pressedOpen = false;
+      if (panel) panel.close();
+      else if (!(pressed && e.detail)) openActivity(btn);
+    },
+  }, sign, title, time, count, dot);
+  const press = (e) => { pressedOpen = Boolean(panel) && btn.contains(e.target); }; // the window hears it before the popover does
+  addEventListener('pointerdown', press, true);
+  cleanups.push(() => removeEventListener('pointerdown', press, true));
   let spinning = null;
   let asked = false;
   let timer = null;
@@ -165,6 +188,10 @@ export function activityButton(cleanups) {
   };
   const paint = () => {
     const { me, activity, job, project, feature } = getState();
+    // Whether the panel (a sheet on a phone) is open, for a screen reader, however it was opened (PL-238).
+    btn.setAttribute('aria-expanded', String(Boolean(panel)));
+    if (panel) btn.setAttribute('aria-controls', PANEL_ID);
+    else btn.removeAttribute('aria-controls');
     btn.hidden = !inside(me);
     if (btn.hidden) return;
     if (activity === undefined && !asked) { asked = true; actions.loadActivity(); }
@@ -211,11 +238,13 @@ export function activityButton(cleanups) {
   return btn;
 }
 
+let rowIds = 0;
 /** One row of the panel. `update(row)` changes it in place, so a focused button keeps its focus. */
 function rowView(close) {
+  const id = `act-r${++rowIds}`;
   let row = null;
   let job = null; // the open feature's job, when the row is it
-  const title = h('div.act-t');
+  const title = h('div.act-t', { id: `${id}-t` });
   const where = h('span.act-w');
   const doing = h('span.act-d');
   const time = h('span.act-c');
@@ -240,7 +269,10 @@ function rowView(close) {
     },
   }, 'Dismiss');
   const open = h('a.btn.sm', { onclick: () => close() }, 'Open', icon('arrow'));
-  const el = h('article.act-row', title, h('div.act-m', where, doing, time), line, h('div.act-b', stop, again, dismiss, open));
+  // Focusable from code only, so Show in Agent activity (PL-237) can put the focus on its job, which is then read by
+  // its name and what it does.
+  const el = h('article.act-row', { attrs: { tabindex: '-1', 'aria-labelledby': `${id}-t`, 'aria-describedby': `${id}-m` } },
+    title, h('div.act-m', { id: `${id}-m` }, where, doing, time), line, h('div.act-b', stop, again, dismiss, open));
   let label = null;
   let running = null;
   const tick = () => {
@@ -250,7 +282,9 @@ function rowView(close) {
     where.hidden = !words.where;
     if (!job || !stripNames(job)) {
       // a kind the strip had no words of its own for says the server's step, and, once done here, its tokens
-      doing.textContent = [words.doing, job?.state === 'done' && job.tokens ? `${compact(job.tokens)} tokens` : ''].filter(Boolean).join(' · ');
+      // a run that waits for people says what for and what to do here, not that it is done (PL-370)
+      const ended = row.state === 'done' && row.waiting ? waitingLine(row.waiting) : words.doing;
+      doing.textContent = [ended, job?.state === 'done' && job.tokens ? `${compact(job.tokens)} tokens` : ''].filter(Boolean).join(' · ');
       time.textContent = words.time;
       return;
     }
@@ -260,7 +294,11 @@ function rowView(close) {
     const model = said.agent ? [job.provider, job.model].filter(Boolean).join(' · ') : '';
     // a line that is only "Starting" (autopilot before its first worker, PL-208) gives way to the server's step or agent
     const line = said.line === 'Starting' && job.state === 'running' ? words.doing : said.line;
-    const text = line ?? (job.tokens ? `${compact(job.tokens)} tokens` : 'Finished');
+    const tokens = job.tokens ? `${compact(job.tokens)} tokens` : '';
+    let text = line ?? (tokens || 'Finished');
+    // An ended run is named by what it ran (rowNameOf), so its line says how it ended, as another feature's row does.
+    if (job.kind === 'run' && job.state === 'done' && !job.waiting) text = ['Done', tokens].filter(Boolean).join(' · ');
+    if (job.kind === 'run' && job.state === 'failed') text = `Failed: ${line}`;
     doing.textContent = [said.what, model, text].filter(Boolean).join(' · ');
     time.textContent = elapsed((job.ended ? Date.parse(job.ended) : Date.now()) - Date.parse(job.started));
   };
@@ -268,8 +306,9 @@ function rowView(close) {
     row = next;
     job = hereJob(row);
     el.dataset.s = row.state;
+    el.dataset.job = row.id;
     el.classList.toggle('here', Boolean(job));
-    const name = job ? titleOf(job, row) : row.label;
+    const name = job ? rowNameOf(job, row) : row.label;
     if (label !== name || running !== (row.state === 'running')) {
       label = name;
       running = row.state === 'running';
@@ -288,9 +327,19 @@ function rowView(close) {
   return { el, update, tick };
 }
 
-/** Opens the panel under the control. It follows the jobs while it is open, and stays open as the page resizes. */
+/** The controls say whether the panel is open. */
+function setPanel(next) {
+  panel = next;
+  painters.forEach((paint) => paint());
+}
+
+/**
+ * Opens the panel under the control. It follows the jobs while it is open, and stays open as the page resizes.
+ * Opened from anywhere (a link elsewhere too), every activity control on the page reports it expanded until it closes.
+ */
 export function openActivity(anchor) {
-  const pop = popover(anchor, (close) => {
+  let pop = null;
+  pop = popover(anchor, (close) => {
     const views = new Map(); // job id → rowView
     const working = h('div.act-h', 'Working');
     const ended = h('div.act-h', 'Recently');
@@ -329,7 +378,26 @@ export function openActivity(anchor) {
     const timer = setInterval(tick, 1000);
     const stopFollowing = () => { unsubscribe(); unwatched(); painters.delete(repaint); clearInterval(timer); };
     return box;
-  }, { cls: 'act-pop', minWidth: 'min(340px, calc(100vw - 16px))', follow: true });
-  pop?.el.setAttribute('aria-label', 'Agent activity');
+  }, { cls: 'act-pop', minWidth: 'min(340px, calc(100vw - 16px))', follow: true, onClose: () => {
+    pop?.el.removeAttribute('id'); // a panel fading out leaves the id to the next one
+    if (panel && panel === pop) setPanel(null);
+  } });
+  if (pop) {
+    pop.el.id = PANEL_ID;
+    pop.el.setAttribute('aria-label', 'Agent activity');
+    setPanel(pop);
+  }
   return pop;
+}
+
+/**
+ * Agent activity with one job's row in focus (PL-237: the Brief's "Show in Agent activity"). Opens the panel as the
+ * top bar's control opens it (a press on it), unless it is open already, then puts the focus on the job's row.
+ */
+export function showInActivity(id) {
+  if (!document.querySelector('.act-pop:not(.out)')) [...document.querySelectorAll('.act-btn')].find((b) => b.getClientRects().length)?.click();
+  const row = document.querySelector(`.act-pop:not(.out) .act-row[data-job="${CSS.escape(id)}"]`);
+  row?.focus({ preventScroll: true });
+  row?.scrollIntoView({ block: 'nearest' });
+  return Boolean(row);
 }

@@ -24,3 +24,11 @@ test('a PROJECT.md or AGENTS.md draft saves on the revision its text was read at
   assert.match(draft, /rev: project\.revisions\?\.\[name\]/);
   assert.match(draft, /\.sync\(project\.projectMd, project\.revisions\?\.\['PROJECT\.md'\]\)/);
 });
+
+test('PL-157: the default kit save names the revision of playout.json\'s bytes, so a settings draft left open takes it as Playout\'s own', () => {
+  // A settings revision (project.revision) is not one a draft's byte revision can follow (settings/own-writes.js).
+  const review = fs.readFileSync(new URL('settings/kit-review.js', web), 'utf8');
+  const save = /api\.writeProjectFile\(p, 'playout\.json', fileText\(\{ \.\.\.project\.settings, kit: next \}\), ([^;]*?)\);/.exec(review)?.[1];
+  assert.ok(save, 'the default kit save is found');
+  assert.match(save, /^fileBase\(project, 'playout\.json', 'kit-default'\)$/);
+});

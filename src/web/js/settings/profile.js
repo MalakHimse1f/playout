@@ -664,13 +664,26 @@ export function profileSection(ctx) {
   let applyingId = null;
   let busyAction = '';
   const openDisclosures = new Set();
+  const corrections = new Map(); // `${section}:${id}` → { value, reason, saving, error }: typed, not yet sent
 
   const content = h('div.pr-root');
   body.append(content);
+  // Where focus goes when a reload removed the control that was used (a published proposal's card).
+  const heading = el.querySelector('h2');
+  heading.tabIndex = -1;
+  // The control in this view that last had focus. A busy button drawn disabled drops focus, so it is kept here.
+  let lastUsed = null;
+  content.addEventListener('focusin', (e) => { lastUsed = e.target.closest('[data-k]')?.dataset.k ?? ''; });
+  let returnTo = null; // data-k that gets focus back once a reload has drawn it
+  let correctionOpener = null; // data-k of the link that opened the correction box
+  const focusLost = () => !document.activeElement || document.activeElement === document.body;
 
+  // The one reload path. Every action that reloads the view comes here: focus goes back to the control that was
+  // used, or the one the repaint put in its place, or this section's heading when it is gone (see returnFocus).
   async function refresh(rev = selectedRev) {
     const project = ctx.project();
     if (!project?.id) return;
+    if (content.contains(document.activeElement) || focusLost()) returnTo = lastUsed;
     loadedProjectId = project.id;
     loading = true;
     loadError = null;
@@ -693,45 +706,47 @@ export function profileSection(ctx) {
       type: 'button',
       data: { k: `pr-corr-${control}` },
       attrs: { 'aria-expanded': String(open), 'aria-label': context ? `${action}: ${context}` : action },
-      onclick: () => { activeCorrectionKey = open ? null : key; paint(); },
+      onclick: () => { activeCorrectionKey = open ? null : key; correctionOpener = `pr-corr-${control}`; paint(); },
     }, action);
   }
 
   function renderCorrectionBox(section, id, currentValue, fieldName, label) {
-    let nextVal = currentValue === 'unknown' ? '' : String(currentValue ?? '');
-    let reason = '';
-    let saving = false;
-    let errText = '';
+    // What the owner typed lives outside this drawing, so a repaint or reload of the view keeps it until it is
+    // sent or cancelled. A box nobody typed in keeps nothing: it shows the entry's value as it is now.
+    const key = `${section}:${id}`;
+    const draft = corrections.get(key) ?? { value: currentValue === 'unknown' ? '' : String(currentValue ?? ''), reason: '', saving: false, error: '' };
+    const keep = () => corrections.set(key, draft);
     const box = h('div.pr-corr');
 
     const draw = () => {
       const valInput = h('input.in', {
-        value: nextVal,
+        value: draft.value,
         data: { k: `pc-val-${section}-${id}` },
-        oninput: (e) => { nextVal = e.target.value; },
+        oninput: (e) => { draft.value = e.target.value; keep(); },
       });
       const reasonInput = h('input.in', {
-        value: reason,
+        value: draft.reason,
         data: { k: `pc-why-${section}-${id}` },
         attrs: { placeholder: 'Why this changed or where it comes from' },
-        oninput: (e) => { reason = e.target.value; },
+        oninput: (e) => { draft.reason = e.target.value; keep(); },
       });
       repaint(box,
         h('label', label, valInput),
         h('label', 'Reason', reasonInput),
-        errText ? h('p.pr-err', { attrs: { role: 'alert' } }, errText) : null,
+        draft.error ? h('p.pr-err', { attrs: { role: 'alert' } }, draft.error) : null,
         h('div.pr-corr-acts',
-          h(`button.btn.sm.pri${saving ? '.busy' : ''}`, {
+          h(`button.btn.sm.pri${draft.saving ? '.busy' : ''}`, {
             type: 'button',
-            disabled: saving,
+            disabled: draft.saving,
             data: { k: `pc-save-${section}-${id}` },
             onclick: async () => {
-              if (!nextVal.trim() || !reason.trim()) {
-                errText = 'Enter the change and give a reason.';
+              if (!draft.value.trim() || !draft.reason.trim()) {
+                draft.error = 'Enter the change and give a reason.';
                 return draw();
               }
-              saving = true;
-              errText = '';
+              draft.saving = true;
+              draft.error = '';
+              keep(); // a repaint while it sends draws the box busy, with what is being sent
               draw();
               try {
                 await api.profile.propose(ctx.project().id, {
@@ -739,23 +754,25 @@ export function profileSection(ctx) {
                   baseDigest: data?.current?.profile?.digest ?? null,
                   section,
                   id,
-                  patch: { [fieldName]: nextVal.trim() },
-                  reason: reason.trim(),
+                  patch: { [fieldName]: draft.value.trim() },
+                  reason: draft.reason.trim(),
                 });
-                activeCorrectionKey = null;
+                corrections.delete(key);
+                if (activeCorrectionKey === key) activeCorrectionKey = null;
+                lastUsed = correctionOpener; // the box goes away: focus returns to the link that opened it
                 toast('Change sent for review.');
                 await refresh(null);
               } catch (problem) {
-                errText = problem.message;
-                saving = false;
-                draw();
+                draft.error = problem.message;
+                draft.saving = false;
+                if (box.isConnected) draw(); else paint();
               }
             },
           }, 'Send change for review'),
           h('button.btn.sm', {
             type: 'button',
             data: { k: `pc-cancel-${section}-${id}` },
-            onclick: () => { activeCorrectionKey = null; paint(); },
+            onclick: () => { corrections.delete(key); activeCorrectionKey = null; paint(); },
           }, 'Cancel')));
     };
     draw();
@@ -1220,14 +1237,27 @@ export function profileSection(ctx) {
       return repaint(content, h('p.pr-row-meta', 'Loading project profile...'));
     }
     if (loadError) {
-      return repaint(content,
+      repaint(content,
         h('div.pr-err', { attrs: { role: 'alert' } }, loadError),
         h('div.pr-bar', h('button.btn.sm', { type: 'button', data: { k: 'pr-retry' }, onclick: () => refresh(selectedRev) }, 'Retry')));
+      return returnFocus();
     }
     if (!data) return;
     const nodes = data.current ? renderProfileView() : renderEmptyState();
     repaint(content, ...nodes);
     enter(content.firstElementChild, { y: 6 });
+    returnFocus();
+  }
+
+  // After a reload: focus that moved on (into a dialog, or to another field) stays where it is. A control drawn
+  // disabled while its action finishes gets focus on the next paint, which draws it enabled.
+  function returnFocus() {
+    if (returnTo === null || loading) return;
+    if (!focusLost()) { returnTo = null; return; }
+    const next = returnTo && content.querySelector(`[data-k="${CSS.escape(returnTo)}"]`);
+    if (next?.disabled) return;
+    returnTo = null;
+    (next || heading).focus({ preventScroll: true });
   }
 
   function sync() {
@@ -1235,6 +1265,9 @@ export function profileSection(ctx) {
     if (!project?.id) return;
     if (loadedProjectId !== project.id && !loading) {
       selectedRev = null;
+      activeCorrectionKey = null;
+      corrections.clear();
+      lastUsed = null;
       refresh(null);
     } else if (data) {
       paint();

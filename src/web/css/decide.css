@@ -483,7 +483,7 @@ button.dc-badge:hover { border-color: var(--ink); color: var(--ink); }
 .dc-lopt:not(:disabled):hover { border-color: var(--ink); }
 .dc-lopt.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); background: var(--f1); }
 .dc-lopt:disabled { cursor: default; }
-.dc-linkpick .dc-lopt { grid-template-columns: auto minmax(0, 1fr); }
+.dc-linkpick .dc-lopt { grid-template-columns: auto minmax(0, 1fr) auto; }
 .dc-lans { font-size: var(--fs-s); color: var(--t2); }
 .dc-lown { white-space: pre-wrap; color: var(--ink); }
 .dc-lform { display: flex; flex-direction: column; gap: 8px; }

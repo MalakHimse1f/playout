@@ -154,14 +154,34 @@ export async function watching(stream, change, predicate, what) {
   }
 }
 
-/** Waits until a job has ended and returns it. */
+/**
+ * Waits until a job has ended and returns it. PL-211: the wait is bounded by time (HANG_MS), not by a count of polls.
+ * 500 polls 10 ms apart gave up after about 5 s on a Mac (10 s on Windows, whose timers tick every 15.6 ms), less than
+ * a build in a real repository (some 95 git processes) takes on a loaded machine, and the poll then left the build
+ * running past its test. Each poll is a request the same process answers, so the polls back off rather than compete
+ * with the job they wait for.
+ */
 export async function finished(server, id) {
-  for (let i = 0; i < 500; i++) {
+  const end = Date.now() + HANG_MS;
+  for (let ms = 10; ; ms = Math.min(ms * 2, 100)) {
     const { json } = await call(server, 'GET', `/api/jobs/${id}`);
     if (json.state !== 'running') return json;
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    if (Date.now() >= end) throw new Error(`job ${id} did not end within ${HANG_MS} ms`);
+    await new Promise((resolve) => setTimeout(resolve, ms));
   }
-  throw new Error(`job ${id} did not end`);
+}
+
+/**
+ * Marks one work order done, as a person does after building it outside Playout: the slice then has a build, which a
+ * review needs (PL-135). Returns the order's id.
+ */
+export async function builtOutside(server, base) {
+  const { record } = (await call(server, 'GET', base)).json;
+  const orders = record.stage.plan.orders;
+  const id = (orders.find((o) => !o.waits?.length) ?? orders[0]).id;
+  const done = await call(server, 'POST', `${base}/op`, { body: { op: 'setOrderState', args: [id, 'done'] } });
+  if (done.status !== 200) throw new Error(done.text);
+  return id;
 }
 
 const kit = JSON.parse(fs.readFileSync(new URL('../../kits/components/swiftui.json', import.meta.url), 'utf8'));
@@ -246,9 +266,9 @@ export function askFor(script) {
  * A server with one registered project and one feature. `ready` runs the pipeline first, so that the
  * record holds every stage.
  */
-export async function world(t, { ready = false, script = {}, share = false, over, files, deps = {} } = {}) {
+export async function world(t, { ready = false, script = {}, share = false, over, files, deps = {}, sub } = {}) {
   const asks = { ...interactive, ...script };
-  const feature = await makeFeature(t, { script: { ground, layout, ...asks, ask: askFor(asks.ask) }, over, files });
+  const feature = await makeFeature(t, { script: { ground, layout, ...asks, ask: askFor(asks.ask) }, over, files, sub });
   addProject(feature.dir);
   if (ready) {
     const result = await runPipeline(feature.open(), { auto: true });

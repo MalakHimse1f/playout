@@ -12,7 +12,7 @@ import { claudeAdapter } from '../../src/server/runner/adapters/claude.js';
 import { execute } from '../../src/server/runner/lib/execute.js';
 import { addProject, projectId } from '../../src/server/store.js';
 import { NO_SETUP, instructionsFor, treesHome } from '../../src/server/work-trees.js';
-import { projectFiles, tempDir, useHome, write } from '../server/helpers.js';
+import { projectFiles, tempDir, trustProject, useHome, write } from '../server/helpers.js';
 import { call, keyOf, listen, serve, VISITOR_ADDRESS } from './helpers.test.js';
 
 const STAND_IN = fileURLToPath(new URL('./fakes/stand-in-builder.js', import.meta.url));
@@ -57,6 +57,7 @@ async function setUp(t, { limit = 2, checks = {} } = {}) {
   git(dir, 'add', '-A');
   git(dir, 'commit', '-qm', 'start');
   addProject(dir);
+  trustProject(dir); // the owner trusted these commands on the Mac (PL-148)
   const { server, phone, builds, key } = await start(t, { limit });
   return { dir, server, p: projectId(dir), key, phone, builds };
 }
@@ -313,6 +314,7 @@ test('PL-092: the folder\'s setup command prepares the new work tree before the 
   const file = path.join(dir, '.playout', 'playout.json');
   const settings = JSON.parse(fs.readFileSync(file, 'utf8'));
   fs.writeFileSync(file, `${JSON.stringify({ ...settings, checks: { ...settings.checks, setup: 'node missing-setup.mjs' } }, null, 2)}\n`);
+  trustProject(dir); // a command changed outside Playout runs once the owner trusts it (PL-148)
   const next = await phone('POST', `/api/projects/${p}/backlog/SS-005/build`, { confirm: true });
   assert.equal(next.status, 200, next.text);
   const failed = await until(phone, next.json.id, (b) => b.state !== 'running');
@@ -331,6 +333,18 @@ test('PL-092: a phone build with no setup command says ignored files are not in 
   assert.equal(done.state, 'done', done.note);
   assert.match(done.note, /^The agent finished/);
   assert.ok(done.note.endsWith(` ${NO_SETUP}.`), done.note);
+});
+
+test('PL-148: a phone build of a project whose commands are not trusted on the Mac starts nothing and says why', async (t) => {
+  const setup = "node -e \"require('fs').writeFileSync('.setup-ran', '')\"";
+  const { dir, p, phone } = await setUp(t, { checks: { setup } });
+  fs.rmSync(path.join(process.env.PLAYOUT_HOME, 'trusted-commands.json'), { force: true }); // as a fresh clone has it
+  const refused = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  assert.equal(refused.status, 409, refused.text);
+  assert.equal(refused.json.reason, 'untrusted-commands');
+  assert.match(refused.json.error, /^SS-001 was not started: this project's commands are not trusted on the Mac yet\. Start a build in Playout on the Mac to see them and trust them\.$/);
+  assert.equal(statusIn(dir, 'SS-001'), 'Queued');
+  assert.equal(fs.existsSync(treesHome()) && fs.readdirSync(treesHome()).length > 0, false, 'no work tree was made');
 });
 
 test('PL-096: a phone build whose checks pass is ready to merge: instructions for the owner, then a confirmed merge of only what it built', async (t) => {
@@ -448,4 +462,78 @@ test('PL-229: the owner stops a build from the phone in Agent activity, at the M
   assert.equal(row.state, 'stopped', 'the row shows it stopped');
   const unkeyed = await phone('POST', `/api/builds/${build.json.id}/stop`, { confirm: true }, { withKey: null });
   assert.equal(unkeyed.status, 401, 'anyone else still needs the key');
+});
+
+// ---------- PL-154: phone builds seen, merged and discarded from the desktop Backlog ----------
+
+test('PL-154: a phone build whose checks fail goes back to waiting, not Done, and the owner discards it at the Mac', async (t) => {
+  const { dir, p, phone, server } = await setUp(t, { checks: { test: 'node -e "process.exit(3)"' } });
+  const owner = (method, url, body) => call(server, method, url, { body });
+  const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  const done = await until(phone, started.json.id, (b) => b.state !== 'running');
+  assert.equal(done.ready, false);
+  assert.equal(statusIn(dir, 'SS-001'), 'Queued', 'failing checks keep the item out of Done');
+  assert.equal(done.status, 'Queued');
+  assert.match(done.note, /It is not offered for merge\. It goes back to Queued\./);
+
+  // The owner lists it at the Mac without the key, sees why it is not ready, and discards it.
+  const listed = await owner('GET', '/api/builds');
+  assert.equal(listed.status, 200, listed.text);
+  assert.deepEqual(listed.json.builds.map((b) => [b.id, b.ready]), [[done.id, false]]);
+  assert.equal((await phone('GET', '/api/builds', undefined, { withKey: null })).status, 401, 'anyone else still needs the key');
+  const info = (await owner('GET', `/api/builds/${done.id}/merge`)).json;
+  assert.equal(info.ready, false);
+  assert.match(info.why, /Its test check failed/);
+  assert.equal(info.needsPerson, null);
+  const tree = path.join(treesHome(), p, fs.readdirSync(path.join(treesHome(), p))[0]);
+  assert.equal((await phone('GET', `/api/builds/${done.id}/discard`)).json.reason, 'not-owner');
+  const visitor = await phone('POST', `/api/builds/${done.id}/discard`, { confirm: true });
+  assert.equal(visitor.status, 403, visitor.text);
+  assert.ok(fs.existsSync(tree), 'a visitor discards nothing');
+  const what = (await owner('GET', `/api/builds/${done.id}/discard`)).json.discard;
+  assert.equal(what.why, null, JSON.stringify(what));
+  assert.equal(what.parts[0].commits, 1);
+  assert.equal((await owner('POST', `/api/builds/${done.id}/discard`, {})).json.reason, 'no-confirmation');
+  const gone = await owner('POST', `/api/builds/${done.id}/discard`, { confirm: true });
+  assert.equal(gone.status, 200, gone.text);
+  assert.equal(fs.existsSync(tree), false, 'the work tree is removed');
+  assert.equal(git(dir, 'branch', '--list', done.branch), '', 'and its branch');
+  assert.ok(gone.json.build.discarded);
+  assert.match(gone.json.build.note, /Discarded at the Mac/);
+  assert.equal((await owner('GET', `/api/builds/${done.id}/merge`)).json.why, 'it was discarded');
+  assert.equal(git(dir, 'log', '--format=%s', 'main'), 'start');
+});
+
+test('PL-154: a build with no build or test command says so before Merge, on the phone and at the Mac', async (t) => {
+  const { p, phone, server } = await setUp(t, { checks: { test: '' } });
+  const started = await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true });
+  const done = await until(phone, started.json.id, (b) => b.state !== 'running');
+  assert.equal(done.ready, true, done.note);
+  assert.equal(done.unchecked, true);
+  assert.match(done.note, /No checks ran: .+ names no build or test command, so only the agent's commits were checked\./);
+  const info = (await call(server, 'GET', `/api/builds/${done.id}/merge`)).json;
+  assert.equal(info.ready, true);
+  assert.equal(info.unchecked, true);
+  assert.match(info.checked, /^No checks ran/);
+  assert.match(info.workTree.instructions, /No checks ran/);
+});
+
+test('PL-154: a build from before PL-096, with no work tree record, is listed as needing a person', async (t) => {
+  useHome(t);
+  const dir = tempDir(t);
+  write(dir, { ...projectFiles(), 'BACKLOG.md': BACKLOG, 'work/SS-001/item.md': BUG('SS-001', 'Tiny change') });
+  addProject(dir);
+  const p = projectId(dir);
+  const old = {
+    id: '20261201000000-1', scope: `${p}/x/SS-001`, project: p, projectDir: dir, repo: path.basename(dir), item: 'SS-001', title: 'Tiny change',
+    state: 'done', branch: 'playout/ss-001-20261201000000', base: 'abc', tree: path.join(dir, 'gone'), started: '2026-12-01T00:00:00.000Z',
+    ended: '2026-12-01T00:10:00.000Z', status: 'Done', note: 'The agent finished.', device: { address: null, name: 'Lane phone' }, agents: [],
+  };
+  write(path.dirname(runsFile()), { 'runs.json': JSON.stringify({ [old.id]: old }) });
+  const { server } = await start(t);
+  const listed = (await call(server, 'GET', '/api/builds')).json.builds;
+  assert.deepEqual(listed.map((b) => b.id), [old.id], 'it is listed, not silently missing');
+  const info = (await call(server, 'GET', `/api/builds/${old.id}/merge`)).json;
+  assert.equal(info.ready, false);
+  assert.equal(info.needsPerson, 'It has no work tree record, as it was built before Playout offered merge back, so Playout cannot merge or discard it. Its branch playout/ss-001-20261201000000 needs a person.');
 });

@@ -5,11 +5,11 @@ import path from 'node:path';
 
 import {
   DEFAULT_ADR_TEMPLATE, activeEngineeringRefs, assignEngineeringRef, engineeringRefsForOrder,
-  filterAcceptedProfileRecords, flagEngineeringQuestion, formatEngineeringEffect, pinnedParentRefs,
+  filterAcceptedProfileRecords, flagEngineeringQuestion, formatEngineeringEffect, openedBeforePinning, pinnedParentRefs,
   raiseEngineeringStop, registerEngineeringRefsCore, resolveEngineeringRef, resolveEngineeringStop,
   unregisterEngineeringRefsCore,
 } from '../core/engineering-refs.js';
-import { briefOrigin, planOrders } from '../core/record.js';
+import { planOrders } from '../core/record.js';
 import { registerHttpPackage, unregisterHttpPackage } from './http.js';
 import { registerPromptHook, unregisterPromptHook } from './prompt.js';
 import { readJson, readText, resolveSafePath } from './store.js';
@@ -133,7 +133,7 @@ export function collectAcceptedProfileRecords(project, record) {
 
 // A gap opened before PL-076 pinned nothing, so it still reads today's engineering settings; its prompts say so (PL-123).
 const UNPINNED_GAP_NOTE = "This gap was opened before Playout pinned its parent release's engineering context: these are today's engineering settings, not the parent release's. If one conflicts with the released parent, raise an engineering stop instead of following it.";
-const unpinnedGap = (record) => Boolean(briefOrigin(record) && !record.engineeringContext);
+const unpinnedGap = openedBeforePinning;
 
 /** Prompt hook for the `research` stage: imports accepted engineering records as linked constraints. */
 export function researchEngineeringPromptHook({ project, record, block }) {
@@ -154,7 +154,10 @@ export function engineeringRefLines(refs, record, project) {
     owner: r.owner || 'Engineering',
     link: r.link || null,
     status: r.status,
-    consequences: (r.effects ?? []).map((e) => formatEngineeringEffect(e, record, unit)).filter(Boolean),
+    // A pinned parent ref (PL-076) is a line already: its consequences were worded from the parent's record.
+    consequences: Array.isArray(r.effects) || !Array.isArray(r.consequences)
+      ? (r.effects ?? []).map((e) => formatEngineeringEffect(e, record, unit)).filter(Boolean)
+      : r.consequences,
   }));
 }
 
@@ -170,10 +173,11 @@ export function buildEngineeringPromptHook({ project, record, extra, block }) {
       for (const ref of engineeringRefsForOrder(record, order)) seen.set(ref.id, ref);
     }
   } else {
-    for (const ref of activeEngineeringRefs(record)) seen.set(ref.id, ref);
+    for (const ref of [...activeEngineeringRefs(record), ...pinnedParentRefs(record)]) seen.set(ref.id, ref);
   }
-  // A gap child also works under the parent's references for its order, as pinned when the gap opened (PL-076).
-  const lines = [...engineeringRefLines([...seen.values()], record, project), ...pinnedParentRefs(record).map(({ pinnedId: _bare, ...line }) => line)];
+  // A gap child also works under the parent's references for its order, as pinned when the gap opened (PL-076); the
+  // order's refs carry them (PL-177), listed after the child's own.
+  const lines = engineeringRefLines([...seen.values()].sort((a, b) => Number('pinnedId' in a) - Number('pinnedId' in b)), record, project);
   if (!lines.length) return null;
   return block('Engineering records', {
     ...(unpinnedGap(record) ? { note: UNPINNED_GAP_NOTE } : {}),

@@ -33,8 +33,8 @@ test('what the targets set notes a facts answer the feature\'s own devices overr
         const project = ${project};
         const record = ${JSON.stringify(record)};
         const out = {
-          own: factTargetEffects({ ...record, targets: ['iphone', 'duo'] }, project),
-          answer: factTargetEffects(record, project),
+          own: factTargetEffects({ ...record, targets: ['iphone', 'duo'] }, project, 'platforms'),
+          answer: factTargetEffects(record, project, 'platforms'),
         };
         document.querySelector('output').textContent = JSON.stringify(out);
       </script>`,

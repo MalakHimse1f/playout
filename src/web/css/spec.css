@@ -200,6 +200,12 @@
 .sp-check.fail b { font-weight: 600; }
 .sp-check ul { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--t2); overflow-wrap: anywhere; min-width: 0; max-width: 100%; }
 .sp-check ul .lk { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-align: left; font-weight: 400; color: var(--t2); }
+/* Assumptions that change the build, each with Accept as default and Answer (PL-219). */
+.sp-held-k { margin: 0; font-size: 12px; color: var(--t2); }
+.sp-check ul.sp-held { gap: 10px; width: 100%; color: var(--ink); }
+.sp-held > li { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.sp-held-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.sp-check ul.sp-held .lk { display: inline; -webkit-line-clamp: unset; line-clamp: unset; color: var(--ink); font-weight: 500; text-decoration: underline; }
 .sp-more { font-size: 12px; max-width: 100%; }
 .sp-more > .dz-h { color: var(--t2); }
 .sp-more > .dz-h:hover { color: var(--ink); }

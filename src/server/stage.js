@@ -12,6 +12,7 @@ import { buildPrompt, catalogFor, editsPrompt, featureKit, kitCatalog, loadCore,
 import { kitMetadata, resolveKit } from './component-kits.js';
 import { addMetric, localFeatureDir, playoutHome, readProject, readRecord, recordRevision, saveRecord } from './store.js';
 import { workspace } from './folders.js';
+import { holdUnsupportedClaims } from '../core/evidence.js';
 import { onSpace, readSpace } from './work-trees.js';
 
 export const RECORD_STAGES = ['ground', 'research', 'facts', 'decisions', 'layout', 'plan'];
@@ -65,8 +66,11 @@ export function routeFor(ctx, name) {
   return route;
 }
 
-/** `ctx.about` is what the stage label cannot say about a call: it goes out with every event of that call. */
-export const emit = (ctx, type, stage, text) => ctx.onEvent?.({ type, stage, text, ...ctx.about });
+/**
+ * `ctx.about` is what the stage label cannot say about a call: it goes out with every event of that call. `fields` are
+ * what only this event says, such as why a run waits for people.
+ */
+export const emit = (ctx, type, stage, text, fields) => ctx.onEvent?.({ type, stage, text, ...fields, ...ctx.about });
 
 export const now = () => new Date().toISOString();
 
@@ -188,8 +192,9 @@ function closingBracket(text, start) {
 
 const lines = (errors) => errors.map((e) => (e.path ? `${e.path}: ${e.msg}` : e.msg));
 
-/** `parsed` is the JSON found in the reply, also when it fails the checks; `raw` keeps each error's path. */
-function inspect(core, text, shape, check) {
+/** `parsed` is the JSON found in the reply, also when it fails the checks; `raw` keeps each error's path. A check may
+ * answer later (PL-210: the page-size check renders the prototype). */
+async function inspect(core, text, shape, check) {
   let parsed;
   try {
     parsed = extractJson(text);
@@ -198,7 +203,7 @@ function inspect(core, text, shape, check) {
   }
   const shaped = core.validate(shape, parsed);
   if (!shaped.ok) return { parsed, errors: lines(shaped.errors), raw: shaped.errors };
-  const raw = check ? check(parsed) : [];
+  const raw = check ? await check(parsed) : [];
   return { parsed, value: parsed, errors: lines(raw), raw };
 }
 
@@ -349,11 +354,11 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
   let result = null;
   if (replies[0].ok) {
     let text = replies[0].text;
-    result = inspect(core, text, shape, check);
+    result = await inspect(core, text, shape, check);
     const originalPages = tools === 'web' && repairTools === 'none'
       ? new Set(citedPages(result.parsed).map(({ key }) => key)) : null;
-    const checkRepair = originalPages ? (value) => [
-      ...(check?.(value) ?? []),
+    const checkRepair = originalPages ? async (value) => [
+      ...((await check?.(value)) ?? []),
       ...citedPages(value).filter(({ key }) => !originalPages.has(key)).map(({ path }) => ({
         path, msg: 'keep only pages named in the original reply; mark unsupported claims assumed',
       })),
@@ -372,7 +377,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       if (reply.ok) {
         const edited = applyEdits(compact, reply.text);
         // A reply without edits is taken as the corrected full value.
-        const after = inspect(core, edited.count ? edited.text : reply.text, shape, checkRepair);
+        const after = await inspect(core, edited.count ? edited.text : reply.text, shape, checkRepair);
         if (after.parsed !== undefined) {
           result = after;
           text = edited.count ? edited.text : JSON.stringify(after.parsed);
@@ -386,7 +391,7 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       const again = repairPrompt({ prompt: context, reply: text, errors: result.errors.slice(0, MAX_ERRORS_SENT), core, shape });
       const reply = await call(again, repairTools);
       replies.push(reply);
-      result = reply.ok ? inspect(core, reply.text, shape, checkRepair) : null;
+      result = reply.ok ? await inspect(core, reply.text, shape, checkRepair) : null;
       errors.push(...(result ? result.errors.map((e) => `after repair: ${e}`) : [`after repair: ${reply.error}`]));
     }
   } else errors.push(replies[0].error);
@@ -472,6 +477,50 @@ function access(ctx, stage) {
   return { tools: 'none' };
 }
 
+const CITED_CAP = 1_000_000; // bytes of a cited file read at most
+
+const inside = (base, full) => full !== base && full.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
+
+/** The first `CITED_CAP` bytes of a file, never the whole of a bigger one. */
+function readHead(full) {
+  const fd = fs.openSync(full, 'r');
+  try {
+    const buffer = Buffer.alloc(Math.min(CITED_CAP, fs.fstatSync(fd).size));
+    const n = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    return buffer.subarray(0, n).toString('utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/**
+ * Reads a file a stage cited, relative to the project's code folders, then the project folder and its `.playout`
+ * folder (PL-219). Null when no such file is inside them. Only reads: a cited path never leaves those folders, not
+ * through `..`, a drive or an absolute path, nor through a link or junction (its real path has to be inside too).
+ * At most the first `CITED_CAP` bytes are read.
+ */
+export function citedReader(ctx) {
+  let folders = [];
+  try { folders = (workspace(ctx.project, { sources: false })?.folders ?? []).map((f) => f.dir); } catch { /* no code folders */ }
+  const bases = [...folders, ctx.projectDir, ctx.projectDir && path.join(ctx.projectDir, '.playout')]
+    .filter(Boolean).map((dir) => path.resolve(dir));
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
+  return (file) => {
+    if (typeof file !== 'string' || !file || path.isAbsolute(file) || /^[a-z]:/i.test(file) || file.includes('\0')) return null;
+    for (const base of bases) {
+      const full = path.resolve(base, file);
+      if (!inside(base, full)) continue;
+      const realBase = real(base);
+      const realFull = real(full);
+      if (!realBase || !realFull || !inside(realBase, realFull)) continue;
+      try {
+        if (fs.statSync(realFull).isFile()) return readHead(realFull);
+      } catch { /* not in this folder */ }
+    }
+    return null;
+  };
+}
+
 /** Runs one record stage and applies its output. Returns the stored RunEntry; `ok: false` leaves the stage as it was. */
 export async function runStage(ctx, stageName) {
   if (!RECORD_STAGES.includes(stageName)) throw new Error(`unknown stage "${stageName}": use one of ${RECORD_STAGES.join(', ')}`);
@@ -531,6 +580,7 @@ export async function runStage(ctx, stageName) {
             ...(grounded.fixed ? { fixed: { ...value.fixed, ...grounded.fixed } } : {}),
           };
         }
+        if (stageName === 'ground') output = holdUnsupportedClaims(output, citedReader(ctx));
         const changed = core.applyStage(record, stageName, output, actor('agent', 'agent'), given);
         if (profile && !record.handoff && (stageName === 'ground' || record.profileRef)) {
           changed.record.profileRef = profileRefFor(profile, collectUsedProfileEntries(changed.record, profile).used);

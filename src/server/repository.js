@@ -11,15 +11,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  BacklogRefused, answerDecision, decisionAuthority, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, letterMap, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
+  BacklogRefused, answerDecision, decisionAuthority, decisionNumber, declarationsOf, hasConflictMarkers, inlineQuestions, isLightItem, itemSections, itemSummary, letterMap, markView, missingForm, openDecisions, parseBacklog, parseDecision, patchStatus, statusRole,
 } from '../core/backlog.js';
-import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile } from '../core/project-files.js';
+import { PROJECT_GITATTRIBUTES, PROJECT_GITIGNORE, classifyProjectFile, projectGitignoreState } from '../core/project-files.js';
 import { registerCliCommand, unregisterCliCommand } from './cli.js';
 import { registerHttpPackage, unregisterHttpPackage, STALE_MESSAGE } from './http.js';
-import { StoreError, backlogFolder, decisionLinks, linkableOptions, listFeatures, ownRevision, readProject, readRecord, readText, recordRevision, saveRecord, withProjectLock, writeFileAtomic } from './store.js';
+import { StoreError, assertRecordRevision, backlogFolder, linkableOptions, listFeatures, ownRevision, projectDecisionLinks, readProject, readRecord, readText, recordRevision, releaseView, saveRecord, viewProblem, withProjectLock, writeFileAtomic } from './store.js';
 
 export { backlogFolder };
-import { Refused, recordFingerprint, requireLinkable } from '../core/record.js';
+import { Refused, backlogLinkProblem, featureDecisions, linkedItems, recordFingerprint, requireLinkable } from '../core/record.js';
 import { labelOf, storedFolders, withFolders } from '../core/folders.js';
 import { commitSettings, prepareSettingsWrite } from './settings-log.js';
 
@@ -115,25 +115,30 @@ function linksOf(projectDir, label) {
   return links;
 }
 
-/** Feature decisions that link one of this item's D-NN files (section 7): Map of D-NN → decisionLinks entries. */
+/**
+ * Feature decisions that link one of this item's D-NN files (section 7): Map of D-NN → decisionLinks entries. Read
+ * from the project-wide view the Spec gate weighs too (projectDecisionLinks), so the card and the gate never differ.
+ */
 function decisionLinksOf(projectDir, label, id) {
   const links = new Map();
-  for (const { id: feature } of listFeatures(projectDir)) {
-    let record;
-    try { record = readRecord(projectDir, feature); } catch { continue; /* an unreadable record is shown where it is */ }
-    for (const l of decisionLinks(feature, record)) {
-      if (l.repo === label && l.item === id) links.set(l.file, [...(links.get(l.file) ?? []), l]);
-    }
+  for (const l of projectDecisionLinks(projectDir)) {
+    if (l.repo === label && l.item === id) links.set(l.file, [...(links.get(l.file) ?? []), l]);
   }
   return links;
 }
 
-/** The item's decisions, each with who answers it (section 8): { ...decision, authority, writable, conflict, links }. */
+/**
+ * The item's decisions, each with who answers it (section 8): { ...decision, authority, writable, conflict, links,
+ * view }. `view`: for a read-only view Playout keeps (authority "record", no conflict), why it does not hold the
+ * feature's answer, { open, why }, else null (PL-168).
+ */
 function readLinkedDecisions(projectDir, folder, id) {
   const links = decisionLinksOf(projectDir, folder.label, id);
   return readDecisions(folder, id).map((d) => {
     const linked = links.get(d.id) ?? [];
-    return { ...d, ...decisionAuthority(d, linked), links: linked.map(({ feature, decision, title, authority }) => ({ feature, decision, title, authority })) };
+    const who = decisionAuthority(d, linked);
+    const view = who.authority === 'record' && !who.conflict && linked.length === 1 && d.outcome !== 'invalid' ? viewProblem(projectDir, linked[0], d.text) : null;
+    return { ...d, ...who, links: linked.map(({ feature, decision, title, authority }) => ({ feature, decision, title, authority })), view };
   });
 }
 
@@ -162,6 +167,32 @@ export function readBacklog(projectDir, repo) {
     statuses: parsed.vocabulary.known, waiting: parsed.vocabulary.waiting, finished: parsed.vocabulary.finished,
     columns: parsed.columns, rows, problems: parsed.problems, readOnly: parsed.readOnly,
   };
+}
+
+/**
+ * Only the rows `records` link, with whether each D-NN is open, in readBacklog's shape by folder label:
+ * { [label]: { rows: [{ id, decisions: [{ id, open }] }] } }. What the project page's waitsOnPerson reads (PL-162),
+ * without reading every item of a large backlog. A folder this Mac lacks, or has no BACKLOG.md, is left out.
+ */
+export function linkedBacklogs(projectDir, records) {
+  const wanted = new Map();
+  for (const t of records.flatMap(linkedItems)) wanted.set(t.repo, new Set([...(wanted.get(t.repo) ?? []), t.item]));
+  if (!wanted.size) return {};
+  const project = readProject(projectDir);
+  const backlogs = {};
+  for (const [repo, items] of wanted) {
+    try {
+      const folder = backlogFolder(project, repo);
+      const text = readRevised(backlogFile(folder))?.text;
+      if (text === undefined) continue;
+      const parsed = parseBacklog(text);
+      const rows = parsed.rows.filter((row) => row.id && items.has(row.id)).map((row) => ({
+        id: row.id, decisions: readDecisions(folder, row.id, parsed.declarations.customAnswers).map(({ id, open }) => ({ id, open })),
+      }));
+      backlogs[repo] = { rows };
+    } catch { /* a folder this project no longer has: nothing waits there */ }
+  }
+  return backlogs;
 }
 
 /** One item: its row, its item.md, and every decision with its text and revision. */
@@ -397,11 +428,15 @@ function linkLocked(project, featureId, link, who, base) {
 }
 
 /**
- * Links one drafted feature decision to an Open D-NN file of the feature's linked item (`file`, "D-NN"), or unlinks
- * it (null), by hand (PL-109). The link's authority is "backlog": the question was born in the item (section 8). Its
- * letters are mapped by option name (letterMap); a letter that maps no option is left out and shows as the "maps no
- * option" conflict if the file is answered with it. Refused: a file that is not Open, is linked already or is
- * Playout's view, and a decision chosen in Playout already, since both copies would then be written.
+ * Links one feature decision, drafted or added later (a capability from Ask, PL-172), to an Open D-NN file of the
+ * feature's linked item (`file`, "D-NN"), or unlinks it (null), by hand (PL-109). Its letters are mapped by option
+ * name (letterMap). A decision not chosen yet links with authority "backlog": the question was born in the item
+ * (section 8), and a letter that maps no option is left out and shows as the "maps no option" conflict if the file
+ * is answered with it. A decision chosen in Playout already (a capability arrives chosen) links with authority
+ * "record": Playout keeps its answer, and the file becomes its read-only view, marked `Authority: record`, its own
+ * letters that map no option kept as null so none is ever given to another option (viewLetters). Unlinking such a
+ * decision, or linking it to another file, gives the file back to its item (releaseView). Files changed before the
+ * record are put back when it is not saved. Refused: a file that is not Open, is linked already or is Playout's view.
  */
 export function linkDecision(projectDir, featureId, decisionId, file, who, { base } = {}) {
   const project = readProject(projectDir);
@@ -410,24 +445,28 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
   return withProjectLock(project.dir, () => {
     const record = readRecord(project.dir, featureId);
     if (base !== recordRevision(record)) fail(409, STALE_MESSAGE, { reason: 'stale', draft: { decision: file }, current: { record, revision: recordRevision(record) } });
-    const decisions = record.stage?.decisions?.decisions ?? [];
-    const d = decisions.find((x) => x.id === decisionId) ?? fail(404, `This feature has no drafted decision "${decisionId}".`);
+    const d = featureDecisions(record).find((x) => x.id === decisionId) ?? fail(404, `This feature has no decision "${decisionId}".`);
     try { requireLinkable(record, decisionId, who); } catch (error) { if (error instanceof Refused) fail(409, error.message); throw error; }
     let link = null;
+    let mark = null; // the question file that becomes Playout's view, as it is now: { file, text }
     if (file !== null) {
       const target = record.link ?? fail(409, 'Link the feature to a backlog item first: a decision links to a question of that item.');
       if (d.link?.repo === target.repo && d.link.item === target.item && d.link.decision === file) return record;
-      const f = readLinkedDecisions(project.dir, backlogFolder(project, target.repo), target.item).find((x) => x.id === file);
+      const folder = backlogFolder(project, target.repo);
+      const f = readLinkedDecisions(project.dir, folder, target.item).find((x) => x.id === file);
       if (!f) fail(404, `${target.item} has no decision ${file}.`);
       if (f.outcome !== 'open' || f.problems?.length) fail(409, `${target.item} ${file} is not an Open question Playout can read, so it is not linked.`);
       if (f.links.length || f.authority === 'record') fail(409, `${target.item} ${file} is linked already${f.links[0] ? `, from “${f.links[0].title}” in ${f.links[0].feature}` : ''}. A question links to one decision.`);
-      if (record.choices?.[d.id] && !record.choices[d.id].from) fail(409, `“${d.title}” is chosen in Playout already. Linking it would keep two answers; clear the choice first.`);
-      link = { repo: target.repo, item: target.item, decision: file, authority: 'backlog', options: letterMap(f.options, linkableOptions(record, d)) };
+      const options = letterMap(f.options, linkableOptions(record, d));
+      if (record.choices?.[d.id] && !record.choices[d.id].from) {
+        link = { repo: target.repo, item: target.item, decision: file, authority: 'record', options: Object.fromEntries(f.options.map((o) => [o.letter, options[o.letter] ?? null])) };
+        mark = { file: decisionFile(folder, target.item, file), text: f.text };
+      } else link = { repo: target.repo, item: target.item, decision: file, authority: 'backlog', options };
     }
     if (!link && !d.link) return record;
     const at = new Date().toISOString();
     const next = structuredClone(record);
-    const nd = next.stage.decisions.decisions.find((x) => x.id === decisionId);
+    const nd = featureDecisions(next).find((x) => x.id === decisionId);
     // An unlink is kept as the person's: a later draft never links that pair again (linkDrafted). Linking it again clears it.
     const pair = link ?? d.link;
     const same = (u) => u?.decision === decisionId && u.repo === pair.repo && u.item === pair.item && u.file === pair.decision;
@@ -440,7 +479,29 @@ export function linkDecision(projectDir, featureId, decisionId, file, who, { bas
     if (unlinked.length) next.unlinked = unlinked;
     else delete next.unlinked;
     next.updated = at;
-    return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link-decision', args: { decision: decisionId, link } }, { base: recordRevision(record) });
+    // Files changed before the record, as they were: put back only while record.json is too, since once it is
+    // written they say what it says (a log line that could not be added after it changes nothing of that).
+    const put = [];
+    const unsaved = () => { try { assertRecordRevision(project.dir, featureId, recordRevision(record)); return true; } catch { return false; } };
+    try {
+      // A view given back to its item: its decision unlinked, or linked to another file instead.
+      if (d.link?.authority === 'record' && !backlogLinkProblem(d.link)) {
+        try {
+          put.push(...releaseView(project.dir, d.link, featureId, decisionId));
+        } catch (error) {
+          // A folder this project has no label for: the link goes, and nothing is written. A file that cannot be written refuses it.
+          if (!(error instanceof StoreError && error.status === 404)) throw error;
+        }
+      }
+      if (mark) {
+        writeFileAtomic(mark.file, markView(mark.text, true));
+        put.push(mark);
+      }
+      return saveRecord(project.dir, next, { at, by: who.by, seat: who.seat, op: 'link-decision', args: { decision: decisionId, link } }, { base: recordRevision(record) });
+    } catch (error) {
+      if (unsaved()) for (const p of put.reverse()) { try { writeFileAtomic(p.file, p.text); } catch { /* shown where it is */ } }
+      throw error;
+    }
   });
 }
 
@@ -471,17 +532,23 @@ const trackingFiles = (dir) => [
   [path.join(dir, '.playout', '.gitattributes'), PROJECT_GITATTRIBUTES],
 ];
 
-/** The ignore and attribute files Playout offers, and whether the project has them as offered. Nothing is written. */
+/**
+ * The ignore and attribute files Playout offers, and whether the project has them as offered. `older`: the file is a
+ * .gitignore an earlier Playout wrote and nobody edited, which accepting replaces (PL-143). Nothing is written.
+ */
 export function trackingOffer(projectDir) {
   const project = readProject(projectDir);
   return {
     files: trackingFiles(project.dir).map(([file, text]) => {
       const now = readRevised(file);
-      return { file: path.relative(project.dir, file).split(path.sep).join('/'), text, present: Boolean(now), same: now?.text === text, current: now?.text ?? null };
+      return { file: path.relative(project.dir, file).split(path.sep).join('/'), text, present: Boolean(now), same: now?.text === text, older: replaceable(file, now?.text), current: now?.text ?? null };
     }),
     tracked: trackedButLocal(project.dir),
   };
 }
+
+// Only the .gitignore has earlier versions; a file a person wrote or edited is never replaced.
+const replaceable = (file, text) => path.basename(file) === '.gitignore' && projectGitignoreState(text ?? null) === 'older';
 
 /**
  * Files under `.playout/` that Git tracks already but that belong to this Mac (local-only or historical: invites,
@@ -500,12 +567,17 @@ function trackedButLocal(dir) {
     .map(({ file, kind }) => ({ file, kind, untrack: `git rm --cached -- ${JSON.stringify(file)}` }));
 }
 
-/** Writes the offered files, only with consent and only where the project has none: a file someone wrote is kept. */
+/**
+ * Writes the offered files, only with consent: where the project has none, and over a .gitignore an earlier Playout
+ * wrote that nobody edited, so files a newer format shares are tracked (PL-143). A file someone wrote or edited is kept.
+ */
 export function acceptTracking(projectDir, consent) {
   if (consent !== true) fail(400, 'Playout writes .playout/.gitignore only when you agree: send { "consent": true }.');
   const project = readProject(projectDir);
   withProjectLock(project.dir, () => {
-    for (const [file, text] of trackingFiles(project.dir)) if (!fs.existsSync(file)) writeFileAtomic(file, text);
+    for (const [file, text] of trackingFiles(project.dir)) {
+      if (!fs.existsSync(file) || replaceable(file, readRevised(file)?.text)) writeFileAtomic(file, text);
+    }
   });
   return trackingOffer(project.dir);
 }

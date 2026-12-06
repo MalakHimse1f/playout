@@ -18,11 +18,12 @@ import { STAGES } from '../core/shapes.js';
 import { BUILT_IN_TEMPLATES, TEMPLATE_PATH, stageShape, validate } from '../core/validate.js';
 import { crewProblem, folderProblem, orderProblem, runBuild } from './build.js';
 import { foldersStatus, repoStatus } from './repo-guard.js';
-import { discardSpace, discardView, markSpace, mergeSpace, onSpace, openSpace, readSpace, spaceView } from './work-trees.js';
+import { discardSpace, discardView, holdSpace, markSpace, mergeSpace, onSpace, openSpace, readSpace, removedSpace, spaceView } from './work-trees.js';
 import { overlapProblem, settingsFolderProblem, workspace } from './folders.js';
 import { folderProblems } from '../core/folders.js';
+import { olderLeavesMovedOut, projectGitignoreState } from '../core/project-files.js';
 import { deviceKitsFor, projectKitPins, kitOwner, libraryKitOptions, listKits, readKitRevision, resolveKit, kitMetadata, reviewKit, storeRevision, trialKit } from './component-kits.js';
-import { activityFeed, activityList, activityRow, agentWords, buildRow, byAudience, describeJob } from './activity.js';
+import { activityFeed, activityList, activityRow, buildRow, byAudience, busyText, describeJob } from './activity.js';
 import { Busy, createJobs } from './jobs.js';
 import { COMMENT_CHARS, THREAD_TURNS, agentFailed, checkAgent, closeThread, helpAgentIn, loosens, openThread, readHelpAgent, replyInThread, runKitFeedback, threadsFor, withAgent, writeHelpAgent } from './assist.js';
 import { kitRequest, runKitProposal } from './kit-proposal.js';
@@ -32,22 +33,26 @@ import { projectOutcomes } from './outcomes.js';
 import { projectSizing } from './sizing.js';
 import { machineFolders, visitorJson } from './mask.js';
 import { conceptOf } from '../core/concept.js';
-import { stageRoute } from '../core/discovery.js';
 import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_CSP, PROTOTYPE_FILE, prototypeRevision } from './prototype.js';
-import { readAutopilot, runAutopilot } from './autopilot.js';
+import { autopilotDir, readAutopilot, runAutopilot, settleRun } from './autopilot.js';
 import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
-import { proposeBacklog, writeBacklog } from './concept-backlog.js';
-import { changeConcept, planChange, undoChange } from './concept-change.js';
+import { linkedBacklogs } from './repository.js';
+import { keepProposal, keptProposal, markProposalWritten, proposeBacklog, writeBacklog } from './concept-backlog.js';
+import { backlogItemsView, discardProposal, editProposal, itemSpec, proposeFeatureItems, specRoute, writeProposal } from './backlog-items.js';
+import { itemCategory } from '../core/backlog-items.js';
+import { changeConcept, planChange, recoverConcepts, undoChange } from './concept-change.js';
+import { stepName } from './concept-swap.js';
 import { autopilotProblem, visualRoute } from '../core/autopilot.js';
-import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
+import { createFeature, exportOutputs, ordersOutOfDate, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
 import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
-import { MAX_ROUNDS, outsideDoneSince, reviewSettings, verdictState } from '../core/verdicts.js';
+import { MAX_ROUNDS, outsideDoneSince, reviewSettings, reviewWhy, verdictState } from '../core/verdicts.js';
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat, sameKey } from './session.js';
+import { commandProblems, commandsHold, configuredCommands, projectAgentConfigs, trustCommands, trustNewCommands, untrustedCommands } from './trust.js';
 import { proposeVisual } from './visual.js';
 import { RECORD_STAGES, actor, askForShape, emit, lookupFor, openContext, recordRun, routeFor, runStage, summary, update, useCore, withoutEdits } from './stage.js';
 import { NO_BASE_MESSAGE, STALE_MESSAGE, StoreError, addProject, assertBase, commitTransaction, featureDir, fileRevision, findRequestReceipt, hashRequestPayload, isValidRequestId, listFeatures, listProjects, listTemplates, localFeatureDir, projectId, readProject, readRecord, recordRevision, readText, savedRevision, resolveSafePath, saveRecord, saveRequestReceipt, slugify, templateFile } from './store.js';
@@ -128,6 +133,11 @@ export function appBuild(folders) {
 const bad =(message) => new HttpError(400, message);
 const conflict = (message) => new HttpError(409, message);
 const missing = (message) => new HttpError(404, message);
+/**
+ * A build or review refused before anything runs because the project's commands are malformed or not trusted on this
+ * computer (PL-148). The app shows untrusted ones and asks the owner to trust them; `action` names what then starts.
+ */
+const commandsRefused = (hold, p, action) => new HttpError(409, hold.message, { reason: hold.reason, project: p, action, ...(hold.commands ? { commands: hold.commands } : { problems: hold.problems }) });
 
 // ---------- projects and features ----------
 
@@ -158,16 +168,6 @@ function featureOf(dir, id) {
   return id;
 }
 
-/** Where a feature is, in the playbook's words. */
-function stepOf(record) {
-  if (record.handoff) return record.handoff.accepted ? 'accepted' : 'handed-off';
-  const { stage } = record;
-  if (stage.plan) return 'backlog';
-  if (stage.layout) return conceptOf(record) ? 'spec' : 'layout';
-  if (stage.decisions || stage.facts) return 'decide';
-  return stage.ground || stage.research ? 'research' : 'brief';
-}
-
 function projectSummary({ dir, name }) {
   const base = { id: projectId(dir), dir };
   try {
@@ -182,19 +182,39 @@ function projectSummary({ dir, name }) {
   }
 }
 
+/**
+ * A settings save the owner makes in Playout on this computer, then the project's detail. A command it adds or
+ * changes counts as trusted (PL-148): the owner typed it here. Commands it leaves as they were keep their trust.
+ */
+function ownerSettings(dir, commit) {
+  const before = projectOf(dir).settings;
+  const receipt = commit();
+  trustNewCommands(dir, before, projectOf(dir).settings);
+  return projectDetail(dir, receipt);
+}
+
 function projectDetail(dir, receipt) {
   const project = projectOf(dir);
-  const features = listFeatures(dir).map(({ id, title, updated }) => {
-    const record = readRecord(dir, id);
-    return { id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: stepOf(record), steps: R.effectiveSteps(record, project.settings), updated };
-  });
+  const listed = listFeatures(dir).map((f) => ({ ...f, record: readRecord(dir, f.id) }));
+  // A feature waits on the person, whatever step it reached, by the rule Decide's step mark reads (PL-162).
+  const backlogs = linkedBacklogs(dir, listed.map((f) => f.record));
+  const features = listed.map(({ id, title, updated, record }) => ({
+    id, title, size: record.brief?.size, mode: R.briefMode(record), origin: R.briefOrigin(record), step: R.currentStep(record, project.settings), steps: R.effectiveSteps(record, project.settings), waits: Boolean(R.waitsOnPerson(record, backlogs)), updated,
+  }));
   const { name, settings, projectMd, teamMd, repoAgentsMd, revision, revisions, absent, moveProblem } = project;
   // Each code folder: its label, where it is, whether it is there, and its own AGENTS.md.
   const folders = project.folders.map(({ label, path: where, dir: full, agentsMd }) => ({ label, path: where, dir: full, found: isFolder(full), agentsMd }));
   const hasRepo = folders.some((f) => f.found);
   const canExplore = Boolean(workspace(project, { sources: true }));
   const sizing = projectSizing(dir);
-  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, revisions, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(receipt ? { receipt } : {}) };
+  // A .playout/.gitignore an earlier Playout wrote, unedited: the page offers the updated rules, and says whether they
+  // leave answered reports and taken updates out of Git (PL-143).
+  let olderGitignore = null;
+  try {
+    const text = readText(path.join(dir, '.playout', '.gitignore'));
+    if (projectGitignoreState(text) === 'older') olderGitignore = { movedOut: olderLeavesMovedOut(text) };
+  } catch { /* not a file Playout reads */ }
+  return { id: projectId(dir), dir, name, settings, projectMd, teamMd, repoAgentsMd, folders, hasRepo, canExplore, templates: listTemplates(dir), features, sizing, revision, revisions, deviceKits: deviceKitsFor(project), absent, ...(moveProblem ? { moveProblem } : {}), ...(olderGitignore ? { olderGitignore } : {}), ...(receipt ? { receipt } : {}) };
 }
 
 /** A built-in template, a file the project has, or one of those about to be written (`proposed`). */
@@ -255,9 +275,9 @@ function checkSettings(dir, text, proposed = [], person) {
   for (const key of ['allowance', 'playbook', 'routing', 'checks', 'review']) {
     if (settings[key] !== undefined && !isObject(settings[key])) throw refuse(`"${key}" must be an object`);
   }
-  const byFolder = settings.checks?.folders;
-  const commandsOf = (c) => isObject(c) && ['build', 'test'].every((k) => c[k] === undefined || typeof c[k] === 'string');
-  if (byFolder !== undefined && !(isObject(byFolder) && Object.values(byFolder).every(commandsOf))) throw refuse('"checks.folders" must name each folder by its label, with its "build" and "test" commands');
+  // Every command Playout or its agents may run is text (PL-148): a setting of another shape is refused, never run.
+  const commandWhy = commandProblems(settings)[0];
+  if (commandWhy) throw refuse(commandWhy);
   const autopilotWhy = autopilotProblem(settings.autopilot);
   if (autopilotWhy) throw refuse(autopilotWhy.replace(/[.]$/, ''));
   const review = settings.review ?? {};
@@ -569,6 +589,8 @@ const OPERATIONS = {
   reprice: { args: ['string', 'string|null', 'number', 'string'], lead: 'engineering', run: (r, [id, option, n, why], who) => R.reprice(r, id, option, n, why, who) },
   signOff: { args: ['string', 'string', 'string'], lead: 'engineering', run: (r, [decision, option, flag], who) => R.signOff(r, decision, option, flag, who) },
   grantException: { args: ['string'], lead: 'engineering', run: (r, [why], who, settings) => R.grantException(r, why, who, settings) },
+  // [assumption key, 'accept' | 'answer' | 'reopen', answer]: an owner decides an assumption that changes the build.
+  decideAssumption: { args: ['string', 'string', 'string?'], lead: 'product', run: (r, [key, action, answer], who) => R.decideAssumption(r, key, action, answer, who) },
   comment: { args: ['comment'], run: (r, [comment], who) => R.comment(r, comment, who) },
   reply: { args: ['string', 'string'], run: (r, [comment, text], who) => R.reply(r, comment, text, who) },
   withdraw: { args: ['string'], run: (r, [comment], who) => R.withdraw(r, comment, who) },
@@ -1131,13 +1153,17 @@ function createApp({ share, deps }) {
     hub.send('record', { feature, version, by }, { project, feature });
   }
 
-  /** The dependencies of one job: the agent runner reports what it is doing to the job as well. */
+  /**
+   * The dependencies of one job: the agent runner reports what it is doing to the job as well. Every agent a job starts
+   * starts here, so here the job learns which one it runs on (PL-239).
+   */
   async function jobDeps(job, seen, quiet = false) {
     const runAgent = deps.runAgent ?? (await import('./runner/index.js')).runAgent;
     return {
       ...deps,
       runAgent: (options) => {
         const shown = withoutEdits();
+        job.startsAgent?.(options);
         return runAgent({
           ...options,
           onEvent: (event) => {
@@ -1171,6 +1197,7 @@ function createApp({ share, deps }) {
       },
     });
     ctx.onLookup = (how) => Object.assign(looked, how);
+    ctx.jobId = job.id; // a concept change names the job that ran it, so Undo can say which change it undoes (PL-202)
     // PL-208: a concept's visual design runs on the recommended agent (Claude Opus, high) when the project has not
     // chosen one and Claude Code is here; drawing, Make a demo and Ask's changes all read routing.visual.
     if (conceptOf(ctx.record)) {
@@ -1187,21 +1214,20 @@ function createApp({ share, deps }) {
 
   /**
    * Starts a job. It says what it is in plain words and the page its result lands on (src/server/activity.js), and
-   * keeps its project's name for the activity panel (PL-216), and the agent its kind is routed to, so a job that
-   * prints no stage line still names it (PL-229).
+   * keeps its project's name for the activity panel (PL-216). The agent it runs on is known once it starts one
+   * (jobDeps), never guessed from the routing here (PL-239).
    */
   function startJob(spec) {
     describeJob(spec);
-    let projectName, agent;
+    let projectName;
     try {
-      const project = spec.project ? projectOf(projectDirOf(spec.project)) : undefined;
-      projectName = project?.name;
-      agent = agentWords(spec.request?.agent?.provider ? spec.request.agent : stageRoute(project?.settings?.routing, spec.stage ?? spec.kind));
+      projectName = spec.project ? projectOf(projectDirOf(spec.project))?.name : undefined;
     } catch { projectName = undefined; }
     try {
-      return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}), ...(agent ? { agent } : {}) })) };
+      return { job: jobs.view(jobs.start({ ...spec, ...(projectName ? { projectName } : {}) })) };
     } catch (error) {
-      if (error instanceof Busy) throw conflict(error.message);
+      // PL-397: what runs, in the owner's words; the running job's id and kind go beside them, for a page to follow it.
+      if (error instanceof Busy) throw new HttpError(409, busyText(error.job), { job: { id: error.job.id, kind: error.job.kind } });
       throw error;
     }
   }
@@ -1249,10 +1275,15 @@ function createApp({ share, deps }) {
       by: person.id,
       request,
       run: async (job) => {
+        // A build or review works in the feature's work tree: marked so, for a discard or merge from anywhere (PL-151).
+        const hold = kind === 'build' || kind === 'review' ? holdSpace(dir, f, kind === 'build' ? 'A build' : 'A review') : null;
         try {
-          return await work(await featureContext(job, { dir, p, f, by, looked }));
+          const ctx = await featureContext(job, { dir, p, f, by, looked });
+          if (hold) ctx.spaceHold = hold.token;
+          return await work(ctx);
         } finally {
-          if (kind === 'build' || kind === 'review') markSpace(dir, f); // what a discard may take as the build's (PL-093)
+          hold?.release();
+          if (hold) markSpace(dir, f); // what a discard may take as the build's (PL-093)
           announce(dir, p, f, by);
         }
       },
@@ -1278,6 +1309,13 @@ function createApp({ share, deps }) {
 
   /** The checks, the review and the verdicts as one job: `trigger` is build, outside or person. */
   function reviewJob(request, { trigger, send }) {
+    // Every review, a person's or the one after a build, holds the current slice's build: before it has one, none starts (PL-135).
+    const { project, record } = about(request);
+    const unbuilt = reviewWhy(record);
+    if (unbuilt) throw conflict(unbuilt);
+    // The checks run the project's commands: only those the owner trusted on this computer (PL-148).
+    const hold = commandsHold(project);
+    if (hold) throw commandsRefused(hold, request.params.p, 'review');
     const by = request.person.name;
     return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx, { trigger, send, by }) }),
       { stage: 'review', ...(trigger !== 'person' ? { trigger } : {}), ...(send ? { send } : {}) });
@@ -1406,6 +1444,9 @@ function createApp({ share, deps }) {
 
     async addProject({ body }) {
       const { dir, outcome } = await newProject(body, detect);
+      // PL-396: a project opened after start may hold an autopilot run its Playout left running: it is marked stopped
+      // now, as a start would (settleRun leaves a run that is going on alone).
+      if (dir && outcome !== 'created') for (const { id } of listFeatures(dir)) { try { settleRun(autopilotDir(dir, id)); } catch { /* left as it is */ } }
       // A project that is there already, such as a fresh clone: outputs missing from it are rebuilt from its records.
       const rebuilt = outcome === 'created' ? [] : await rebuildOutputs(dir, deps);
       return { ...projectDetail(dir), outcome, rebuilt };
@@ -1518,11 +1559,30 @@ function createApp({ share, deps }) {
       if (review && (params.name !== 'playout.json' || !allowanceChanged(JSON.parse(state.files.get('playout.json')), JSON.parse(files.get('playout.json'))))) {
         throw bad('To record this review, save the allowance with a fresh basis.');
       }
-      return projectDetail(dir, commitSettings(dir, state, files, {
+      return ownerSettings(dir, () => commitSettings(dir, state, files, {
         who: actor(person.name, person.seat), via: body.restore ? 'restore' : review ? 'review' : 'file',
         why: { [params.name]: typeof body.note === 'string' ? body.note.trim() : undefined },
         evidence: review?.evidence ?? body.evidence, reviewOf: review?.window, proposedBy: review ? reviewJob.result.proposedBy : undefined,
       }));
+    },
+
+    /**
+     * The owner trusts the project's commands they were shown (PL-148), and its agent settings (PL-316). Only commands
+     * the settings name now, and agent settings as the project's folders hold them now, are trusted; replies with the
+     * commands still untrusted (a pull may have changed them meanwhile).
+     */
+    trustCommands({ params, body }) {
+      const dir = projectDirOf(params.p);
+      const project = projectOf(dir);
+      if (!Array.isArray(body.commands) || !body.commands.length || !body.commands.every((c) => typeof c === 'string')) throw bad('"commands" lists the commands to trust, as they were shown.');
+      const problems = commandProblems(project.settings);
+      if (problems.length) throw conflict(commandsHold(project).message);
+      const named = new Set([
+        ...configuredCommands(project.settings).map((c) => c.command),
+        ...projectAgentConfigs(project).map((c) => c.key),
+      ]);
+      trustCommands(dir, body.commands.map((c) => c.trim()).filter((c) => named.has(c)));
+      return { untrusted: untrustedCommands(project) };
     },
 
     readTemplate({ params }) {
@@ -1614,7 +1674,7 @@ function createApp({ share, deps }) {
         typeof body.note === 'string' ? body.note.trim() : null,
         ...(Array.isArray(body.changes) ? body.changes : []).filter((change) => change.file === file && typeof change.why === 'string').map((change) => change.why),
       ].filter(Boolean).join(' ')]));
-      return projectDetail(dir, commitSettings(dir, state, files, {
+      return ownerSettings(dir, () => commitSettings(dir, state, files, {
         who: actor(person.name, person.seat), via: body.restore ? 'restore' : 'setup', proposedBy, why,
         evidence: proposedBy ? job.result.allowanceEvidence : body.evidence,
       }));
@@ -1673,7 +1733,9 @@ function createApp({ share, deps }) {
         const resolved = featureKit(project, record);
         if (resolved) componentKit = { ...kitMetadata(resolved), ...(resolved.status !== 'built-in' ? { kit: resolved.kit } : {}) };
       } catch (error) { kitProblem = error.message; }
-      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)), autopilot: readAutopilot(dir, f) } : {}), refactor: readRefactorRun(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
+      // Order files the last write could not write again: the feature says its orders are out of date (PL-169).
+      const stale = ordersOutOfDate(dir, f);
+      return { record, fingerprint: R.recordFingerprint(record), revision: recordRevision(record), componentKit, deviceKits: deviceKitsFor(project, record), surfaceKits: surfaceKitsFor(project, record), layoutComponents: project.settings.layoutComponents ?? {}, kitProblem, log: featureLog(dir, f), files: featureFiles(dir, f), ...(stale.length ? { ordersOutOfDate: stale } : {}), ...(conceptOf(record) ? { prototypeRevision: prototypeRevision(featureDir(dir, f)), autopilot: readAutopilot(dir, f) } : {}), refactor: readRefactorRun(dir, f), jobs: runningOf({ project: p, feature: f }), ...(problem ? { problem } : {}) };
     },
 
     async op(request) {
@@ -1760,16 +1822,19 @@ function createApp({ share, deps }) {
       if (!isText(change) || change.length > 4000) throw bad('Say the "change" in up to 4000 characters.');
       const plan = planChange(dir, f, request.params.n, change, typeof el === 'string' ? el : null);
       if (!plan) throw missing('There is no such concept.');
-      return featureJob(request, 'change', 'change', (ctx) => changeConcept(ctx, { ...plan, change }), { stage: 'change', n: plan.n, els: plan.els, change });
+      return featureJob(request, 'change', 'change', (ctx) => changeConcept(ctx, { ...plan, change }), { stage: 'change', n: plan.n, els: plan.els, change, ...(plan.demoOnly ? { demoOnly: true } : {}) });
     },
 
-    /** Undo the last change to concept n: its files go back to the revision before. */
+    /** Undo the last change to concept n: its files go back to the revision before. `job` names that change (PL-202). */
     undoConceptChange(request) {
       const { params } = request;
       const { dir, f, record } = about(request);
       if (record.handoff) throw conflict('This slice is handed off, so its concepts are frozen.');
-      if (runningOf({ project: params.p, feature: f }).length) throw conflict('Wait for the run on this feature to finish, then undo.');
-      const undone = undoChange(dir, f, params.n);
+      const running = runningOf({ project: params.p, feature: f })[0];
+      if (running) throw conflict(busyText(running, 'undo')); // PL-397: a change or Make a demo on the concept first
+      const job = request.body?.job ?? null;
+      if (job !== null && typeof job !== 'string') throw bad('Name the change to undo as "job".');
+      const undone = undoChange(dir, f, params.n, job);
       if (!undone) throw conflict('There is no change to undo on this concept.');
       return undone;
     },
@@ -1780,7 +1845,82 @@ function createApp({ share, deps }) {
       if (!conceptOf(record)) throw conflict('Only a concept has a spec to make a backlog from.');
       const plan = planChange(dir, f, request.params.n, '', null);
       if (!plan) throw missing('There is no such concept.');
-      return featureJob(request, 'backlog', 'backlog', (ctx) => proposeBacklog(ctx, { n: plan.n }), { stage: 'backlog', n: plan.n });
+      return featureJob(request, 'backlog', 'backlog', async (ctx) => {
+        const out = await proposeBacklog(ctx, { n: plan.n, by: request.person?.name });
+        // PL-206: kept beside the job on this machine, so Write backlog still finds it after a restart.
+        if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result, route: 'concept', revision: out.result.revision });
+        return out;
+      }, { stage: 'backlog', n: plan.n });
+    },
+
+    /** The Backlog step's item list (PL-528): the route, whether it can propose, the proposal, the written items. */
+    backlogItems(request) {
+      const { dir, f, project, record } = about(request);
+      const view = backlogItemsView(dir, f, record, project);
+      // Only the owner is told where on this machine the backlog goes, and what an agent run that failed said.
+      if (request.person?.role !== 'owner') {
+        if (view.folder) view.folder = { ...view.folder, path: path.basename(view.folder.path) };
+        if (view.proposal?.result?.why) view.proposal = { ...view.proposal, result: { ...view.proposal.result, why: undefined } };
+      }
+      return view;
+    },
+
+    /**
+     * Proposes the feature's items (PL-528) by one agent run, as Make a backlog does for a concept (`n`): a feature's
+     * slice is split from its spec, scenarios and wireframes, or one item per slice when no agent can. Nothing is
+     * written to the backlog; the proposal is kept beside the job.
+     */
+    proposeBacklogItems(request) {
+      const { dir, f, project, record } = about(request);
+      if (conceptOf(record)) {
+        request.params.n = String(request.body?.n ?? '');
+        return handlers.conceptBacklog(request);
+      }
+      const route = specRoute(dir, f, record, project);
+      return featureJob(request, 'backlog', 'backlog', async (ctx) => {
+        const out = await proposeFeatureItems(ctx, { by: request.person?.name });
+        if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result, route, revision: out.result.revision });
+        return out;
+      }, { stage: 'backlog' });
+    },
+
+    /** Edits, drops or brings back one proposed item (PL-528). Nothing is written to the backlog. */
+    editBacklogItem(request) {
+      const { dir, f } = about(request);
+      editProposal(dir, f, request.body, { by: request.person?.name });
+      return handlers.backlogItems(request);
+    },
+
+    /**
+     * The spec an item was made from, as it was at its revision (PL-222), as text a browser shows: a written item's
+     * copy in its backlog folder (`item`), or a proposal's spec while it is still at the proposal's revision (`job`).
+     */
+    backlogItemSpec(request) {
+      const { query, res } = request;
+      const { dir, f, project, record } = about(request);
+      const spec = itemSpec(dir, f, record, project, { item: query.get('item'), job: query.get('job') });
+      const text = `<!-- ${spec.file} at spec revision ${spec.revision} -->\n\n${spec.text ?? ''}`;
+      const data = Buffer.from(res.forOwner ? text : machineFolders()(text), 'utf8');
+      res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': data.length, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.end(data);
+    },
+
+    /** Discards a proposal that is not written (PL-528, Cancel). */
+    discardBacklogItems(request) {
+      const { dir, f } = about(request);
+      discardProposal(dir, f, request.body?.job);
+      return handlers.backlogItems(request);
+    },
+
+    /** Writes the kept items of a proposal once (PL-528): the rows, the folders, the IDs on the record. */
+    writeBacklogItems(request) {
+      const { body, person } = request;
+      const { dir, f, project, record } = about(request);
+      if (needsFolder(project)) requireOwner(person, 'Only the person running Playout chooses where this backlog is saved.');
+      if (body?.repo !== undefined && typeof body.repo !== 'string') throw bad('Name the folder to write to as "repo", a folder label.');
+      const written = writeProposal(dir, f, body?.job, record, project, { folder: body?.folder, confirm: body?.confirm === true, who: { by: person.name, seat: person.seat }, repo: body?.repo });
+      if (person?.role !== 'owner') delete written.dir;
+      return written;
     },
 
     /** Writes the items picked from a finished proposal (`job`, `picked`: their indexes) into the project's backlog. */
@@ -1789,14 +1929,24 @@ function createApp({ share, deps }) {
       const { dir, f, project } = about(request);
       // Only the owner says where on this machine a project's folder goes (PL-215).
       if (needsFolder(project)) requireOwner(person, 'Only the person running Playout chooses where this backlog is saved.');
-      const job = jobs.get(body?.job);
-      const proposal = job?.kind === 'backlog' && job.state === 'done' && job.project === params.p && job.feature === f && job.request?.n === Number(params.n) ? job.result : null;
+      const live = jobs.get(body?.job);
+      // A job of this server, or the proposal kept beside it when the server has restarted since (PL-206).
+      const kept = live ? null : keptProposal(dir, f, typeof body?.job === 'string' ? body.job : null);
+      const job = live ? (live.kind === 'backlog' && live.state === 'done' && live.project === params.p && live.feature === f && live.request?.n === Number(params.n) ? live : null)
+        : kept?.n === Number(params.n) ? { result: kept.result, written: kept.written } : null;
+      const proposal = job?.result ?? null;
       if (!proposal) throw missing('That proposal is gone. Press Make a backlog again.');
+      // Written from the Backlog step (PL-528) marks only the kept proposal, so it is read too.
+      job.written ??= keptProposal(dir, f, typeof body?.job === 'string' ? body.job : null)?.written ?? null;
       if (job.written) throw conflict(`This proposal is in the backlog already as ${job.written.join(', ')}. Press Make a backlog again for new items.`);
       if (!Array.isArray(body.picked) || !body.picked.every((i) => Number.isInteger(i))) throw bad('Send "picked": the indexes of the proposed items to write.');
       // ponytail: writeBacklog is synchronous, so no second write can start between the check above and this mark.
-      const written = writeBacklog(dir, f, proposal, [...new Set(body.picked)], { folder: body.folder, confirm: body.confirm === true, who: { by: person.name, seat: person.seat } });
+      if (body.repo !== undefined && typeof body.repo !== 'string') throw bad('Name the folder to write to as "repo", a folder label.');
+      const written = writeBacklog(dir, f, { ...proposal, revision: kept?.revision ?? proposal.revision ?? null }, [...new Set(body.picked)], { folder: body.folder, confirm: body.confirm === true, who: { by: person.name, seat: person.seat }, repo: body.repo, category: itemCategory(about(request).record, 'concept') });
       job.written = written.items.map((x) => x.id);
+      markProposalWritten(dir, f, body.job, job.written);
+      // Only the owner is told where on this machine it went.
+      if (person?.role !== 'owner') delete written.dir;
       return written;
     },
 
@@ -1827,9 +1977,11 @@ function createApp({ share, deps }) {
         if (!stagesBetween(project.settings, stage, stage, record).length) throw conflict('This step is skipped by the slice playbook.');
         requireChoices(record, stage);
         return featureJob(request, 'run', stage, async (ctx) => {
-          // As in a run of several stages: answers in own words are priced before anything weighs them.
+          // As in a run of several stages: it waits for people before anything is paid for, and answers in own words
+          // are priced before anything weighs them.
           const priced = await priceOwnFirst(ctx, stage);
           if (!priced.ok) return { ok: false, result: priced, error: priced.error };
+          if (priced.waiting) return { ok: true, result: { ran: priced.ran, stopped: null, waiting: priced.waiting } };
           const entry = await runStage(ctx, stage);
           // New facts change the exported record and spec, as a run of several stages writes them.
           if (entry.ok && (stage === 'facts' || (stage === 'layout' && conceptOf(ctx.record)))) await exportOutputs(ctx, { pictures: false });
@@ -1888,11 +2040,16 @@ function createApp({ share, deps }) {
       if (!record.stage.plan) throw conflict('There are no work orders yet: run the pipeline up to "plan" first.');
       const noFolder = folderProblem(project);
       if (noFolder) throw conflict(noFolder);
-      const problem = orders && orderProblem(record, orders);
-      if (problem) throw problem.unknown ? bad(problem.why) : conflict(problem.why);
+      // A build runs the project's setup and check commands, and lets its agents run them: only once the owner
+      // trusted them on this computer (PL-148). A cloned project's, or ones a pull changed, are shown first.
       const { crew } = request.body;
       const crewWhy = crewProblem(crew);
       if (crewWhy) throw bad(crewWhy);
+      // Agent settings in its folders that a chosen agent would load, too (PL-316).
+      const hold = commandsHold(project, { crew });
+      if (hold) throw commandsRefused(hold, request.params.p, 'build');
+      const problem = orders && orderProblem(record, orders);
+      if (problem) throw problem.unknown ? bad(problem.why) : conflict(problem.why);
       const reply = featureJob(request, 'build', 'build', async (ctx) => {
         await openSpace(ctx); // every build in its own work tree and branch (PL-047)
         const result = await runBuild(ctx, { orders: orders ?? undefined, crew: crew ?? undefined });
@@ -1926,6 +2083,9 @@ function createApp({ share, deps }) {
       const { dir, f, project, record } = about(request);
       const space = readSpace(dir, f);
       const state = verdictState(record);
+      // A work tree with a part removed outside Playout is shown too, so it can be discarded before the next build.
+      const left = space ? null : removedSpace(dir, f);
+      if (left) return { workTree: spaceView(project, left, record.title), ready: false, why: 'Part of its work tree was removed outside Playout.' };
       return { workTree: space ? spaceView(project, space, record.title, { ready: state.finished }) : null, ready: state.finished, why: state.finished ? null : state.label };
     },
 
@@ -1982,7 +2142,8 @@ function createApp({ share, deps }) {
       const problem = !conceptOf(record) && record.stage.decisions && R.templateMissing(project.settings);
       if (problem) throw conflict(problem);
       await exportOutputs(openContext(dir, f, { deps }));
-      return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')) };
+      const stale = ordersOutOfDate(dir, f); // order files it could not write: the export says so (PL-169)
+      return { files: featureFiles(dir, f).filter((file) => file.startsWith('out/')), ...(stale.length ? { ordersOutOfDate: stale } : {}) };
     },
 
     job({ params }) {
@@ -2108,6 +2269,7 @@ function createApp({ share, deps }) {
     ['POST', '/api/projects/:p/kits/:k/trial', 'project.write', 'trialKitRevision'],
     ['GET', '/api/projects/:p/history', 'read', 'settingsHistory'],
     ['PUT', '/api/projects/:p/files/:name', 'project.write', 'writeFile'],
+    ['POST', '/api/projects/:p/trust', 'project.write', 'trustCommands'],
     ['GET', '/api/projects/:p/files/templates/:name', 'project.write', 'readTemplate'],
     ['PUT', '/api/projects/:p/files/templates/:name', 'project.write', 'writeTemplate'],
     ['POST', '/api/projects/:p/setup', 'setup', 'setup'],
@@ -2126,6 +2288,12 @@ function createApp({ share, deps }) {
     ['POST', `${feature}/concepts/:n/undo`, 'run', 'undoConceptChange'],
     ['POST', `${feature}/concepts/:n/backlog`, 'run', 'conceptBacklog'],
     ['POST', `${feature}/concepts/:n/backlog/write`, 'run', 'writeConceptBacklog'],
+    ['GET', `${feature}/backlog-items`, 'read', 'backlogItems'],
+    ['POST', `${feature}/backlog-items`, 'run', 'proposeBacklogItems'],
+    ['POST', `${feature}/backlog-items/edit`, 'run', 'editBacklogItem'],
+    ['POST', `${feature}/backlog-items/discard`, 'run', 'discardBacklogItems'],
+    ['POST', `${feature}/backlog-items/write`, 'run', 'writeBacklogItems'],
+    ['GET', `${feature}/backlog-items/spec`, 'read', 'backlogItemSpec'],
     ['POST', `${feature}/build`, 'build', 'build'],
     ['GET', `${feature}/build/repo`, 'read', 'buildRepo'],
     ['GET', `${feature}/build/work-tree`, 'read', 'workTree'],
@@ -2232,6 +2400,9 @@ function createApp({ share, deps }) {
 
 // ---------- starting ----------
 
+/** What starting did with a swap a killed Playout left halfway (recoverConcepts). */
+const SETTLED = { finished: 'finished it.', 'rolled back': 'put it back as it was.', cleared: 'removed its unfinished files.', stopped: 'marked it stopped.' };
+
 /** Whether the port already answers as Playout. */
 function isPlayout(port) {
   return new Promise((resolve) => {
@@ -2300,6 +2471,16 @@ export async function startServer({ port = 4747, share = false, host, open = fal
     return { url, reused: true, close: async () => {} };
   }
 
+  // PL-209: a concept change, Undo, Make a demo or autopilot swap a killed Playout left halfway is finished or rolled
+  // back first, named by the kind of step it was (PL-407).
+  for (const { dir } of listProjects()) {
+    let settled = [];
+    try { settled = recoverConcepts(dir); } catch { /* a project folder that is gone or unreadable: nothing to put back */ }
+    for (const { feature, n, step, outcome } of settled) {
+      const what = n ? `${stepName(step)} ${step === 'change' ? 'to' : 'of'} concept ${n}` : 'autopilot run';
+      print(`Playout found an interrupted ${what} in ${feature} and ${SETTLED[outcome] ?? `left it as it is: ${outcome}`}`);
+    }
+  }
   if (deps.packages === undefined) registerBuiltInPackages();
   const app = createApp({ share, deps });
   const server = http.createServer(app.handle);

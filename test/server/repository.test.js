@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 import { parseDecision } from '../../src/core/backlog.js';
 import { PROJECT_GITIGNORE, classifyProjectFile, isTrackedProjectFile } from '../../src/core/project-files.js';
-import { applyStage, comment, noteChoice, readyCheck, recordFingerprint } from '../../src/core/record.js';
+import { applyStage, comment, noteChoice, readyCheck, recordFingerprint, scenarios } from '../../src/core/record.js';
 import { prepareKitChange } from '../../src/server/component-kits.js';
 import { runPipeline } from '../../src/server/pipeline.js';
 import { update } from '../../src/server/stage.js';
@@ -382,10 +382,10 @@ test('a refused settings save whose putting back fails too still leaves nothing 
   assert.equal(read(dir, '.playout/PROJECT.md'), 'A third writer.\n', 'the next read does not write the refused draft');
 });
 
-for (const refused of ['b.json', 'audit-log.jsonl']) {
+for (const refused of ['profile/b.json', 'audit-log.jsonl']) {
   test(`a transaction refused because ${refused} changed right after its rename is dropped and what it wrote goes back`, (t) => {
     const dir = repo(t);
-    write(dir, { '.playout/a.json': 'old a\n', '.playout/b.json': 'old b\n' });
+    write(dir, { '.playout/profile/a.json': 'old a\n', '.playout/profile/b.json': 'old b\n' });
     const target = file(dir, `.playout/${refused}`);
     const rename = fs.renameSync;
     let theirs = null;
@@ -393,17 +393,17 @@ for (const refused of ['b.json', 'audit-log.jsonl']) {
       rename(from, to);
       if (!theirs && to === target) { theirs = 'written by someone else\n'; fs.writeFileSync(to, theirs); }
     });
-    assert.throws(() => commitTransaction(dir, { files: [['a.json', 'new a\n'], ['b.json', 'new b\n']], audit: { op: 'note' } }),
+    assert.throws(() => commitTransaction(dir, { files: [['profile/a.json', 'new a\n'], ['profile/b.json', 'new b\n']], audit: { op: 'note' } }),
       (e) => e.status === 409 && e.fields?.reason === 'changed-while-saving');
     t.mock.restoreAll();
     assert.equal(read(dir, `.playout/${refused}`), theirs, 'the newer file stays');
-    assert.equal(read(dir, '.playout/a.json'), 'old a\n', 'the part already written goes back');
-    if (refused !== 'b.json') assert.equal(read(dir, '.playout/b.json'), 'old b\n');
+    assert.equal(read(dir, '.playout/profile/a.json'), 'old a\n', 'the part already written goes back');
+    if (refused !== 'profile/b.json') assert.equal(read(dir, '.playout/profile/b.json'), 'old b\n');
     assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
     readAuditLog(dir);
     readProject(dir);
     assert.equal(read(dir, `.playout/${refused}`), theirs, 'later reads do not write the refused content');
-    assert.equal(read(dir, '.playout/a.json'), 'old a\n');
+    assert.equal(read(dir, '.playout/profile/a.json'), 'old a\n');
   });
 }
 
@@ -994,9 +994,9 @@ test('PL-100: a settings transaction in .playout/ naming a file outside it is dr
   assert.ok(!fs.existsSync(leftover), 'the transaction is dropped');
 });
 
-test('PL-100: a settings save cut short before local.json is written is replayed whole by the next read', (t) => {
+test('PL-100: a settings save cut short before local.json is written is replayed whole by the next read, and only the one staged on this computer', (t) => {
   const dir = repo(t);
-  const far = '/Volumes/Elsewhere/notes'; // a path only this Mac has: kept in local.json
+  const far = path.join(path.parse(dir).root, 'Volumes', 'Elsewhere', 'notes'); // a path only this computer has: kept in local.json
   const localFile = file(dir, '.playout/local.json');
   const draft = prepareSettingsWrite(dir, { base: settingsRevision(dir) });
   const settings = JSON.parse(read(dir, '.playout/playout.json'));
@@ -1013,6 +1013,19 @@ test('PL-100: a settings save cut short before local.json is written is replayed
   assert.deepEqual(JSON.parse(read(dir, '.playout/local.json')).folders, { notes: far }, 'the next read writes local.json');
   assert.ok(read(dir, '.playout/playout.json').includes('"notes"'), 'with the playout.json it goes with');
   assert.equal(fs.readdirSync(localDir(dir)).filter((name) => name.includes('transaction')).length, 0, 'nothing left to replay');
+  // The same kind of save carried in the repository's .playout/ (one that came with a clone, PL-157) never writes
+  // local.json, this computer's folders and commands: it is dropped whole.
+  const local = read(dir, '.playout/local.json');
+  const settingsText = read(dir, '.playout/playout.json');
+  const leftover = path.join(dir, '.playout', '.settings-transaction.json');
+  const theirs = JSON.parse(local);
+  theirs.folders = { notes: path.join(path.parse(dir).root, 'cloned') };
+  fs.writeFileSync(leftover, JSON.stringify({ files: [['playout.json', settingsText.replace('"notes"', '"cloned"')], ['local.json', `${JSON.stringify(theirs, null, 2)}
+`]] }));
+  readProject(dir);
+  assert.equal(read(dir, '.playout/local.json'), local, 'local.json is not written from the repository');
+  assert.equal(read(dir, '.playout/playout.json'), settingsText, 'nor anything else of that transaction');
+  assert.ok(!fs.existsSync(leftover), 'and it is dropped');
 });
 
 test('an outside settings change is logged inside the write lock, once, after another process lets go', async (t) => {
@@ -1468,7 +1481,9 @@ test('PL-101: a UI refactor finds each image current.html shows that is on disk,
   assert.deepEqual(['shots/my%20home.png', 'a/b/c/d/deep.png', 'decisions/chart.png', 'shots/new.avif'].filter((src) => one(src)), [], 'each is on disk');
   // Truly missing, or outside the folder: still named.
   // A link that leads out of the folder is not served (sendItemFile), so it is not there either.
-  fs.symlinkSync(file(dir, 'work/SS-042/shots/other.png'), file(dir, 'work/SS-043/shots/link.png'));
+  try { fs.symlinkSync(file(dir, 'work/SS-042/shots/other.png'), file(dir, 'work/SS-043/shots/link.png')); } catch (error) {
+    if (error.code !== 'EPERM') throw error; // file links need privileges here: link.png is then simply missing
+  }
   write(dir, { 'work/SS-043/.hidden/a.png': 'png' });
   const long = `${'x'.repeat(5000)}.png`;
   for (const [src, name] of [['shots/gone.png', 'shots/gone.png'], ['shots/my%20gone.png', 'shots/my gone.png'], ['../SS-042/shots/other.png', '../SS-042/shots/other.png'],
@@ -1591,6 +1606,56 @@ test('a decision its linked D-NN answers counts as answered through the link\'s 
   assert.equal(readRecord(dir, 'trail-notes').choices['share-report'], undefined);
   assert.equal(notDecided(), true);
   assert.match(shown('D-02').conflict, /stays open: this file is answered in own words/);
+});
+
+// PL-166: who links a D-NN is weighed across the whole project, so a file two features link answers neither.
+function twoLinks(t) {
+  const dir = repo(t);
+  const label = readProject(dir).folders[0].label;
+  const sample = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
+  const { 'share-report': _, ...choices } = sample.choices;
+  delete sample.kitPin;
+  const feature = (id, decision) => ({
+    ...sample, id, choices,
+    stage: { ...sample.stage, decisions: { ...sample.stage.decisions, decisions: sample.stage.decisions.decisions.map((d) => (d.id === 'share-report' ? { ...d, link: { repo: label, item: 'SS-040', decision, authority: 'backlog', options: { A: 'text-copy', B: 'report-link' } } } : d)) } },
+  });
+  const notDecided = (id) => readyCheck(readRecord(dir, id)).find((l) => l.id === 'open').detail.includes('is not decided');
+  const shown = (d) => readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === d);
+  write(dir, { '.playout/features/trail-notes/record.json': feature('trail-notes', 'D-01') });
+  answerItemDecision(dir, undefined, 'SS-040', 'D-01', { base: shown('D-01').revision, choice: 'B', note: 'Only coaches', date: '2026-12-05' });
+  return { dir, label, feature, notDecided, shown };
+}
+
+test('a D-NN two features link answers neither: both Spec gates stay closed and each says the question is linked from more than one decision (PL-166)', (t) => {
+  const { dir, feature, notDecided, shown } = twoLinks(t);
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'].option, 'report-link', 'one link: answered');
+  assert.equal(notDecided('trail-notes'), false);
+
+  // A second feature links the same answered file: neither Spec gate passes, and the file says who links it.
+  write(dir, { '.playout/features/other/record.json': feature('other', 'D-01') });
+  for (const id of ['trail-notes', 'other']) {
+    assert.equal(readRecord(dir, id).choices['share-report'], undefined, `${id}: not answered`);
+    assert.equal(notDecided(id), true, `${id}: the Spec gate stays closed`);
+  }
+  assert.match(shown('D-01').conflict, /^it is linked from "[^"]+" in the feature (trail-notes|other) and "[^"]+" in the feature (trail-notes|other), so more than one copy can be written$/);
+  assert.equal(shown('D-01').option, null);
+  assert.deepEqual(shown('D-01').links.map((l) => l.feature).sort(), ['other', 'trail-notes']);
+
+  // Once only one feature links it again, that one is answered.
+  write(dir, { '.playout/features/other/record.json': feature('other', 'D-02') });
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'].option, 'report-link');
+  assert.equal(readRecord(dir, 'other').choices['share-report'], undefined, 'D-02 is Open');
+});
+
+test('the Note of a D-NN answer travels with the choice into the spec, and stays the file\'s (PL-166)', (t) => {
+  const { dir, label, notDecided } = twoLinks(t);
+  const one = readRecord(dir, 'trail-notes');
+  assert.deepEqual(one.choices['share-report'], { option: 'report-link', by: 'SS-040 D-01', at: '2026-12-05', note: 'Only coaches', from: { repo: label, item: 'SS-040', decision: 'D-01' } });
+  assert.equal(scenarios(one, 1).find((s) => s.id === 'share-report').note, 'Only coaches');
+  assert.equal(notDecided('trail-notes'), false);
+  saveRecord(dir, one);
+  assert.equal(JSON.parse(read(dir, '.playout/features/trail-notes/record.json')).choices['share-report'], undefined, 'the note stays the file\'s');
+  assert.equal(readRecord(dir, 'trail-notes').choices['share-report'].note, 'Only coaches');
 });
 
 test('a new D-NN view is generated whole; after that only its Status and Answer change, by the link\'s letters or the file\'s own (PL-107)', () => {
@@ -1751,7 +1816,8 @@ test('a person links a drafted decision to an Open D-NN of the feature\'s item b
   assert.throws(() => linkDecision(dir, 'trail-notes', 'first-visit', 'mine', who, rev()), (e) => e.status === 400);
   const record = readRecord(dir, 'trail-notes');
   saveRecord(dir, { ...record, choices: { 'first-visit': { option: 'welcome-page', by: 'Lane', at: new Date().toISOString() } } });
-  assert.throws(() => linkDecision(dir, 'trail-notes', 'first-visit', 'D-01', who, rev()), (e) => e.status === 409 && /chosen in Playout already/.test(e.message));
+  // Chosen in Playout already: linked as Playout's answer, the file its read-only view, not refused (PL-172).
+  assert.equal(linkDecision(dir, 'trail-notes', 'first-visit', 'D-01', who, rev()).stage.decisions.decisions.find((d) => d.id === 'first-visit').link.authority, 'record');
   // Unlinked: the decision is the feature's own again, and the file has no link.
   const unlinked = linkDecision(dir, 'trail-notes', 'share-report', null, who, rev());
   assert.equal(unlinked.stage.decisions.decisions.find((d) => d.id === 'share-report').link, undefined);
@@ -1798,4 +1864,173 @@ test('linking or unlinking needs the seat that chooses, and nothing holding the 
   write(dir, { '.playout/features/trail-notes/record.json': { ...record, handoff: { by: 'Lane', at: '2026-12-05T12:00:00Z', version: 1, accepted: null } } });
   assert.throws(() => linkDecision(dir, 'trail-notes', 'share-report', 'D-03', { by: 'Lane', seat: 'product' }, rev()), (e) => e.status === 409 && /the slice is handed off/.test(e.message));
   assert.equal(readRecord(dir, 'trail-notes').stage.decisions.decisions.find((d) => d.id === 'share-report').link, undefined, 'nothing written');
+});
+
+// PL-172: every feature decision can be linked, one added later through a capability too, and a view given back is Open.
+// As capabilities.js decisionFor writes one, cut to what these tests read.
+const option = (id, name) => ({ id, name, then: `${name}.`, cost: { n: 0, lo: 0, hi: 0, basis: 'Nothing to build', size: 'small' }, thin: false, tradeoff: '', evidence: '', footing: 'stated', needs_eng: false, flags: [], states: [], effects: [] });
+const CAPABILITY = {
+  id: 'cap-workout-read', kind: 'system', title: 'Workout read', given: 'Given a person using the app on a supported device', when: 'When the app offers workout read',
+  why: 'Added from an Ask answer.', must: false, options: [option('add', 'Add workout read'), option('keep', 'Keep the current behavior')], proposed: 'add', reason: 'Asked for in Ask',
+};
+const QUESTION = '# D-05: Read workouts?\n\nStatus: Open\n\n## Question\nShould runs come from Health?\n\n## Options\n- A: Add workout read\n- B: Keep the current behavior. Typed by hand.\n- C: Ask each time\n\nRecommendation: A. Less typing.\n\n## Answer\n';
+// The capability as Ask adds it: in `extra.decisions`, chosen ("Added from Ask") unless `chosen` is false.
+function addCapability(dir, { chosen = true, title = CAPABILITY.title } = {}) {
+  const record = readRecord(dir, 'trail-notes');
+  const { [CAPABILITY.id]: _, ...choices } = record.choices;
+  if (chosen) choices[CAPABILITY.id] = { option: 'add', by: 'Lane', at: '2026-12-06T10:00:00.000Z', reason: 'Added from Ask' };
+  return saveRecord(dir, { ...record, extra: { ...record.extra, decisions: [{ ...CAPABILITY, title }] }, choices });
+}
+
+test('PL-172: a decision added through a capability is linked by hand to an Open D-NN, which becomes the view of its answer', (t) => {
+  const { dir, label, draft } = drafting(t);
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  const saved = linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  // Chosen already, so Playout keeps answering it; C maps no option, and stays the file's own letter.
+  assert.deepEqual(saved.extra.decisions[0].link, { repo: label, item: 'SS-040', decision: 'D-05', authority: 'record', options: { A: 'add', B: 'keep', C: null } });
+  const text = read(dir, 'work/SS-040/decisions/D-05.md');
+  assert.ok(text.startsWith('# D-05: Read workouts?\n\nAuthority: record\nStatus: Decided\n\n## Question\nShould runs come from Health?\n\n## Options\n- A: Add workout read\n'), 'marked as the view, its own words kept');
+  assert.deepEqual([parseDecision(text, 'D-05.md').answer.choice, parseDecision(text, 'D-05.md').answer.decided], ['A', '2026-12-06']);
+  const shown = () => readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === 'D-05');
+  assert.deepEqual(shown().links, [{ feature: 'trail-notes', decision: CAPABILITY.id, title: CAPABILITY.title, authority: 'record' }]);
+  assert.deepEqual([shown().authority, shown().conflict, shown().view, shown().own], ['record', null, null, true]);
+  // One question, one decision: no other decision links it now, and a redraw keeps the link.
+  assert.throws(() => linkDecision(dir, 'trail-notes', 'empty-history', 'D-05', who, rev()), (e) => e.status === 409);
+  assert.deepEqual(draft(() => null).extra.decisions[0].link.decision, 'D-05');
+  // A choice changed in Playout is written into the view by the letter its option has.
+  const record = readRecord(dir, 'trail-notes');
+  saveRecord(dir, { ...record, choices: { ...record.choices, [CAPABILITY.id]: { option: 'keep', by: 'Lane', at: '2026-12-06T11:00:00.000Z' } } });
+  assert.equal(parseDecision(read(dir, 'work/SS-040/decisions/D-05.md'), 'D-05.md').answer.choice, 'B');
+});
+
+test('PL-172: unlinking a decision Playout answers gives its D-NN back to the item, Open as it was, and the item waits on it again', (t) => {
+  const { dir, label } = drafting(t);
+  for (const n of ['01', '02', '03', '04']) fs.rmSync(file(dir, `work/SS-040/decisions/D-${n}.md`));
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  const row = (status) => `| [SS-040](work/SS-040/) | Coach charts | Enhancement | Coach | ${status} |`;
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  assert.ok(read(dir, 'BACKLOG.md').includes(row('Queued')), 'its one question answered by the view: the item moved on');
+  const unlinked = linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, rev());
+  assert.equal(unlinked.extra.decisions[0].link, undefined);
+  assert.deepEqual(unlinked.unlinked, [{ decision: CAPABILITY.id, repo: label, item: 'SS-040', file: 'D-05' }]);
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION, 'no longer marked as Playout\'s view, Open, every other line as it was');
+  const shown = readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === 'D-05');
+  assert.deepEqual([shown.authority, shown.writable, shown.conflict, shown.links], ['backlog', true, null, []]);
+  assert.ok(read(dir, 'BACKLOG.md').includes(row('Needs decision')), 'an Open question again: the item waits on it');
+  assert.equal(readRecord(dir, 'trail-notes').choices[CAPABILITY.id].option, 'add', 'the feature keeps its own answer');
+});
+
+test('PL-172: unlinking leaves a view as it is while another decision links it too, a conflict shown where it is', (t) => {
+  const { dir, label } = drafting(t);
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  const view = read(dir, 'work/SS-040/decisions/D-05.md');
+  // Another feature links the same file: a conflict, shown where it is, so the unlink takes only this feature's link.
+  const other = JSON.parse(fs.readFileSync(new URL('../../samples/trail-notes/record.json', import.meta.url), 'utf8'));
+  other.id = 'other';
+  other.stage.decisions.decisions[0].link = { repo: label, item: 'SS-040', decision: 'D-05', authority: 'record' };
+  write(dir, { '.playout/features/other/record.json': other });
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, rev());
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), view);
+});
+
+test('PL-172: Decide links a decision added later on its own where the drafted ones would be, and never a close title or a chosen one', (t) => {
+  const { dir, label, draft } = drafting(t);
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  // Chosen (as Ask adds a capability): left as it is. A close title: left for the person to confirm in the chooser.
+  addCapability(dir, { title: 'Read workouts?' });
+  assert.equal(draft(() => null).extra.decisions[0].link, undefined, 'chosen already');
+  addCapability(dir, { chosen: false });
+  assert.equal(draft(() => null).extra.decisions[0].link, undefined, 'a close title is suggested, never linked silently');
+  addCapability(dir, { chosen: false, title: 'Read workouts?' });
+  const saved = draft(() => null);
+  assert.deepEqual(saved.extra.decisions[0].link, { repo: label, item: 'SS-040', decision: 'D-05', authority: 'backlog', options: { A: 'add', B: 'keep' } });
+  const logged = read(dir, '.playout/features/trail-notes/log.jsonl').trim().split('\n').map((l) => JSON.parse(l)).findLast((l) => l.op === 'stage');
+  assert.ok(logged.args.linked.some((l) => l.decision === CAPABILITY.id && l.file === 'D-05'));
+});
+
+test('PL-172: a question file with a byte order mark and CRLF endings keeps both as the view, and is given back byte for byte', (t) => {
+  const { dir } = drafting(t);
+  for (const n of ['01', '02', '03', '04']) fs.rmSync(file(dir, `work/SS-040/decisions/D-${n}.md`));
+  const asWritten = `﻿${QUESTION.replace(/\n/g, '\r\n')}`;
+  write(dir, { 'work/SS-040/decisions/D-05.md': asWritten });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  const view = read(dir, 'work/SS-040/decisions/D-05.md');
+  assert.ok(view.startsWith('﻿# D-05: Read workouts?\r\n\r\nAuthority: record\r\nStatus: Decided\r\n'), JSON.stringify(view.slice(0, 80)));
+  const shown = readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === 'D-05');
+  assert.deepEqual([shown.authority, shown.conflict, shown.view, shown.own], ['record', null, null, true], 'Playout\'s own write, nothing to explain');
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, rev());
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), asWritten, 'the mark, the answer and nothing else go');
+});
+
+test('PL-172: a link or unlink whose record is saved but whose log line is not keeps the question file as the record says', (t) => {
+  const { dir } = drafting(t);
+  for (const n of ['01', '02', '03', '04']) fs.rmSync(file(dir, `work/SS-040/decisions/D-${n}.md`));
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  // The log cannot take the line (a folder where it should be), after record.json is written.
+  const log = file(dir, '.playout/features/trail-notes/log.jsonl');
+  fs.rmSync(log, { force: true, recursive: true });
+  fs.mkdirSync(log);
+  assert.throws(() => linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev()));
+  assert.equal(readRecord(dir, 'trail-notes').extra.decisions[0].link?.authority, 'record', 'the record was saved');
+  // Its answer goes in with the next save (the views are written after the log line), but it is the view already.
+  assert.match(read(dir, 'work/SS-040/decisions/D-05.md'), /^Authority: record\nStatus: /m, 'so the file stays its view');
+  assert.throws(() => linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, rev()));
+  assert.equal(readRecord(dir, 'trail-notes').extra.decisions[0].link, undefined, 'the unlink was saved');
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION, 'so the file is the item\'s again');
+});
+
+test('PL-172: an unlink whose record cannot be saved puts back the question file and its item\'s status', { skip: process.getuid?.() === 0 && 'root writes anywhere' }, (t) => {
+  const { dir } = drafting(t);
+  for (const n of ['01', '02', '03', '04']) fs.rmSync(file(dir, `work/SS-040/decisions/D-${n}.md`));
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  const view = read(dir, 'work/SS-040/decisions/D-05.md');
+  const backlog = read(dir, 'BACKLOG.md');
+  assert.match(backlog, /\| Coach \| Queued \|/);
+  // record.json cannot be replaced: read-only (Windows refuses the rename) in a folder nobody can write (elsewhere).
+  const folder = file(dir, '.playout/features/trail-notes');
+  const base = rev();
+  fs.chmodSync(path.join(folder, 'record.json'), 0o444);
+  fs.chmodSync(folder, 0o555);
+  try {
+    assert.throws(() => linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, base));
+  } finally {
+    fs.chmodSync(folder, 0o755);
+    fs.chmodSync(path.join(folder, 'record.json'), 0o644);
+  }
+  assert.equal(readRecord(dir, 'trail-notes').extra.decisions[0].link?.decision, 'D-05', 'still linked');
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), view, 'the view as it was');
+  assert.equal(read(dir, 'BACKLOG.md'), backlog, 'and its item still waiting to be picked up');
+});
+
+test('PL-172: linking a decision Playout answers to another question gives the first one back to its item', (t) => {
+  const { dir } = drafting(t);
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION, 'work/SS-040/decisions/D-06.md': QUESTION.replace('D-05', 'D-06') });
+  addCapability(dir);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  const moved = linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-06', who, rev());
+  assert.equal(moved.extra.decisions[0].link.decision, 'D-06');
+  assert.match(read(dir, 'work/SS-040/decisions/D-06.md'), /^Authority: record\nStatus: Decided$/m);
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION, 'no file says it is a view nobody writes');
 });

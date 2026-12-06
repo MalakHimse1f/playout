@@ -119,8 +119,8 @@ export function setupBox(ctx, { focus = null, hints: lines = EXAMPLES, placehold
       const reply = await api.setup(project, { said, ...(examples.length ? { examples } : {}), ...(agent ? { agent } : {}), ...(focus ? { focus } : {}) });
       remember({ id: jobId(reply), said, marks: {} });
     } catch (error) {
-      const busy = error instanceof ApiError && error.refused && /Job (\w+) \(setup\)/.exec(error.message);
-      if (busy) remember({ id: busy[1], said: '', marks: {} });
+      const busy = error instanceof ApiError && error.refused && error.body?.job?.kind === 'setup' ? error.body.job.id : null;
+      if (typeof busy === 'string') remember({ id: busy, said: '', marks: {} });
       else failure = { text: error.message };
     }
     sending = false;

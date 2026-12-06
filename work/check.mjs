@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CATEGORIES, HEADER_KEYS, LEGACY_STATUSES, SHARED_STATUSES, headerLinesOf, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
+import { CATEGORIES, HEADER_KEYS, LEGACY_STATUSES, SHARED_STATUSES, formatRules, headerLinesOf, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
 
 const work = path.dirname(fileURLToPath(import.meta.url));
 const backlog = fs.readFileSync(path.join(work, '..', 'BACKLOG.md'), 'utf8');
@@ -28,14 +28,17 @@ const types = new Map([
 let statuses = [...new Set([...LEGACY_STATUSES, ...SHARED_STATUSES])];
 let finished = ['Done', 'Installed', 'Deployed'];
 let customAnswers = false;
-const areas = ['Research', 'Decide', 'Scope', 'Layout', 'Spec', 'Backlog', 'Outcomes', 'Concept', 'Settings', 'General'];
 // With a Category column, every item.md carries the header lines (section 2) and rows run in category order.
 let categorized = false;
 const blocksOf = new Map();
 // The ID prefix belongs to the repository (section 2): Playout's own, or the one its first row uses.
 let idPattern = /^PL-\d{3}$/;
 const imagePattern = /^[\w.-]+\.(?:avif|gif|jpe?g|png|webp)$/i;
-const forbiddenHeading = /\b(?:Plan|Steps)\b/i;
+// The words no heading uses, as "How this works" declares them (PL-206), so Playout's writers keep to the same rule.
+const declaredWords = formatRules(backlog).forbiddenHeadings;
+const forbiddenWords = declaredWords.length ? declaredWords : ['Plan', 'Steps'];
+const escapeWord = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const forbiddenHeading = new RegExp('\\b(?:' + forbiddenWords.map(escapeWord).join('|') + ')\\b', 'i');
 const fence = String.fromCharCode(96).repeat(3);
 const emDash = /\u2014|&mdash;|&#8212;|&#x2014;/i;
 
@@ -54,7 +57,7 @@ function checkText(content, label, html = false) {
   if (emDash.test(content)) errors.push(label + ': contains an em dash');
   const headings = html ? /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi : /^#{1,6}\s+(.+)$/gm;
   if ([...content.matchAll(headings)].some(([, heading]) => forbiddenHeading.test(heading))) {
-    errors.push(label + ': contains a Plan or Steps heading');
+    errors.push(label + ': contains a ' + forbiddenWords.join(' or ') + ' heading');
   }
 }
 
@@ -238,7 +241,7 @@ if (parsed.header >= 0 && tableLines !== rowLines + 2) errors.push('BACKLOG.md: 
 const ids = new Set();
 let rank = 0, finishedSeen = null;
 for (const row of parsed.rows) {
-  const { id, title, type, area, status, category } = row;
+  const { id, title, type, status, category } = row;
   if (!id || !idPattern.test(id) || row.problems.some((p) => p.startsWith('row has'))) {
     errors.push('BACKLOG.md: invalid item row: ' + Object.values(row.cells).join(' | '));
     continue;
@@ -246,7 +249,6 @@ for (const row of parsed.rows) {
   if (ids.has(id)) errors.push(id + ': listed twice');
   ids.add(id);
   if (!title) errors.push(id + ': missing title');
-  if (!areas.includes(area)) errors.push(id + ': invalid area ' + area);
   if (!statuses.includes(status)) errors.push(id + ': invalid status ' + status);
   // Finished rows stay at the bottom (section 4); above them, rows run in category order (section 2).
   if (finished.includes(status)) finishedSeen ??= id;

@@ -25,7 +25,7 @@ const script = {
   scout: { markdown: '## Competitors\n\nYNAB.', sources: [], questions: [] },
   concepts: { assumptions: [], concepts: [concept('Runway'), concept('Daybook')] },
   draw: { screens: [{ id: 'ledger', html: '<html><head></head><body><h1 data-el="balance-today">$1,240.00</h1></body></html>' }], spec: '## Ledger\n\n### balance-today\nEnding balance today, $1,240.00.' },
-  backlog: { items: [{ title: 'See the daily ledger with balances', screens: ['ledger'], elements: ['balance-today'], behavior: 'A person sees today\'s balance.', ui: 'The Ledger screen.', scenarios: [scenario] }] },
+  backlog: { items: [{ title: 'See the daily ledger with balances', screens: ['ledger'], elements: ['balance-today'], behavior: 'A person sees today\'s balance.', ui: 'The Ledger screen.', scenarios: [scenario], size: '1 day' }] },
 };
 
 /** os.homedir() for the test: a temp folder, so ~/Projects is one of the test's own. */
@@ -84,7 +84,7 @@ test('PL-215: a folderless project is shown ~/Projects/<slug> before writing, an
   assert.deepEqual(backlog.rows.map((r) => [r.id, r.status]), [[wrote.json.items[0].id, 'Queued']]);
   const item = fs.readFileSync(path.join(proposed, 'work', wrote.json.items[0].id, 'item.md'), 'utf8');
   assert.deepEqual(missingForm('Enhancement', item, ['item.md', 'wireframe.html']), []);
-  assert.ok(!item.includes(playoutHome()) && !item.includes('..'), 'no path of this machine goes into the repository');
+  assert.ok(!item.includes(playoutHome()) && !item.replace(/\]\(\.\.\/\.\.\/docs\/[^)]+\)/g, '').includes('..'), 'no path of this machine goes into the repository, only links to the spec copy beside it');
   // A place to work: the concept's spec and screens are copied into the folder, and the item names them there.
   const specLine = item.match(/From the concept Runway, spec `([^`]+)`/);
   assert.ok(specLine, item);

@@ -23,7 +23,7 @@ Hardware frames drawn to scale: iPhone 17, iPhone Duo, iPad 11-inch, Pixel 11 Pr
 
 The root element is `.dv`. Its width and height are in em, so the caller scales a frame with `font-size` on it or on any ancestor. **1 em = 19.65 pt** (dp on Android, CSS px on the web and Windows). At `font-size: 19.65px` one point is one CSS pixel.
 
-The stylesheet reads `--bd --hair --f1 --f2 --t2 --t3 --spring --spring-d --glide --glide-d --sans --mono` from the page and falls back to the same values when they are missing.
+The stylesheet reads `--bd --hair --f1 --f2 --t2 --t3 --spring --spring-d --glide --glide-d --sans --mono` from the page and falls back to the same values when they are missing. Set `--dv-status` on the frame or an ancestor to draw the status bar and home indicator in that color (white on a dark app); they are black without it, and where the status bar sits on the desk behind an iPad window.
 
 ## API
 

@@ -177,7 +177,9 @@ export function routingFor(settings, stage) {
 /*
  * A job as the store keeps it:
  * { id, kind, state: 'running'|'done'|'failed'|'stopped', stage, plan: [stage], stages: { [stage]: 'waiting'|'running'|'done'|'failed' },
- *   line, lines: [last 40 lines], started, ended, entries: [RunEntry], tokens, error, provider, model, effort, request }
+ *   line, lines: [last 40 lines], started, ended, entries: [RunEntry], tokens, error, request,
+ *   provider, model, effort: the agent the job last said it started, else null (PL-239),
+ *   waiting?: { stage, reason, why } }
  */
 function newJob(id, request, settings, record) {
   const plan = request.stage ? [request.stage] : stagesBetween(settings, request.from, request.to, record);
@@ -185,7 +187,7 @@ function newJob(id, request, settings, record) {
     id, kind: 'run', state: 'running', stage: plan[0], plan,
     stages: Object.fromEntries(plan.map((s, i) => [s, i === 0 ? 'running' : 'waiting'])),
     line: 'Starting', lines: [], started: new Date().toISOString(), ended: null, entries: [], tokens: null, error: null,
-    ...routingFor(settings, plan[0]), request,
+    provider: null, model: null, effort: null, request, // the agent is the one the job says it started (PL-239), never a guess
   };
 }
 
@@ -204,9 +206,9 @@ function metJob(data, request, settings, record) {
 
 /**
  * Folds one job event, or a whole job (a GET /api/jobs/:id reply, one of a feature reply's `jobs`, or its replay on
- * the event stream), into the job the store holds.
+ * the event stream), into the job the store holds. Exported for tests.
  */
-function trackJob(job, data, settings, record = state.feature?.record) {
+export function trackJob(job, data, settings, record = state.feature?.record) {
   const same = Boolean(job) && !(data.id && job.id && data.id !== job.id);
   if (Array.isArray(data.events)) {
     if (same && job.state !== 'running' && data.state === 'running') return job; // an answer that was overtaken
@@ -218,13 +220,19 @@ function trackJob(job, data, settings, record = state.feature?.record) {
   } else if (!same) job = metJob(data, data.request, settings, record);
   const next = { ...job, stages: { ...job.stages } };
   if (data.kind) next.kind = data.kind;
+  // What a run waits for people for (PL-370): told by its note, and kept in the result of a whole job. The stage it
+  // waits before does not run in this job, so it is never running, nor done when the job moves on or ends (PL-373).
+  if (data.waiting ?? data.result?.waiting) next.waiting = data.waiting ?? data.result.waiting;
+  const waited = next.waiting?.stage;
+  if (waited && next.stages[waited] === 'running') next.stages[waited] = 'waiting';
   if (data.stage && data.stage !== next.stage) {
-    if (next.stages[next.stage] === 'running') next.stages[next.stage] = 'done';
+    // Moving on is not an end: a stage that ran says so in its own end entry, and one left without it (the stage asked
+    // for, while Ground runs again first) has not run yet (PL-373).
+    if (next.stages[next.stage] === 'running') next.stages[next.stage] = 'waiting';
     next.stage = data.stage;
     if (!next.plan.includes(data.stage)) next.plan = [...next.plan, data.stage];
-    Object.assign(next, routingFor(settings, data.stage));
   }
-  if (data.stage && next.state === 'running' && next.stages[data.stage] !== 'done') next.stages[data.stage] = 'running';
+  if (data.stage && data.stage !== waited && next.state === 'running' && next.stages[data.stage] !== 'done') next.stages[data.stage] = 'running';
   const text = lastLine(data.text);
   // A stage says which route it runs on when it starts: "claude sonnet medium".
   const route = (data.type === 'status' || data.type === 'stage-start') && /^([a-z][\w-]*)(?: (\S*))?(?: (low|medium|high|max|xhigh|minimal))?$/.exec(text);
@@ -234,18 +242,24 @@ function trackJob(job, data, settings, record = state.feature?.record) {
     next.line = text;
     next.lines = [...job.lines, text].slice(-40);
   }
+  // The agent the job has just started, or runs on now, as the server keeps it (PL-239).
+  if (data.runsOn?.provider) Object.assign(next, { provider: data.runsOn.provider, model: data.runsOn.model ?? null, effort: data.runsOn.effort ?? null });
   if (data.entry) {
     next.entries = [...job.entries, data.entry];
     next.tokens = tokensOf(next.entries);
     if (data.entry.stage) next.stages[data.entry.stage] = data.entry.ok === false ? 'failed' : 'done';
-    if (data.entry.provider) Object.assign(next, { provider: data.entry.provider, model: data.entry.model, effort: data.entry.effort });
+    // A stage that ended names its agent only when the job has not said one: with several agents at work, the one that
+    // ended is not the one the job started last, which the server's list names (PL-239).
+    if (data.entry.provider && !next.provider) Object.assign(next, { provider: data.entry.provider, model: data.entry.model ?? null, effort: data.entry.effort ?? null });
     if (data.entry.ok === false && data.entry.errors?.length) next.error = data.entry.errors.at(-1);
   }
   if (data.state && data.state !== next.state) {
     next.state = data.state;
     if (data.state !== 'running') {
       next.ended = data.ended ?? new Date().toISOString();
-      if (data.state === 'done') for (const s of next.plan) if (next.stages[s] !== 'failed') next.stages[s] = 'done';
+      // Only the stage it was in when it ended is done by the ending: each earlier stage it ran said so as it ended, and a
+      // stage it never reached (waited before, skipped) stays as it was (PL-373).
+      if (data.state === 'done' && next.stages[next.stage] === 'running') next.stages[next.stage] = 'done';
       if (data.state === 'failed' && next.stages[next.stage] === 'running') next.stages[next.stage] = 'failed';
       if (data.state === 'stopped' && next.stages[next.stage] === 'running') next.stages[next.stage] = 'waiting';
     }
@@ -378,12 +392,16 @@ function listen(project, feature) {
     },
     job: (data) => {
       if (!project) return; // home hears every project's jobs, and shows none
-      const f = state.feature;
-      if (data.feature && f && data.feature !== f.id) return;
-      const was = state.job;
-      const job = trackJob(was, data, settingsOf(state));
-      keepPlace(() => set({ job }));
-      if (was?.state === 'running' && job.state !== 'running') liveRefresh('feature');
+      // Worked out as it is applied: keepPlace waits for a word being composed, and each update heard meanwhile builds
+      // on the one before it.
+      keepPlace(() => {
+        const f = state.feature;
+        if (data.feature && f && data.feature !== f.id) return;
+        const was = state.job;
+        const job = trackJob(was, data, settingsOf(state));
+        set({ job });
+        if (was?.state === 'running' && job.state !== 'running') liveRefresh('feature');
+      });
     },
     activity: (data) => set({ activity: merge(state.activity, data) }), // every agent job, for the top bar (PL-216)
     presence: (data) => {
@@ -518,7 +536,7 @@ export const actions = {
       useDeviceKits(reply.deviceKits);
       const running = reply.jobs?.[0]; // one job per feature runs at a time
       set((s) => ({
-        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), revision: reply.revision, log: reply.log ?? [], files: reply.files ?? [], prototypeRevision: reply.prototypeRevision, autopilot: reply.autopilot ?? null, refactor: reply.refactor ?? null, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
+        feature: { id: featureId, record: reply.record, fingerprint: reply.fingerprint ?? R.recordFingerprint(reply.record), revision: reply.revision, log: reply.log ?? [], files: reply.files ?? [], ordersOutOfDate: reply.ordersOutOfDate ?? [], prototypeRevision: reply.prototypeRevision, autopilot: reply.autopilot ?? null, refactor: reply.refactor ?? null, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem },
         view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }),
         errors: { ...s.errors, feature: null },
         // A job heard of while this was loading came from the project's stream, so it is not this feature's.
@@ -573,7 +591,7 @@ export const actions = {
         }
         if (!changed('feature', reply) && live) return;
         useDeviceKits(reply.deviceKits);
-        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, revision: reply.revision, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, prototypeRevision: reply.prototypeRevision, autopilot: reply.autopilot ?? null, refactor: reply.refactor ?? null, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
+        set((s) => ({ feature: { ...s.feature, record: reply.record, fingerprint, revision: reply.revision, log: reply.log ?? s.feature.log, files: reply.files ?? s.feature.files, ordersOutOfDate: reply.ordersOutOfDate ?? [], prototypeRevision: reply.prototypeRevision, autopilot: reply.autopilot ?? null, refactor: reply.refactor ?? null, componentKit: reply.componentKit, deviceKits: reply.deviceKits, surfaceKits: reply.surfaceKits, layoutComponents: reply.layoutComponents, kitProblem: reply.kitProblem }, view: derive(reply.record, { ...settingsOf(s), layoutComponents: reply.layoutComponents, surfaceKits: reply.surfaceKits }) }));
         if (live && fromElsewhere(by)) updatedNote(by);
       };
       if (live) whenCalm(`feature-reply:${p}/${f}`, () => keepPlace(apply), since);

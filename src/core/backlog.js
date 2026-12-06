@@ -88,15 +88,7 @@ const listed = (words) => words.split(/,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+/).
  * customAnswers: boolean }. Only these lines are read; the rest of the prose is for people.
  */
 export function declarationsOf(text) {
-  const lines = linesOf(text).map((l) => l.text);
-  const head = lines.findIndex((l) => /^#{1,6}\s+How this works\s*$/i.test(l));
-  const section = [];
-  if (head >= 0) {
-    for (const line of lines.slice(head + 1)) {
-      if (/^#{1,6}\s/.test(line) || line.trimStart().startsWith('|')) break;
-      section.push(line);
-    }
-  }
+  const section = howThisWorks(text);
   let statuses = null, finished = null, customAnswers = false;
   // Each declaration is the first sentence of its line; more prose may follow it on the same line.
   for (const line of section) {
@@ -107,6 +99,41 @@ export function declarationsOf(text) {
     if (/^\s*[-*]\s+Custom answers: Choice Other with Own answer(?:\.|\s*$)/.test(line)) customAnswers = true;
   }
   return { statuses, finished, customAnswers };
+}
+
+/** The list lines of "How this works", up to the next heading or the table. */
+function howThisWorks(text) {
+  const lines = linesOf(text).map((l) => l.text);
+  const head = lines.findIndex((l) => /^#{1,6}\s+How this works\s*$/i.test(l));
+  const section = [];
+  if (head >= 0) {
+    for (const line of lines.slice(head + 1)) {
+      if (/^#{1,6}\s/.test(line) || line.trimStart().startsWith('|')) break;
+      section.push(line);
+    }
+  }
+  return section;
+}
+
+/**
+ * The format rules a writer keeps to, as this backlog's "How this works" declares them (section 4): today only the
+ * words no heading may use. `{ forbiddenHeadings: string[] }`, empty when the backlog declares none.
+ */
+export function formatRules(text) {
+  let forbiddenHeadings = [];
+  for (const line of howThisWorks(text ?? '')) {
+    // PL-206: "- No heading uses the words Plan or Steps." One sentence, its words listed as statuses are.
+    const words = /^\s*[-*]\s+No heading uses the words? ([^.]+?)(?:\.(?:\s|$)|\s*$)/.exec(line);
+    if (words) forbiddenHeadings = listed(words[1].replace(/["“”`]/g, ''));
+  }
+  return { forbiddenHeadings };
+}
+
+/** The forbidden words markdown `text` uses in a heading (whole words, any case), each once, in the rules' order. */
+export function forbiddenHeadingWords(text, rules) {
+  const headings = [...String(text ?? '').matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1]);
+  const word = (w) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu');
+  return (rules?.forbiddenHeadings ?? []).filter((w) => headings.some((h) => word(w).test(h)));
 }
 
 /**
@@ -622,6 +649,24 @@ export function decisionAuthority(decision, links = []) {
   return { authority, writable: !conflict && authority === 'backlog' && decision.outcome === 'open', conflict, option };
 }
 
+/**
+ * A decision file marked as Playout's read-only view (`on`), or no longer marked (PL-172): the `Authority: record`
+ * line goes in on its own line right above the Status line, or every such line above the first section goes. Nothing
+ * else changes; a file that already says what is asked comes back as it is.
+ */
+export function markView(text, on) {
+  const lines = linesOf(text);
+  const first = lines.findIndex((l) => /^## /.test(l.text));
+  const head = first < 0 ? lines : lines.slice(0, first);
+  const marks = head.filter((l) => /^Authority: record[ \t]*$/.test(l.text));
+  if (on) {
+    const status = head.find((l) => /^status:/i.test(l.text));
+    if (marks.length || !status) return text;
+    return `${text.slice(0, status.start)}Authority: record${status.eol || '\n'}${text.slice(status.start)}`;
+  }
+  return marks.reduceRight((out, l) => out.slice(0, l.start) + out.slice(l.end + l.eol.length), text);
+}
+
 // Words compared without case, punctuation or spacing: "Weekly first?" is "weekly first".
 const plain = (text) => String(text ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
@@ -640,6 +685,25 @@ export function askedAgain(decision, item, files) {
   const title = plain(decision.title);
   const same = title ? files.filter((f) => plain(f.title) === title || plain(f.question) === title) : [];
   return same.length === 1 ? same[0] : null;
+}
+
+/**
+ * The one file whose title or question is close to a decision's title, to suggest it in the link chooser (PL-172),
+ * or null. Never linked on its own: a close title can be another question, so the person confirms. Close means at
+ * least two words in common, and at least two thirds of the shorter side's words, once case, punctuation, words of
+ * under three letters and a plural "s" go; the file closest by that share wins, and a tie is no suggestion.
+ */
+export function similarQuestion(decision, files) {
+  const words = (text) => new Set(plain(text).split(' ').filter((w) => w.length > 2).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
+  const mine = words(decision?.title);
+  if (mine.size < 2) return null;
+  const share = (text) => {
+    const theirs = words(text);
+    const common = [...mine].filter((w) => theirs.has(w)).length;
+    return common >= 2 ? common / Math.min(mine.size, theirs.size) : 0;
+  };
+  const scored = files.map((f) => ({ f, s: Math.max(share(f.title), share(f.question)) })).filter((x) => x.s >= 2 / 3).sort((a, b) => b.s - a.s);
+  return scored.length && (scored.length === 1 || scored[0].s > scored[1].s) ? scored[0].f : null;
 }
 
 /**

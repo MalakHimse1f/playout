@@ -55,13 +55,14 @@ export function featureTargetIds(record, project, effectsFn) {
 }
 
 /**
- * PL-117: a plain note when the feature's own list keeps a facts answer about targets from changing them, else null.
- * ponytail: the feature's own list keeps winning. Applying the answer on top would lock the Platforms fact's device
- * picker, its only answer control, so a device left out by the answer could never be switched back on.
+ * PL-117: a plain note when the feature's own list keeps fact `factId`'s answer about targets from changing them,
+ * else null. PL-171: it names only that fact's own answer, so each fact card quotes its own and never another's.
+ * ponytail: the feature's own list keeps winning. Applying the answer on top would lock the device switches, so a
+ * device left out by the answer could never be switched back on.
  */
-export function targetsAnswerNote(record, project, effectsFn) {
+export function targetsAnswerNote(record, project, effectsFn, factId) {
   if (!Array.isArray(record?.targets) || !record.targets.length) return null;
-  const effect = effectsFn?.(record).filter((e) => e.t === 'targets').at(-1);
+  const effect = effectsFn?.(record).filter((e) => e.t === 'targets' && e.source?.kind === 'fact' && e.source.id === factId).at(-1);
   if (!effect) return null;
   const answered = projectTargets(project).map((t) => t.id).filter((id) => effect.keep.includes(id));
   if (!answered.length || answered.join() === featureTargetIds(record, project, effectsFn).join()) return null;

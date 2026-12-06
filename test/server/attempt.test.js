@@ -33,6 +33,7 @@ function setup(t, { script } = {}) {
     sample: path.join(root, 'sample'),
     out: path.join(root, 'run'),
     config: path.join(root, 'config.json'),
+    trust: true, // the owner looked at the sample's command and trusts it (PL-148)
     deps: { runAgent: agent.runAgent, sheets: fakeSheets() },
   };
   const read = (name) => fs.readFileSync(path.join(options.out, name), 'utf8');

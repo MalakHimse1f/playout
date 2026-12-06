@@ -8,6 +8,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
+import { activityRow } from '../../src/server/activity.js';
 import { headline, rowWords, stopRoute, unseen } from '../../src/web/js/activity-model.js';
 import { findBrowser } from '../../src/server/raster.js';
 import { tempDir, write } from '../server/helpers.js';
@@ -168,7 +169,8 @@ async function inBrowser(t, width, height, script) {
         window.__state.job.started = window.__state.activity[0].started = window.__state.activity[1].started = new Date(Date.now() - 185000).toISOString();
       </script>
       <script type="module">
-        import { activityButton } from ${JSON.stringify(modules())};
+        import { activityButton, openActivity } from ${JSON.stringify(modules())};
+        window.__activity = { activityButton, openActivity };
         import { installSegmentedControls } from ${JSON.stringify(segmented())};
         const settle = (ms = 300) => new Promise((resolve) => { setTimeout(resolve, ms); });
         const hit = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); };
@@ -343,3 +345,226 @@ test('the control\'s name holds still while its time ticks, so a screen reader d
   assert.equal(out.after.title, out.before.title, 'nor does its tooltip');
   assert.match(out.before.label, /^Agent activity: [^,;]+; 2 working$/);
 });
+
+// ---------- PL-238: the control says whether its panel is open ----------
+
+test('a screen reader hears the panel state: opened with the keyboard it reports expanded, after Escape collapsed', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, 900, `async ({ settle }) => {
+    const btn = document.querySelector('.act-btn');
+    const state = () => ({
+      expanded: btn.getAttribute('aria-expanded'),
+      controls: btn.getAttribute('aria-controls'),
+      panel: Boolean(document.querySelector('.act-pop:not(.out)')),
+      points: Boolean(btn.getAttribute('aria-controls')) && document.getElementById(btn.getAttribute('aria-controls')) === document.querySelector('.act-pop:not(.out)'),
+    });
+    const closed = state();
+    btn.focus();
+    btn.click(); // Enter or Space on a focused button is its click
+    await settle();
+    const opened = state();
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    return { closed, opened, escaped: state(), focus: document.activeElement === btn };
+  }`);
+  assert.deepEqual(out.closed, { expanded: 'false', controls: null, panel: false, points: false }, 'closed: collapsed');
+  assert.deepEqual(out.opened, { expanded: 'true', controls: out.opened.controls, panel: true, points: true }, 'open: expanded, and it names the panel it controls');
+  assert.deepEqual(out.escaped, { expanded: 'false', controls: null, panel: false, points: false }, 'after Escape: collapsed');
+  assert.ok(out.focus, 'Escape puts the focus back on the control');
+});
+
+test('the state follows every way the panel opens and closes: the control again, a click outside, a link elsewhere, a new bar', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, 900, `async ({ settle }) => {
+    let btn = document.querySelector('.act-btn');
+    const expanded = () => btn.getAttribute('aria-expanded');
+    const open = () => Boolean(document.querySelector('.act-pop:not(.out)'));
+    const seen = {};
+    btn.click(); await settle();
+    seen.clicked = [expanded(), open()];
+    btn.click(); await settle();
+    seen.clickedAgain = [expanded(), open()];
+    btn.click(); await settle();
+    document.querySelector('.shell').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    await settle();
+    seen.outside = [expanded(), open()];
+    // A "Show in Agent activity" link elsewhere on the page opens the panel through openActivity.
+    const link = document.querySelector('.shell').appendChild(Object.assign(document.createElement('a'), { href: '#', textContent: 'Show in Agent activity' }));
+    window.__activity.openActivity(link); await settle();
+    seen.link = [expanded(), open()];
+    btn.click(); await settle();
+    seen.linkThenControl = [expanded(), open()];
+    btn.click(); await settle();
+    // A new page's bar comes in while the panel is open: its control says open too.
+    const tools = document.querySelector('po-tools');
+    tools.replaceChildren(window.__activity.activityButton([]));
+    btn = tools.querySelector('.act-btn');
+    await settle();
+    seen.newBar = [expanded(), open()];
+    btn.click(); await settle();
+    seen.newBarClicked = [expanded(), open()];
+    return seen;
+  }`);
+  assert.deepEqual(out.clicked, ['true', true]);
+  assert.deepEqual(out.clickedAgain, ['false', false], 'the control again closes it');
+  assert.deepEqual(out.outside, ['false', false], 'a click outside closes it');
+  assert.deepEqual(out.link, ['true', true], 'opened from a link elsewhere, the control reports expanded');
+  assert.deepEqual(out.linkThenControl, ['false', false], 'and the control then closes it');
+  assert.deepEqual(out.newBar, ['true', true], 'a new bar\'s control knows the panel is open');
+  assert.deepEqual(out.newBarClicked, ['false', false]);
+});
+
+test('on a phone the sheet is the panel: the control reports expanded while the sheet is up, collapsed after Escape', { skip }, async (t) => {
+  const out = await inBrowser(t, 360, 800, `async ({ settle }) => {
+    const btn = document.querySelector('.act-btn');
+    btn.focus();
+    btn.click(); await settle();
+    const sheet = document.querySelector('.act-pop:not(.out)');
+    // The sheet's own box, not its opening animation's: along the bottom, the full width.
+    const opened = { expanded: btn.getAttribute('aria-expanded'), sheet: Boolean(sheet) && getComputedStyle(sheet).bottom === '0px' && sheet.offsetWidth === innerWidth, points: document.getElementById(btn.getAttribute('aria-controls')) === sheet };
+    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await settle();
+    return { opened, escaped: btn.getAttribute('aria-expanded'), gone: !document.querySelector('.act-pop:not(.out)') };
+  }`);
+  assert.deepEqual(out.opened, { expanded: 'true', sheet: true, points: true }, 'the sheet is up along the bottom, and the control says so');
+  assert.equal(out.escaped, 'false');
+  assert.ok(out.gone);
+});
+
+test('a press on the control closes the panel whichever control or link opened it: the press outside does not leave the click to open it again', { skip }, async (t) => {
+  const out = await inBrowser(t, 1440, 900, `async ({ settle }) => {
+    let btn = document.querySelector('.act-btn');
+    const open = () => Boolean(document.querySelector('.act-pop:not(.out)'));
+    // A mouse or a finger: the press comes first, then the click (a keyboard's click has no press and detail 0).
+    const press = async () => {
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+      btn.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      await settle();
+    };
+    const seen = {};
+    await press();
+    seen.opened = [btn.getAttribute('aria-expanded'), open()];
+    await press();
+    seen.closedByControl = [btn.getAttribute('aria-expanded'), open()];
+    const link = document.querySelector('.shell').appendChild(Object.assign(document.createElement('a'), { href: '#', textContent: 'Show in Agent activity' }));
+    window.__activity.openActivity(link); await settle();
+    await press();
+    seen.linkThenPress = [btn.getAttribute('aria-expanded'), open()];
+    await press();
+    seen.pressAgain = [btn.getAttribute('aria-expanded'), open()];
+    // A new page's bar comes in while the panel is open: a press on its control closes it.
+    const tools = document.querySelector('po-tools');
+    tools.replaceChildren(window.__activity.activityButton([]));
+    btn = tools.querySelector('.act-btn');
+    await settle();
+    await press();
+    seen.newBarPress = [btn.getAttribute('aria-expanded'), open()];
+    btn.focus();
+    btn.click(); await settle(); // then the keyboard opens it again
+    seen.keyboardAfter = [btn.getAttribute('aria-expanded'), open()];
+    return seen;
+  }`);
+  assert.deepEqual(out.opened, ['true', true]);
+  assert.deepEqual(out.closedByControl, ['false', false]);
+  assert.deepEqual(out.linkThenPress, ['false', false], 'opened from a link, a press on the control closes it');
+  assert.deepEqual(out.pressAgain, ['true', true], 'and the next press opens it');
+  assert.deepEqual(out.newBarPress, ['false', false], 'a new bar\'s control closes the panel the old one opened');
+  assert.deepEqual(out.keyboardAfter, ['true', true], 'a keyboard click after that still opens it');
+});
+
+// ---------- PL-370: a run that waits for people says what for and what to do in the app ----------
+
+for (const width of [1440, 800, 360]) {
+  test(`at ${width}px a waiting run says its whole waiting line, here and of another feature, never Done or --auto`, { skip }, async (t) => {
+    const out = await inBrowser(t, width, 800, `async ({ panel, settle }) => {
+      const ended = new Date().toISOString();
+      const started = window.__state.activity[0].started;
+      const concept = { stage: 'layout', reason: 'concept', why: 'the decisions are from earlier concept settings' };
+      const facts = { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' };
+      window.__set({
+        job: { id: 'j1', kind: 'run', state: 'done', stage: 'decisions', plan: ['decisions'], stages: {}, entries: [], lines: [], started, ended, request: { stage: 'decisions' }, waiting: facts },
+        activity: [
+          { id: 'j1', label: 'Drawing the decisions', project: 'pennywise', projectName: 'Pennywise budgeting', feature: 'onboarding', kind: 'run', state: 'done', started, ended, waiting: facts, open: '/p/pennywise/f/onboarding/decide' },
+          { id: 'w2', label: 'Laying out the screens', project: 'pennywise', projectName: 'Pennywise budgeting', feature: 'a-feature-with-a-rather-long-name-that-goes-on', kind: 'run', state: 'done', started, ended, waiting: concept, open: '/p/pennywise/f/other/layout' },
+        ],
+      });
+      await settle();
+      document.querySelector('.act-btn').click(); await settle();
+      const pop = document.querySelector('.act-pop');
+      const lines = [...pop.querySelectorAll('.act-row')].map((r) => {
+        r.scrollIntoView({ block: 'nearest' });
+        const box = pop.getBoundingClientRect();
+        const d = r.querySelector('.act-d');
+        const b = d.getBoundingClientRect();
+        return { text: d.textContent, cut: d.scrollWidth > d.clientWidth + 1 || b.left < box.left - 0.5 || b.right > box.right + 0.5 || b.right > innerWidth + 0.5 };
+      });
+      return { lines, rows: panel().rows, scroll: document.documentElement.scrollWidth <= innerWidth + 1 };
+    }`);
+    const [here, other] = out.lines;
+    assert.equal(here.text, 'Waiting before Decisions: the facts need a confirmed answer. Confirm them in Decide, then draw the decisions.');
+    assert.equal(other.text, 'Waiting before Layout: the decisions are from earlier concept settings. Redraw them from Brief, then lay it out again.');
+    for (const line of out.lines) assert.equal(line.cut, false, `${line.text} whole inside the panel`);
+    for (const r of out.rows) {
+      assert.doesNotMatch(r.text, /--auto|\bDone\b/, r.text);
+      assert.ok(r.whole, `${r.buttons.join(', ')} whole`);
+    }
+    assert.ok(out.scroll, 'no sideways scroll');
+  });
+}
+
+// ---------- PL-236: an ended run is named by what it ran, the same here and from the server ----------
+
+/** A run as the server keeps it (src/server/jobs.js): its stage, its entries among its events, what it waits for. */
+const serverRun = (id, feature, state, stage, ran, more = {}) => ({
+  id, kind: 'run', state, stage, project: 'pennywise', projectName: 'Pennywise budgeting', feature, started: new Date(Date.now() - 185_000).toISOString(),
+  ...(state === 'running' ? {} : { ended: new Date(Date.now() - 60_000).toISOString() }),
+  events: ran.map((s) => ({ type: 'usage', stage: s, entry: { stage: s, ok: true, usage: { total: 12000 } } })), ...more,
+});
+
+for (const width of [1440, 360]) {
+  test(`at ${width}px a finished run is named by the stages it ran and says it is done, here and of another feature; a running one says its stage`, { skip }, async (t) => {
+    const facts = { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' };
+    const rows = {
+      here: activityRow(serverRun('j1', 'onboarding', 'done', 'export', ['ground', 'research']), true),
+      other: activityRow(serverRun('o2', 'a-feature-with-a-rather-long-name-that-goes-on', 'done', 'export', ['facts']), true),
+      waits: activityRow(serverRun('w3', 'other', 'done', 'decisions', [], { result: { ran: [], stopped: null, waiting: facts } }), true),
+      running: activityRow(serverRun('r4', 'onboarding', 'running', 'research', ['ground']), true),
+    };
+    const out = await inBrowser(t, width, 800, `async ({ panel, settle }) => {
+      const rows = ${JSON.stringify(rows)};
+      const say = () => [...document.querySelectorAll('.act-pop .act-row')].map((r) => ({ title: r.querySelector('.act-t').textContent, doing: r.querySelector('.act-d').textContent }));
+      const entries = [{ stage: 'ground', usage: { total: 5000 } }, { stage: 'research', usage: { total: 7000 } }];
+      const job = { id: 'j1', kind: 'run', state: 'done', stage: 'export', plan: ['ground', 'research', 'export'], stages: {}, entries, lines: [], tokens: 12000,
+        started: rows.here.started, ended: rows.here.ended, request: { from: 'ground', to: 'research' } };
+      // the stream has not told the open feature's run yet: its row is made from the store
+      window.__set({ job, activity: [rows.other, rows.waits] });
+      await settle();
+      document.querySelector('.act-btn').click(); await settle();
+      const fromStore = say();
+      // then the stream's row for it
+      window.__set({ activity: [rows.here, rows.other, rows.waits] }); await settle();
+      const fromStream = say();
+      // a waiting run of this feature that ran no stage
+      const waitsHere = { ...job, id: 'w3', stage: 'decisions', plan: ['decisions'], entries: [], tokens: null, waiting: ${JSON.stringify(facts)}, request: { stage: 'decisions' } };
+      window.__set({ job: waitsHere, activity: [rows.waits] }); await settle();
+      const waiting = say();
+      const runningHere = { ...job, id: 'r4', state: 'running', stage: 'research', ended: null, line: 'Reading reviews', provider: 'claude', model: 'opus' };
+      window.__set({ job: runningHere, activity: [rows.running, rows.other] }); await settle();
+      const running = say();
+      return { fromStore, fromStream, waiting, running, rows: panel().rows, scroll: document.documentElement.scrollWidth <= innerWidth + 1 };
+    }`);
+    assert.equal(rows.here.label, 'Ground to Research');
+    for (const list of [out.fromStore, out.fromStream]) {
+      const [here, other, waits] = list;
+      assert.equal(here.title, 'Ground to Research');
+      assert.match(here.doing, /^Done · 12k tokens/);
+      assert.deepEqual([other.title, other.doing], ['Facts', 'Done']);
+      assert.equal(waits.title, 'Decisions');
+      assert.match(waits.doing, /^Waiting before Decisions: /);
+    }
+    assert.deepEqual(out.waiting.map((r) => r.title), ['Decisions'], 'the same name for a waiting run here as from the server');
+    assert.match(out.waiting[0].doing, /^Waiting before Decisions: /);
+    assert.equal(out.running[0].title, 'Researching');
+    for (const r of [...out.fromStore, ...out.fromStream, ...out.waiting, ...out.running]) assert.doesNotMatch(r.title, /Writing the outputs|Drafting|\bdone\b/);
+    for (const r of out.rows) assert.ok(r.whole, `${r.buttons.join(', ')} whole`);
+    assert.ok(out.scroll, 'no sideways scroll');
+  });
+}

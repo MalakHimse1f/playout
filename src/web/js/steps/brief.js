@@ -9,6 +9,7 @@ import { shipsToIos, visualRoute } from '/core/autopilot.js';
 import { agentWords } from '../assist/agent.js';
 import { stageRoute } from '/core/discovery.js';
 import { autopilotPanel } from '../autopilot.js';
+import { showInActivity } from '../activity.js';
 import { refactorBoardUrl, refactorPanel } from '../refactor.js';
 import { api, fileBase } from '../api.js';
 import { segmented } from '../settings/parts.js';
@@ -59,9 +60,16 @@ export function stageState(stage, s) {
   // Ground the targets put out of date is not done: the next run reads the project again.
   if (stage === 'ground' && s.view?.has.ground && s.view.groundCurrent === false) return 'stale';
   if (s.view?.has[stage]) return 'done';
-  if (job?.state === 'done' && job.plan?.includes(stage)) return 'done';
+  // A finished job's stage is done only when the job ran it, not when it waited before it or never reached it (PL-373).
+  if (job?.state === 'done' && job.stages?.[stage] === 'done') return 'done';
   return 'idle';
 }
+
+/**
+ * Whether the Brief wires are drawn once and then kept: while a run goes, or once any card is not idle. Every card that
+ * is not idle animates its wire in, so a stale or failed card alone would otherwise replay it on every repaint.
+ */
+export const wiresLive = (job, states) => job?.state === 'running' || states.some((st) => st !== 'idle');
 
 export default {
   id: 'brief',
@@ -71,7 +79,14 @@ export default {
     const job = state?.job;
     if (job?.state === 'running' && ['ground', 'research', 'facts', 'autopilot'].includes(job.stage)) return 'running';
     if (!view) return 'empty';
-    return view.has.ground ? 'done' : 'needs you';
+    if (!view.has.ground) return 'needs you';
+    // Ground the targets put out of date is not done (stageState): the next run reads the project again.
+    return view.groundCurrent === false ? 'ready' : 'done';
+  },
+
+  /** The words the tab says for its status (frame.js): the grey mark of an out-of-date Ground is not a plain "ready". */
+  statusSay(view, state) {
+    return this.status(view, state) === 'ready' ? 'out of date' : null;
   },
 
   mount(ctx) {
@@ -103,7 +118,7 @@ export default {
     center.append(h('div.canvas', h('div.bf-board', board)));
 
     const cards = new Map();
-    // PL-181: a concept the agent runs shows the autopilot's live list beside the brief instead of the stage cards.
+    // PL-181: a concept the agent runs shows the autopilot card beside the brief instead of the stage cards.
     const piloting = (s) => (s.job?.kind === 'autopilot' && s.job.state === 'running') || Boolean(conceptOf(s.view?.record)?.autopilot) || refactoring(s);
     // PL-196: a Refactor UI/UX feature shows its access check and research's live list in the same place.
     const refactoring = (s) => (s.job?.kind === 'refactor' && s.job.state === 'running') || Boolean(s.feature?.refactor);
@@ -135,19 +150,23 @@ export default {
       const ended = s.job?.kind === 'autopilot' ? s.job.autopilot : null;
       const saved = s.feature?.autopilot ?? null;
       const run = running ? (s.job.autopilot ?? STARTING) : ended && (!saved || ended.started > saved.started) ? { ...ended, concepts: saved?.concepts ?? [] } : saved;
-      // PL-208: a run that starts brings its live list into view.
-      // Instant: the list repaints on every line, which would cut a smooth scroll short.
+      // PL-208: a run that starts brings its card into view.
+      // Instant: the card can be put in again while it scrolls, which would cut a smooth scroll short.
       if (running && !wasRunning) setTimeout(() => pilot.isConnected && pilot.scrollIntoView({ block: 'nearest' }), 60);
       wasRunning = running;
-      clear(pilot, autopilotPanel(run, {
+      // PL-237: Agent activity lists the job and stops it; the card points there.
+      const next = autopilotPanel(run, {
         running,
         stopping: Boolean(s.job?.stopping || s.job?.line?.startsWith('Stopping')),
-        onStop: () => actions.stopJob(),
+        onShow: () => showInActivity(state.get().job?.id),
         fileUrl: (file) => api.fileUrl(frame.projectId, s.feature.id, file),
         // conceptsPath() of concepts/canvas.js, spelled out: importing it here loops back to this step through the canvas.
         conceptsUrl: `/p/${encodeURIComponent(frame.projectId)}/f/${encodeURIComponent(s.feature.id)}/concepts`,
         error: s.job?.kind === 'autopilot' ? s.job.error : null,
-      }));
+      });
+      // Put in only when what it shows changed: a new card on every agent event would restart its entrance and take
+      // the focus off its button.
+      if (pilot.firstElementChild?.outerHTML !== next.outerHTML) clear(pilot, next);
     }
     const stages = () => {
       const { project, view } = state.get();
@@ -214,7 +233,7 @@ export default {
       const s = state.get();
       const o = board.getBoundingClientRect();
       const b = card.getBoundingClientRect();
-      const live = s.job?.state === 'running' || [...cards.values()].some((c) => c.dataset.s === 'done');
+      const live = wiresLive(s.job, [...cards.values()].map((c) => c.dataset.s));
       const key = `${live}|${Math.round(o.width)}|${Math.round(o.height)}|${cards.size}`;
       const paths = [...cards.values()].map((c, i) => {
         const r = c.getBoundingClientRect();

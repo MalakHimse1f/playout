@@ -12,6 +12,8 @@
 // PL-186: a change to a concept with a demo changes the app too. With the prototype shown, it is covered
 // by a calm "Working on this change" layer that takes no taps (the elements it names outlined beneath); when the change
 // lands the app reloads, the layer fades and a toast offers Undo; a failed change uncovers the old app.
+// PL-202: the toast's Undo and the change's entry in Ask are one Undo (undo.js): each reply of GET …/concepts says
+// which change Undo puts back, and the canvas hands it there, so Undo stays in Ask after the toast has gone.
 //
 //   /p/:project/f/:feature/concepts      conceptsPath(project, feature): the one way in (PL-181 opens it on finish)
 //   …/concepts?c=<n>                      the same, on concept n's tab (PL-208: each tab is a link)
@@ -29,6 +31,7 @@ import { canvasZoom } from '../zoom.js';
 import { clear, dialog, h, icon, markWorking, reducedMotion, spinner, toast } from '../ui.js';
 import { APP_SANDBOX, SCREEN_SANDBOX, appRun, conceptIndex, landedText, prototypeLocked, rowColumns, screenOf, showTabs, specFor, swatches, tabLabel } from './model.js';
 import { backlogButton } from './backlog.js'; // PL-187
+import { canUndo, noteConcepts, undoChange, undoShown, watchUndo } from './undo.js'; // PL-202
 
 const enc = encodeURIComponent;
 export const conceptsPath = (projectId, featureId) => `/p/${enc(projectId)}/f/${enc(featureId)}/concepts`;
@@ -62,7 +65,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
   let data = null;
   let device = { target: 'iphone', state: 'portrait' };
   let on = 0;              // the concept tab shown
-  let picked = { screen: null, el: null }; // screen: a screen id, or 'app' for the demo
+  let picked = { screen: null, el: null, shown: null }; // screen: a screen id, or 'app' for the demo; shown: the demo's screen a tap was on
   let specScreen = null;   // the screen whose spec is shown
   const frames = new Map(); // screen id (or 'app') → iframe
   const views = new Map();  // concept n → 'screens' | 'prototype'
@@ -111,6 +114,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const reply = await request('GET', apiBase(projectId, featureId));
     if (!alive) return;
     data = reply;
+    noteConcepts(projectId, featureId, reply.concepts);
     const c = concept();
     if (c?.n !== n) return;
     for (const [id, frame] of frames) {
@@ -122,18 +126,13 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       fig.classList.add('settle');
     }
     paintSpec();
-    pick(picked.screen, picked.el);
+    pick(picked.screen, picked.el, picked.shown);
   }
 
-  async function undo(n, name) {
-    try {
-      await request('POST', `${apiBase(projectId, featureId)}/${n}/undo`, {});
-      await reload(n);
-      toast(`${name} is back as it was.`);
-    } catch (error) {
-      toast(error.message);
-    }
-  }
+  // An Undo pressed here or in Ask, or refused: the concept is read again, and with it what can be undone.
+  cleanups.push(watchUndo(({ p, f, n }) => {
+    if (p === projectId && f === featureId && n && data) reload(n).catch((error) => toast(error.message));
+  }));
 
   // The tab of a concept Make a demo is building shows the working sign too (PL-216).
   cleanups.push(select((s) => (s.job?.kind === 'concept-app' ? `${s.job.id} ${s.job.state}` : null), () => { if (data) paintWorking(); }));
@@ -153,9 +152,11 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     if (change?.state === 'done') {
       const c = concept();
       const said = landedText(c?.n === n ? c : null, c && viewOf(c));
-      // The layer stays until the new app is loading, then fades.
-      reload(n).catch((error) => toast(error.message)).finally(paintWorking);
-      toast(said, { action: { label: 'Undo', on: () => undo(n, name) }, ms: 8000 });
+      // The layer stays until the new app is loading, then fades. Undo is offered once the server says it can be,
+      // and not when Ask's open panel already shows it: one Undo on screen.
+      reload(n).then(() => {
+        if (alive) toast(said, canUndo(projectId, featureId, n, change.id) && !undoShown(projectId, featureId, n) ? { action: { label: 'Undo', on: () => undoChange(projectId, featureId, n, change.id, name) }, ms: 8000 } : {});
+      }, (error) => toast(error.message)).finally(paintWorking);
       return;
     }
     paintWorking();
@@ -167,18 +168,22 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const d = e.data;
     if (!d || d.playout !== 'pick' || !(d.el === null || typeof d.el === 'string')) return;
     const screen = [...frames].find(([, frame]) => frame.contentWindow === e.source)?.[0];
-    if (screen) pick(screen, d.el);
+    if (screen) pick(screen, d.el, typeof d.screen === 'string' ? d.screen : null); // PL-234: the demo names the screen shown
   }
   addEventListener('message', onMessage);
   cleanups.push(() => removeEventListener('message', onMessage));
 
-  /** Selects a screen and one of its elements (or none): on the screen, in the spec, and on the canvas. */
-  function pick(screenId, el) {
+  /**
+   * Selects a screen and one of its elements (or none): on the screen, in the spec, and on the canvas. In the demo,
+   * `view` is the screen the tap was made on (PL-234); with none (an entry clicked in the spec, or a demo built before
+   * PL-234), the spec shown stays when it describes the element.
+   */
+  function pick(screenId, el, view = null) {
     if (picked.screen && picked.screen !== screenId) post(picked.screen, { el: null });
     const concept = data.concepts[on];
-    const shown = screenId === 'app' ? screenOf(concept.spec, concept.screens, el)?.id ?? null : screenId;
+    const shown = screenId === 'app' ? screenOf(concept.spec, concept.screens, el, view ?? specScreen)?.id ?? null : screenId;
     const changed = specScreen !== shown;
-    picked = { screen: screenId, el };
+    picked = { screen: screenId, el, shown: screenId === 'app' ? shown : null };
     post(screenId, { el });
     for (const [id, frame] of frames) frame.closest('.cx-frame').classList.toggle('on', id === screenId);
     if (changed) paintSpec(shown);
@@ -277,9 +282,12 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     clear(acts,
       concept.app ? segmented('cx-view', 'Show', [{ id: 'screens', name: 'Screens' }, { id: 'prototype', name: 'Prototype' }], view, (id) => { views.set(concept.n, id); show(on); }) : null,
       concept.app && view === 'prototype' ? h('button.btn.sm.cx-reload', { type: 'button', title: 'Run the prototype again from its start', onclick: reloadApp }, icon('replay'), 'Reload') : null,
-      owner && concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}`, {
-        type: 'button', disabled: busy,
-        title: concept.app ? 'Make the demo again from the screens and spec' : 'Have an agent turn the screens and spec into a clickable demo of the happy paths',
+      // PL-397: held, not dead, while a step runs on the feature: pressing it shows the server's refusal, which says
+      // what is running (a change to this concept, say) and to wait for it or stop it.
+      owner && concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}${busy ? '.held' : ''}`, {
+        type: 'button', attrs: { 'aria-disabled': busy ? 'true' : null },
+        title: busy ? 'Wait for the step running on this feature to finish, or stop it'
+          : concept.app ? 'Make the demo again from the screens and spec' : 'Have an agent turn the screens and spec into a clickable demo of the happy paths',
         onclick: () => makeItWork(concept),
       }, concept.app ? 'Rebuild' : 'Make a demo') : null);
     const done = run?.steps.filter((x) => x.state !== 'running') ?? [];
@@ -295,6 +303,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     request('GET', apiBase(projectId, featureId)).then((reply) => {
       if (!alive) return;
       data = reply;
+      noteConcepts(projectId, featureId, reply.concepts);
       buildKey = '';
       show(Math.min(on, data.concepts.length - 1));
     }).catch(() => {});
@@ -319,7 +328,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       build);
     frames.clear();
     const prototype = viewOf(concept) === 'prototype';
-    picked = { screen: prototype ? 'app' : concept.screens[0]?.id ?? null, el: null };
+    picked = { screen: prototype ? 'app' : concept.screens[0]?.id ?? null, el: null, shown: null };
     canvas.setAttribute('aria-label', prototype ? 'Prototype' : 'Screens');
     row.style.setProperty('--cols', String(prototype ? 1 : rowColumns(concept.screens.length)));
     clear(row, prototype ? prototypeFrame(concept)
@@ -371,6 +380,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
     const crumb = top.querySelectorAll('.crumb a')[1];
     if (crumb && s.project?.name) crumb.textContent = s.project.name;
     data = reply;
+    noteConcepts(projectId, featureId, reply.concepts);
     paint();
   }).catch((error) => {
     if (alive) body.replaceWith(h('div.fill', stateBlock({ glyph: 'doc', title: 'The concepts could not be loaded', text: error.message, acts: [h('a.btn', { href: featureHref }, 'Back to the feature')] })));

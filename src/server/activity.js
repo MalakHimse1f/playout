@@ -7,8 +7,11 @@
 //   buildRow(view, owner)      a build of a backlog item from the phone (backlog-builds.js), which runs outside jobs.js
 //   activityList(jobs, owner)  running jobs first, then the jobs that ended in the last hour, at most RECENT of them
 //   activityFeed(send)         tells every page when a job starts, moves on to a new step, or ends
-//   agentWords(route)          "claude opus high": the agent a job runs on, as its row names it (PL-229)
+//   agentWords(route)          "claude opus high": the agent a job runs on, as its row names it (PL-229); a job's
+//                              own `runsOn`, the agent it last started (PL-239)
 //   byAudience(make)           a row made once for the owner and once for visitors, however many pages listen (PL-229)
+
+import { runName } from '../web/js/backlog/progress.js';
 
 const RECENT = 10;
 const RECENT_MS = 60 * 60 * 1000;
@@ -39,11 +42,16 @@ export const KINDS = {
   autopilot: (job) => ({ label: 'Drawing concepts', open: concepts(job) }),
   'concept-app': (job) => ({ label: `Building concept ${concept(job)}${job.request?.name ? `: ${job.request.name}` : ''}`, open: concepts(job) }),
   change: (job) => ({ label: `Changing concept ${concept(job)}`, open: concepts(job) }),
-  backlog: (job) => ({ label: `Making a backlog from concept ${concept(job)}`, open: concepts(job) }),
+  // PL-528: every route's proposal is shown on the Backlog step; a feature's comes from its spec, a concept's from one concept.
+  backlog: (job) => ({ label: concept(job) ? `Making a backlog from concept ${concept(job)}` : 'Proposing backlog items from the spec', open: featurePage(job, 'backlog') }),
   refactor: (job) => ({ label: 'Researching the refactor', open: featurePage(job, 'refactor') }),
   run: (job) => {
     const [step, words] = RUN_STAGES[job.stage] ?? ['', 'Working on the feature'];
-    return { label: words, open: featurePage(job, step) };
+    // Every run ends in the export stage: one that has ended says what it ran, as the feature page names its stages,
+    // with the same words the page says of its own run (PL-236).
+    if (!job.state || job.state === 'running') return { label: words, open: featurePage(job, step) };
+    const entries = (job.events ?? []).map((e) => e.entry).filter(Boolean);
+    return { label: runName({ entries, waiting: job.result?.waiting, stage: job.stage }), open: featurePage(job, step) };
   },
   ask: (job) => ({ label: 'Answering a question', open: featurePage(job) }),
   draft: (job) => ({ label: 'Drafting an answer', open: featurePage(job, 'decide') }),
@@ -67,7 +75,8 @@ export const KINDS = {
 export const insidePlayout = (route) => typeof route === 'string' && /^\/(?![/\\])[^\\\s:]*$/.test(route) && !route.split('/').includes('..');
 
 /**
- * The label and the page of a job, from KINDS. A job that moves through stages (a run) says the stage it is on now.
+ * The label and the page of a job, from KINDS. A job that moves through stages (a run) says the stage it is on now,
+ * and once it has ended the stages it ran.
  * Throws for a kind KINDS does not name: a job is described as it starts, so no kind can run without saying what it
  * is and where it lands.
  */
@@ -75,6 +84,16 @@ export function describeJob(job) {
   const about = Object.hasOwn(KINDS, job.kind) ? KINDS[job.kind](job) : null;
   if (!about) throw new Error(`A "${job.kind}" job has no label or page in src/server/activity.js: add it to KINDS.`);
   return { label: String(about.label).slice(0, 120), open: insidePlayout(about.open) ? about.open : '/' };
+}
+
+/**
+ * Why a step cannot start while `job` runs where it would (PL-397): one job runs per feature, so a change, its Undo
+ * and Make a demo never overlap on a concept. Says what is running in plain words, never its id or kind, and what to
+ * do: "Playout is still changing concept 1. Wait for it to finish, or stop it, then try again."
+ */
+export function busyText(job, then = 'try again') {
+  const { label } = describeJob(job);
+  return `Playout is still ${label[0].toLowerCase()}${label.slice(1)}. Wait for it to finish, or stop it, then ${then}.`;
 }
 
 // A stage saying which agent it runs on ("claude opus high") is not a step.
@@ -86,17 +105,21 @@ export const agentWords = (route) => (route?.provider ? [route.provider, route.m
 /**
  * What the job is doing now: its last status line in plain words. Before an agent's first line, the agent it is
  * waiting on ("Working with claude opus high"), so the first step never reads Starting all through. A job that
- * prints no stage line names the agent it was started on (PL-229). Null when nothing is known yet.
+ * prints no stage line names the agent it last started, as the job itself keeps it (`runsOn`, PL-239), never one
+ * guessed from the routing. Null when nothing is known yet.
  */
 function stepOf(job) {
   for (let i = job.events.length - 1; i >= 0; i--) {
     const e = job.events[i];
     if (e.type === 'stage-start' && e.text) return `Working with ${String(e.text).trim()}`.slice(0, STEP_LIMIT);
+    // the lines before an agent started were another agent's, or the job's before any agent ran
+    if (e.type === 'agent-start' && agentWords(e.runsOn)) return `Working with ${agentWords(e.runsOn)}`.slice(0, STEP_LIMIT);
     if (e.type !== 'status' || !e.text) continue;
     const line = String(e.text).split('\n').map((l) => l.trim()).filter(Boolean).at(-1) ?? '';
     if (line && !ROUTE_LINE.test(line)) return line.slice(0, STEP_LIMIT);
   }
-  return job.agent ? `Working with ${job.agent}`.slice(0, STEP_LIMIT) : null;
+  const agent = agentWords(job.runsOn);
+  return agent ? `Working with ${agent}`.slice(0, STEP_LIMIT) : null;
 }
 
 /** How far a build is, when it has said its steps: work orders finished of all of them. */
@@ -116,6 +139,7 @@ export function activityRow(job, owner) {
   const { label, open } = describeJob(job);
   const running = job.state === 'running';
   const progress = running ? progressOf(job) : null;
+  const agent = agentWords(job.runsOn);
   return {
     id: job.id,
     label,
@@ -126,10 +150,11 @@ export function activityRow(job, owner) {
     state: job.state,
     ...(running && job.stopping ? { stopping: true } : {}),
     step: running ? (job.stopping ? 'Stopping' : stepOf(job)) : null,
-    ...(job.agent ? { agent: job.agent } : {}),
+    ...(agent ? { agent } : {}),
     started: job.started,
     ...(job.ended ? { ended: job.ended } : {}),
     ...(job.state === 'failed' && job.error ? { error: String(job.error).slice(0, STEP_LIMIT) } : {}),
+    ...(job.state === 'done' && job.result?.waiting ? { waiting: job.result.waiting } : {}), // what it waits for (PL-370)
     ...(progress ? { progress } : {}),
     ...(owner && running && !job.stopping ? { stoppable: true } : {}),
     open,

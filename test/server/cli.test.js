@@ -5,8 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { parseTargets } from '../../src/server/cli.js';
-import { runPipeline } from '../../src/server/pipeline.js';
+import { parseTargets, runEnd } from '../../src/server/cli.js';
+import { runPipeline, WAITING } from '../../src/server/pipeline.js';
 import { localFeatureDir, readRecord } from '../../src/server/store.js';
 import { OWN } from '../../src/core/record.js';
 import { makeFeature, tempDir, useHome, write } from './helpers.js';
@@ -17,6 +17,18 @@ const playout = (...args) => spawnSync(process.execPath, [path.join(root, 'bin',
 test('targets are read as a list of targets and their states', () => {
   assert.deepEqual(parseTargets('iphone, duo/closed,duo/open-landscape'), ['iphone', { id: 'duo', states: ['closed', 'open-landscape'] }]);
   assert.equal(parseTargets(undefined), undefined);
+});
+
+// PL-370: the command line keeps its --auto hint where --auto would go on, and says what to do for every reason.
+test('a run that waits for people ends by saying what for and what to do from the command line', () => {
+  const end = (stage, reason) => runEnd({ ok: true, ran: [], stopped: null, waiting: { stage, reason, why: WAITING[reason] } });
+  assert.deepEqual(Object.keys(WAITING).sort(), ['concept', 'decisions', 'facts'], 'every reason a run waits has a hint here');
+  assert.equal(end('decisions', 'facts'), 'waiting before decisions: the facts need a confirmed answer. Confirm them in the Decide step, or run with --auto.');
+  assert.equal(end('layout', 'decisions'), 'waiting before layout: decisions are still open. Choose them with playout choose, or run with --auto.');
+  // A run with --auto waits here too: it says how to redraw them instead.
+  assert.equal(end('layout', 'concept'), 'waiting before layout: the decisions are from earlier concept settings. Run with --from decisions to redraw them.');
+  assert.equal(runEnd({ ok: true, ran: [], stopped: null, waiting: null }), 'done');
+  assert.equal(runEnd({ ok: false, ran: [], stopped: { stage: 'layout', why: 'no reply' }, waiting: null }), 'stopped at layout: no reply');
 });
 
 test('init, projects, new and export work from the command line', (t) => {

@@ -220,6 +220,7 @@ export function closePopover() {
   openPop = null;
   if (!pop) return;
   pop.cleanup();
+  pop.onClose?.();
   pop.el.classList.add('out');
   setTimeout(() => pop.el.remove(), 200);
 }
@@ -228,9 +229,9 @@ export function closePopover() {
  * Opens a popover under `anchor`. `content` is a node or a function (close) => node.
  * Closes on Escape, on a click outside, and when another opens. Returns { el, close }.
  * It closes when the window resizes too, unless `follow`: then it moves with its anchor, and stays open while a
- * phone's address bar comes and goes (PL-229).
+ * phone's address bar comes and goes (PL-229). `onClose` is called however it closes (PL-238).
  */
-export function popover(anchor, content, { align = 'end', cls = '', minWidth, follow = false } = {}) {
+export function popover(anchor, content, { align = 'end', cls = '', minWidth, follow = false, onClose } = {}) {
   if (openPop?.anchor === anchor) { closePopover(); return null; }
   closePopover();
   const el = h(`div.pop${cls ? `.${cls}` : ''}`, { attrs: { role: 'dialog' } });
@@ -257,7 +258,7 @@ export function popover(anchor, content, { align = 'end', cls = '', minWidth, fo
   setTimeout(() => document.addEventListener('pointerdown', outside, true));
   document.addEventListener('keydown', esc, true);
   window.addEventListener('resize', resize);
-  openPop = { el, anchor, cleanup: () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc, true); window.removeEventListener('resize', resize); } };
+  openPop = { el, anchor, onClose, cleanup: () => { document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', esc, true); window.removeEventListener('resize', resize); } };
   el.querySelector('input, button:not([disabled]), [tabindex]')?.focus({ preventScroll: true });
   return { el, close };
 }
@@ -307,13 +308,15 @@ export function menu(anchor, items, { title, align = 'end' } = {}) {
 
 /**
  * A modal dialog. `body` is a node or (api) => node, where api = { close(value), shake(), error(text), busy(bool) }.
- * `actions`: [{ label, primary?, on?(api) → value | Promise, keep? }]. An action's `on` may throw a sentence to show it.
+ * `actions`: [{ label, primary?, focus?, on?(api) → value | Promise, keep? }]. An action's `on` may throw a sentence to show it.
+ * Focus starts on the action with `focus` (the safe choice of a dialog that asks for trust), else the last action.
  * Resolves with the value the dialog closed with, or null on Cancel or Escape.
  */
 export function dialog({ title, sub, body, actions = [], wide = false, cls = '' }) {
   return new Promise((resolve) => {
     let done = false;
     const prevFocus = document.activeElement;
+    const prevKey = prevFocus?.closest?.('[data-k]')?.dataset.k; // finds the control again if a repaint replaced it
     const err = h('span.err', { attrs: { role: 'status', 'aria-live': 'polite' } });
     const box = h(`div.dlg${wide ? '.wide' : ''}${cls ? `.${cls}` : ''}`, { attrs: { role: 'dialog', 'aria-modal': 'true', 'aria-label': title } });
     const scrim = h('div.dlg-scrim', box);
@@ -327,7 +330,8 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
         document.removeEventListener('keydown', onKey, true);
         scrim.classList.add('out');
         setTimeout(() => scrim.remove(), 240);
-        prevFocus?.focus?.({ preventScroll: true });
+        const back = prevFocus?.isConnected || !prevKey ? prevFocus : document.querySelector(`[data-k="${CSS.escape(prevKey)}"]`);
+        back?.focus?.({ preventScroll: true });
         resolve(value);
       },
       shake() { box.classList.remove('shake'); void box.offsetWidth; box.classList.add('shake'); },
@@ -357,7 +361,7 @@ export function dialog({ title, sub, body, actions = [], wide = false, cls = '' 
       h('div.dlg-h', h('div', h('h2', title), sub ? h('p', sub) : null), h('button.icon-btn', { attrs: { 'aria-label': 'Close' }, onclick: () => api.close(null) }, icon('x'))),
       h('div.dlg-b', typeof body === 'function' ? body(api) : body),
       actions.length ? h('div.dlg-f', err, actions.map((action) => {
-        const b = h(`button.btn${action.primary ? '.pri' : ''}`, { type: 'button', onclick: () => trigger(action, b) }, action.label, action.primary ? h('kbd', `${modKey()} ⏎`) : null);
+        const b = h(`button.btn${action.primary ? '.pri' : ''}`, { type: 'button', attrs: { autofocus: action.focus ? '' : null }, onclick: () => trigger(action, b) }, action.label, action.primary ? h('kbd', `${modKey()} ⏎`) : null);
         buttons.push(b);
         return b;
       })) : null,
@@ -381,15 +385,21 @@ function trapFocus(e, box) {
 // ---------- toasts ----------
 
 let toastBox;
-/** A short message at the bottom. `quiet` is the white one used for refusals. `action` = { label, on }. */
-export function toast(message, { quiet = false, action, ms = 3200 } = {}) {
+/**
+ * A short message at the bottom. `quiet` is the white one used for refusals. `action` = { label, on }. A later toast
+ * takes its place. `keep`: it stays, beside later toasts, until Dismiss is pressed (then `onDismiss`); its action
+ * leaves it up.
+ */
+export function toast(message, { quiet = false, action, ms = 3200, keep = false, onDismiss } = {}) {
   toastBox ??= stack().appendChild(h('div.toasts', { attrs: { role: 'status', 'aria-live': 'polite' } }));
-  for (const old of [...toastBox.children]) old.remove();
-  const t = h(`div.toast${quiet ? '.quiet' : ''}`, h('span', message), action ? h('button', { type: 'button', onclick: () => { action.on(); out(); } }, action.label) : null);
+  for (const old of [...toastBox.children]) if (!old.classList.contains('keep')) old.remove();
+  const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
+  const t = h(`div.toast${quiet ? '.quiet' : ''}${keep ? '.keep' : ''}`, h('span', message),
+    action ? h('button', { type: 'button', onclick: () => { action.on(); if (!keep) out(); } }, action.label) : null,
+    keep ? h('button', { type: 'button', onclick: () => { out(); onDismiss?.(); } }, 'Dismiss') : null);
   toastBox.append(t);
   clearActions(toastBox);
-  const out = () => { t.classList.add('out'); setTimeout(() => t.remove(), 400); };
-  setTimeout(out, action ? ms + 2000 : ms);
+  if (!keep) setTimeout(out, action ? ms + 2000 : ms);
   return t;
 }
 
@@ -442,6 +452,10 @@ export function stack() {
 }
 
 function fitStack() {
+  // Words kept from a closed field stay until dismissed: on a phone the page moves down under them (--kept-h on .top),
+  // so they never hide the top of the step.
+  const kept = getComputedStyle(stackEl).display !== 'contents' && stackEl.querySelector('.toast.keep');
+  document.documentElement.style.setProperty('--kept-h', kept ? `${Math.ceil(kept.getBoundingClientRect().height) + 16}px` : '0px');
   if (getComputedStyle(stackEl).display === 'contents') return;
   const top = stackEl.getBoundingClientRect().top;
   let floor = innerHeight;

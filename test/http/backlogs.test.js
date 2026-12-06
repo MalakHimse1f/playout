@@ -130,7 +130,10 @@ test('one item in full: its sections, each decision with options, recommendation
   assert.equal((await get(`${files}/shots/new.avif`)).headers['content-type'], 'image/avif');
   // Never a script, a decision or anything outside the item's folder, even through a link.
   fs.writeFileSync(path.join(dir, 'secret.png'), 'outside');
-  fs.symlinkSync(path.join(dir, 'secret.png'), path.join(dir, 'work/SS-040/shots/leak.png'));
+  try { fs.symlinkSync(path.join(dir, 'secret.png'), path.join(dir, 'work/SS-040/shots/leak.png')); } catch (error) {
+    if (error.code !== 'EPERM') throw error; // file links need privileges here: leak.png is then simply not there
+    t.diagnostic('file links need privileges here, so leak.png is not a link');
+  }
   for (const bad of ['kit/devices.js', 'decisions/D-01.md', 'shots/leak.png', '..%2F..%2Fsecret.png', '.hidden.png', 'nothing.png']) {
     assert.equal((await get(`${files}/${bad}`)).status, bad.startsWith('..') ? 400 : 404, bad);
   }

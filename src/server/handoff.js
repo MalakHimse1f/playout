@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 import { planOrders, shippedLayout } from '../core/record.js';
 import { itemState, renderHandoff, renderScenarioHandoff } from '../core/handoff.js';
-import { exportOutputs } from './pipeline.js';
+import { sliceReview } from '../core/verdicts.js';
+import { exportOutputs, ordersOutOfDate } from './pipeline.js';
 import { wirePictures } from './review.js';
 import { featureReports } from './reports.js';
 import { foldersFound, historicalFile, readJson } from './store.js';
@@ -58,11 +59,13 @@ async function handoff(req, helpers) {
   if (owner) {
     try {
       const out = await freshFiles(dir, featureId, helpers.deps, typeof body.order === 'string' ? body.order : null);
+      // An order file Playout could not write again is out of date: the text carries the order and says so (PL-169).
+      const stale = typeof body.order === 'string' && ordersOutOfDate(dir, featureId).some((o) => o.order === body.order);
       where = {
-        order: body.order ? path.join(out, 'orders', `${body.order}.md`) : null,
+        order: body.order && !stale ? path.join(out, 'orders', `${body.order}.md`) : null,
+        ...(stale ? { outOfDate: path.join(out, 'orders', `${body.order}.md`) } : {}),
         wires: `${path.join(out, 'wires')}${path.sep}`,
         spec: fs.existsSync(path.join(out, 'spec.md')) ? path.join(out, 'spec.md') : null,
-        review: fs.existsSync(historicalFile(dir, featureId, 'review.json')) ? historicalFile(dir, featureId, 'review.json') : null,
         code: foldersFound(helpers.projectOf(dir)).map((f) => ({ label: f.label, dir: f.dir })),
         project: dir,
         updates: `\`${updatesDir(dir)}${path.sep}\``,
@@ -74,6 +77,10 @@ async function handoff(req, helpers) {
   }
   const ctx = openContext(dir, featureId, { deps: helpers.deps });
   const { record, project } = ctx;
+  // The last review, when it is this slice's: an earlier slice's stays on disk as history (PL-258).
+  const reviewFile = historicalFile(dir, featureId, 'review.json');
+  const review = sliceReview(record, readJson(reviewFile, null));
+  if (where) where.review = review ? reviewFile : null;
 
   if (typeof body.scenario === 'string') {
     return { text: renderScenarioHandoff(record, body.scenario, { later: Boolean(body.later), where }), ...(problem ? { problem } : {}) };
@@ -84,7 +91,7 @@ async function handoff(req, helpers) {
   const running = asked ?? jobs.filter((j) => j.kind === 'build').flatMap((j) => j.orders ?? []);
   const state = itemState(record, order.id, {
     builds: readJson(historicalFile(dir, featureId, 'out/builds.json'), []),
-    review: readJson(historicalFile(dir, featureId, 'review.json'), null),
+    review,
     running,
     reports: featureReports(dir, record).filter((r) => r.order === order.id && !r.outcome && !r.error),
   });

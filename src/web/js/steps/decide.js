@@ -21,15 +21,16 @@ import { cardBadge, createPins } from '../comments/pins.js';
 import { decideDrawings } from '../comments/steps.js';
 import { currentFact, factAction, factInspector, factsCanvas, isConfirmed, isReadyToContinue, pickedAnswer } from '../decide/facts.js';
 import { decisionEngineeringSection, onDecideJump, optionEngineeringSection, registerEngineeringWeb, takePendingDecideJump } from '../decide/engineering.js';
-import { toggleTargetByIndex } from '../targets/picker.js';
 import { chooseMode, decisionCanvas } from '../decide/canvas.js';
 import { lineInspector, settledCanvas, settledLines } from '../decide/settled.js';
 import { createSpecTree } from '../decide/spectree.js';
 import { askHere, setAskSubject } from '../ask.js';
 import { givenOf, givenRuns } from '../decide/given-model.js';
 import { givenCanvas, givenThreads } from '../decide/given.js';
-import { createLinked, linkedOpen } from '../decide/linked.js';
+import { createLinked, viewNote as linkedViewNote } from '../decide/linked.js';
+import { linkChooser } from '../decide/link-chooser.js';
 import { pathWarning } from '../path-warn.js';
+import { keepWords } from '../live.js';
 
 const STAGES = ['facts', 'decisions'];
 const running = (state, stages = STAGES) => state?.job?.state === 'running' && stages.includes(state.job.stage);
@@ -42,8 +43,9 @@ export default {
 
   status(view, state) {
     if (running(state)) return 'running';
-    // An Open D-NN of a linked backlog item waits on the person, whatever the feature's own state (PL-105).
-    if (view?.record && linkedOpen(view.record, state?.backlogs)) return 'needs you';
+    // An Open D-NN of a linked backlog item waits on the person, whatever the feature's own state (PL-105). The project
+    // page marks the feature by the same rule (PL-162).
+    if (view?.record && R.waitsOnPerson(view.record, state?.backlogs)) return 'needs you';
     if (!view?.has.facts) return 'empty';
     const record = view.record;
     const ready = view.factsReady?.ok ?? view.facts.every((f) => isReadyToContinue(record, f));
@@ -183,9 +185,6 @@ export default {
       const moved = prev[0] !== m || (m === 'decision' && prev[2] !== ui.decisionId) || (m === 'facts' && prev[1] !== String(ui.factId ?? '')) || (m === 'given' && prev[9] !== String(ui.givenId));
       canvasKey = key;
       const keep = { top: canvas.scrollTop, left: canvas.scrollLeft };
-      // A repaint rebuilds the cards: the words being written come back from their draft, and so do focus and caret.
-      const field = document.activeElement?.matches?.('.dc-own-field') ? document.activeElement : null;
-      const caret = field ? [field.selectionStart, field.selectionEnd] : null;
       const shown = !moved ? current?.entries : null;
       const hadGhost = Boolean(current?.ghost);
       current?.player.destroy();
@@ -207,8 +206,14 @@ export default {
       if (m === 'linked') { clear(wrap, linked.card(ui.linked)); return; }
       if (m === 'decision') {
         const d = decisionById(ui.decisionId);
-        current = decisionCanvas(env, d, { canvas, height: frameHeight(), avail: canvas.clientWidth, onPlayback: (on) => { skipButton.hidden = !on; } });
-        clear(wrap, current.el);
+        const build = () => {
+          current = decisionCanvas(env, d, { canvas, height: frameHeight(), avail: canvas.clientWidth, onPlayback: (on) => { skipButton.hidden = !on; } });
+          clear(wrap, current.el);
+        };
+        // The same decision drawn again: the words being written, focus and caret come back as on every repaint
+        // (keepWords); the canvas keeps its own scroll.
+        if (moved) build();
+        else keepWords(build);
         const freshDraft = shown && current.entries.find((entry) => entry.thread && !shown.some((item) => item.key === entry.key));
         if (moved) {
           canvas.scrollTop = 0; canvas.scrollLeft = 0;
@@ -216,8 +221,6 @@ export default {
         } else {
           canvas.scrollTop = keep.top; canvas.scrollLeft = keep.left;
           requestAnimationFrame(() => current?.wires());
-          const again = caret && wrap.querySelector('.dc-own-field');
-          if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(...caret); }
           if (freshDraft) {
             ui.sel = freshDraft.key;
             current.player.play(freshDraft.key);
@@ -327,6 +330,7 @@ export default {
           return h('li', { style: { '--i': i }, data: { step: d.id } }, h('button', { type: 'button', onclick: () => openDecision(d.id) }, h('i.dc-ok', icon('ok')), h('span', h('small', d.title), h('b', o?.name ?? '')), unpriced ? h('em', estimating() ? 'estimating' : 'not priced') : optEst ? h('em', `${formatOptionSize(optEst.size)} · ${formatMinutes(optEst.minutes.n, { exact: true })}`) : c ? h('em', short(c.n, unit)) : null),
             cardBadge(threadsOfDecision(v.record, d.id)));
         })),
+        v.path.map(viewAlert),
         h('div.dc-done-a', h('button.btn.pri', { type: 'button', onclick: () => frame.go(nextStep()) }, `Go to ${nextLabel()}`, icon('arrow')), h('button.btn', { type: 'button', onclick: () => { ui.view = 'settled'; paint(); } }, 'See what is settled by convention')));
     }
 
@@ -344,8 +348,36 @@ export default {
     // too is allowed (later steps need an option) only after a warning, since it writes a second copy: a conflict.
     const backlogLink = (d) => (d?.link?.authority === 'backlog' && typeof d.link.item === 'string' && typeof d.link.decision === 'string' ? d.link : null);
     const linkKey = (l) => `${l.repo}|${l.item}|${l.decision}`;
+    // A decision Playout answers into a D-NN view (authority "record"): an alert only when the file cannot hold the
+    // answer or could not be written, and why (PL-168), so the item never waits on it unexplained. Shown on the
+    // decision and, since a choice moves Decide on, where Decide lands once every decision is made (doneBlock).
+    function viewAlert(d) {
+      if (d?.link?.authority !== 'record' || typeof d.link.item !== 'string' || typeof d.link.decision !== 'string') return null;
+      const note = linkedViewNote(d.link.item, linked.get(linkKey(d.link))?.d);
+      return note ? h('p.dc-prop.dc-linkp.dc-viewp', { attrs: { role: 'alert' } }, icon('rules'),
+        h('span', h('b', `${note.head} `), note.why),
+        h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(d.link)) }, `Open ${d.link.item} ${d.link.decision}`)) : null;
+    }
+    // A decision Playout answers into a D-NN view says so and can be unlinked (PL-172): the file is then the item's again, Open.
+    function recordNote(d, alert) {
+      const l = d.link;
+      if (typeof l.item !== 'string' || typeof l.decision !== 'string') return alert;
+      return [alert, h('p.dc-prop.dc-linkp', icon('rules'),
+        h('span', h('b', `Linked to ${l.item} ${l.decision}. `), 'Playout writes this answer there, and the file is a read-only view of it.'),
+        alert ? null : h('button.btn.sm', { type: 'button', onclick: () => openLinked(linkKey(l)) }, `Open ${l.item} ${l.decision}`),
+        h('button.btn.sm.quiet', { type: 'button', onclick: () => unlink(d) }, 'Unlink'))];
+    }
     function linkNote(d) {
+      if (d?.link?.authority === 'record') return recordNote(d, viewAlert(d));
       const l = backlogLink(d);
+      // A backlog link naming no item ID or D-NN, or a file its item lacks, is never read: the decision stays open, and says why (PL-166).
+      const problem = d?.link?.authority === 'backlog' ? R.backlogLinkProblem(d.link, linked.itemOf(d.link.repo, d.link.item)) : null;
+      if (problem) {
+        const named = [d.link.item, d.link.decision].filter((x) => typeof x === 'string' && x).join(' ') || 'a backlog question';
+        return h('p.dc-prop.dc-linkp', { attrs: { role: 'alert' } }, icon('rules'),
+          h('span', h('b', `Linked to ${named}. `), `Problem: ${problem}. This decision stays open until the link is fixed or removed.`),
+          h('button.btn.sm.quiet', { type: 'button', onclick: () => unlink(d) }, 'Unlink'));
+      }
       if (!l) {
         if (d?.link || !linkable().length) return null;
         return h('p.dc-prop.dc-linkp', h('button.btn.sm.quiet', { type: 'button', onclick: () => linkTo(d) }, icon('rules'), 'Link to a backlog question'));
@@ -365,33 +397,17 @@ export default {
       return t ? linked.list().filter(({ item, d }) => item.repo === t.repo && item.id === t.item && d.outcome === 'open' && d.authority === 'backlog' && !d.conflict && !d.links?.length) : [];
     };
     async function linkTo(d) {
-      const choices = linkable();
-      let picked = choices[0]?.d.id;
-      // One radio group: a pick marks the buttons in place, so focus stays; the arrow keys move the pick.
-      const buttons = choices.map(({ item, d: f }, i) => h('button.dc-lopt', { type: 'button', attrs: { role: 'radio' }, onclick: () => pickAt(i) },
-        h('b', `${item.id} ${f.id}`), h('span', f.title || f.question)));
-      const mark = () => buttons.forEach((b, i) => {
-        const on = choices[i].d.id === picked;
-        b.classList.toggle('on', on);
-        b.setAttribute('aria-checked', String(on));
-        b.tabIndex = on ? 0 : -1;
-      });
-      const pickAt = (i) => { picked = choices[i].d.id; mark(); buttons[i].focus(); };
-      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
-      const pick = h('div.dc-lopts.dc-linkpick', {
-        attrs: { role: 'radiogroup', 'aria-label': 'Open backlog questions' },
-        onkeydown: (e) => {
-          if (!step[e.key]) return;
-          e.preventDefault();
-          pickAt((Math.max(0, buttons.indexOf(document.activeElement)) + step[e.key] + buttons.length) % buttons.length);
-        },
-      }, buttons);
-      mark();
+      // One radio group (link-chooser.js); a file with a close title is suggested first, never linked unasked (PL-172).
+      const pick = linkChooser(d, linkable());
+      const now = record().choices?.[d.id];
       await dialog({
         title: 'Link to a backlog question',
-        sub: `“${d.title}” is then answered in that question’s decision file, and Playout keeps no second copy. Its letters map to this decision’s options by name.`,
-        body: pick,
-        actions: [{ label: 'Cancel' }, { label: 'Link', primary: true, on: async () => { await actions.linkDecision(d.id, picked); linked.refresh(); return true; } }],
+        // A decision answered here already (a capability arrives chosen) keeps its answer, and the file shows it (PL-172).
+        sub: now && !now.from
+          ? `“${d.title}” is answered in Playout already, so that question’s file becomes a read-only view of this answer. Playout writes it there, by the letter of the option with the same name.`
+          : `“${d.title}” is then answered in that question’s decision file, and Playout keeps no second copy. Its letters map to this decision’s options by name.`,
+        body: [pick.suggested ? h('p.pane-note', `${record().link.item} ${pick.suggested} has a title close to this decision’s. Check it is the same question before you link it.`) : null, pick.el],
+        actions: [{ label: 'Cancel' }, { label: 'Link', primary: true, on: async () => { await actions.linkDecision(d.id, pick.picked()); linked.refresh(); return true; } }],
       });
     }
     async function unlink(d) {
@@ -764,6 +780,11 @@ export default {
     function noteSection(d, o, chosen, how) {
       if (how.kind !== 'choose') return null;
       const now = record().choices[d.id] ?? null;
+      // A choice its linked D-NN answers keeps its note in that file (PL-166): shown here, changed only there.
+      if (chosen && now?.from) {
+        return now.note ? h('div.sec', { style: { '--d': 2 } }, h('h4', 'Note'), h('p', now.note),
+          h('div.dc-note-f', h('small', `Written in ${now.from.item} ${now.from.decision}. Change it there; it travels with the choice into the spec.`))) : null;
+      }
       const saved = chosen ? now?.note ?? '' : '';
       const key = `${d.id}/note/${o.id}`;
       const kept = readDraft(frame, key);
@@ -1303,7 +1324,6 @@ export default {
         const m = mode();
         if (m === 'facts') {
           const f = currentFact(env);
-          if (f?.kind === 'platforms' && !record().handoff) { toggleTargetByIndex(env, n - 1); return; }
           if (f && f.answers[n - 1] && !record().handoff) { pickAnswer(f.id, f.answers[n - 1].id); return; }
         } else if (m === 'decision') {
           const entry = current?.entries[n - 1];

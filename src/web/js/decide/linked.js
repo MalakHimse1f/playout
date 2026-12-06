@@ -3,6 +3,7 @@
 // through the same Mac API as the phone, from the revision it was read at. Playout keeps no copy of it.
 // The server says who answers each file (`authority`, `writable`, `conflict`); this file only draws and sends.
 
+import { featureDecisions, linkedItems } from '/core/record.js';
 import { api } from '../api.js';
 import { keepPlace, whenCalm } from '../live.js';
 import { h, relTime } from '../ui.js';
@@ -16,26 +17,23 @@ const sentence = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 /** An unsaved answer in words: "option A, note: only coaches" or "your own words: ...". */
 const draftWords = (draft) => (draft.choice === 'Other' ? `your own words: ${draft.own ?? ''}` : `option ${draft.choice}${draft.note ? `, note: ${draft.note}` : ''}`);
 
-/** The items a record links: its own link, then each decision-level link's item, once each. */
-export function linkedTargets(record) {
-  const all = [record?.link, ...(record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)]
-    .filter((l) => l && typeof l.repo === 'string' && typeof l.item === 'string');
-  return [...new Map(all.map((l) => [`${l.repo}|${l.item}`, { repo: l.repo, item: l.item }])).values()];
-}
-
 /**
- * Whether a linked item has an Open D-NN file, from the backlogs already read (`state.backlogs`, by folder label).
- * A file this record answers (authority "record") is left out: Decide's own decision says whether it waits.
+ * Why a read-only view does not hold the feature's answer, as the server says it (`view`, PL-168): { head, why }, as
+ * "SS-040 D-02 stays Open." and "The answer is ...". Null when it holds it. Decide shows it on the file's card and
+ * on the decision.
  */
-export function linkedOpen(record, backlogs) {
-  const ours = new Set((record?.stage?.decisions?.decisions ?? []).map((d) => d?.link)
-    .filter((l) => l?.authority === 'record').map((l) => `${l.repo}|${l.item}|${l.decision}`));
-  return linkedTargets(record).some((t) => backlogs?.[t.repo]?.rows?.find((r) => r.id === t.item)?.decisions
-    ?.some((d) => d.open && !ours.has(`${t.repo}|${t.item}|${d.id}`)));
-}
+export const viewNote = (itemId, d) => (d?.view?.why
+  ? { head: `${itemId} ${d.id} ${d.view.open ? 'stays Open' : 'could not be updated'}.`, why: `${sentence(d.view.why)}.` } : null);
 
 /**
- * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, outline, card, inspector }
+ * What a read of the linked items depends on: the items, and each answer the feature writes into a view (authority
+ * "record"), since a new answer can leave its file Open and the read says why.
+ */
+const readKey = (record) => JSON.stringify([linkedItems(record), featureDecisions(record)
+  .filter((d) => d.link?.authority === 'record').map((d) => [d.id, record.choices?.[d.id] ?? null, record.own?.[d.id]?.text ?? null])]);
+
+/**
+ * createLinked({ projectId(), record(), paint(), openDecision(id), deps? }) → { refresh, list, get, itemOf, outline, card, inspector }
  * `deps`: { item(p, id, repo), answer(p, id, d, body, repo) }, the API by default.
  */
 export function createLinked({ projectId, record, paint, openDecision, deps = { item: api.backlogItem, answer: api.answerItemDecision } }) {
@@ -51,8 +49,8 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
 
   async function refresh() {
     const n = ++asked;
-    const targets = linkedTargets(record());
-    loaded = JSON.stringify(targets);
+    const targets = linkedItems(record());
+    loaded = readKey(record());
     const next = await Promise.all(targets.map(async (t) => {
       try { return await deps.item(projectId(), t.item, t.repo); } catch (error) { return { repo: t.repo, id: t.item, decisions: [], error: error.message }; }
     }));
@@ -72,11 +70,13 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
     // the note or own answer keeps its focus, caret and words.
     if (shown) whenCalm('linked', () => keepPlace(paint));
   }
-  /** Read again when the record's links changed since the last read. */
-  const follow = () => { if (JSON.stringify(linkedTargets(record())) !== loaded) refresh(); };
+  /** Read again when the record's links, or an answer it writes into a view, changed since the last read. */
+  const follow = () => { if (readKey(record()) !== loaded) refresh(); };
 
   const list = () => items.flatMap((item) => (item.decisions ?? []).map((d) => ({ key: keyOf(item, d), item, d })));
   const get = (key) => list().find((x) => x.key === key) ?? null;
+  /** A linked item as last read ({ ...item, error? }), or undefined until it is. */
+  const itemOf = (repo, id) => items.find((item) => item.repo === repo && item.id === id);
 
   const stateOf = (d) => (d.conflict || d.outcome === 'invalid' ? 'conflict' : d.authority === 'record' ? 'record' : d.open ? 'open' : 'decided');
   const STATE_WORD = { conflict: 'Conflict', record: 'Answered in Playout', open: 'Open', decided: 'Decided' };
@@ -93,7 +93,9 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
         (item.decisions ?? []).map((d) => {
           const key = keyOf(item, d);
           return h(`button.dc-linked-r${key === current ? '.on' : ''}`, { type: 'button', data: { k: key, s: stateOf(d) }, onclick: () => open(key) },
-            h('i.dc-ldot', { data: { s: stateOf(d) } }), h('span', h('b', d.id), ' ', d.title), h('em', STATE_WORD[stateOf(d)]));
+            h('i.dc-ldot', { data: { s: stateOf(d) } }), h('span', h('b', d.id), ' ', d.title),
+            // A view that does not hold the feature's answer says so here too (PL-168): the card says why.
+            h('em', viewNote(item.id, d) ? (d.view.open ? 'Stays Open' : 'Not updated') : STATE_WORD[stateOf(d)]));
         }))));
   }
 
@@ -150,6 +152,7 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
       d.authority === 'record' && !d.conflict ? h('div.dc-lnote',
         'This file is a read-only view. ', linkedHere ? `The answer is written in Playout, in “${linkedHere.title}”.` : 'The answer is written in Playout.',
         linkedHere && openDecision ? h('button.btn.sm', { type: 'button', onclick: () => openDecision(linkedHere.decision, linkedHere.feature) }, 'Open it') : null) : null,
+      viewNote(item.id, d) ? h('div.dc-lnote.bad.dc-lview', { attrs: { role: 'alert' } }, h('span', h('b', viewNote(item.id, d).head), ' ', viewNote(item.id, d).why)) : null,
       outside.has(key) ? h('div.dc-lnote', { attrs: { role: 'status' } }, `Changed outside Playout ${relTime(outside.get(key))}. This is the file as it is now.`) : null,
       refused.has(key) ? h('div.dc-lnote.bad', { attrs: { role: 'alert' } }, refused.get(key)) : null,
       draft?.choice && (stale || !d.writable) ? h('div.dc-lnote',
@@ -191,5 +194,5 @@ export function createLinked({ projectId, record, paint, openDecision, deps = { 
     ];
   }
 
-  return { refresh, follow, list, get, outline, card, inspector };
+  return { refresh, follow, list, get, itemOf, outline, card, inspector };
 }

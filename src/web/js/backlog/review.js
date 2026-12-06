@@ -10,7 +10,9 @@ import { keyChip, viewButton } from './list.js';
 import { primary, reason } from './pane.js';
 import { checkName, tally } from './progress.js';
 import { took } from './runs.js';
-import { builtSince, reviewSettings } from '/core/verdicts.js';
+import { asSentence } from '/core/legible.js';
+import { sliceAt } from '/core/record.js';
+import { builtSince, reviewSettings, sliceHasBuild } from '/core/verdicts.js';
 import { countWords, pictureName, roundsBlock, sendAll, verdictList, verdictState } from './verdicts.js';
 import { nextRound, signoffLine, signoffPage } from './signoff.js';
 import { mergeBlock } from './merge.js';
@@ -209,9 +211,32 @@ function specBlock(ctx) {
     roundsBlock(vs, vctx, { onStop: ctx.stop }));
 }
 
-/** The review redrew the pictures and could not write the exported orders again: they link the earlier ones (PL-115). */
+/**
+ * The review redrew the pictures and could not write the exported orders again: they link the earlier ones (PL-115).
+ * In plain words, with the file names and never a path or the system's message: a result an older Playout saved
+ * carries only that message, so it is not shown (PL-169).
+ */
 export function ordersWarning(rv) {
-  return rv.orders && !rv.orders.ok ? h('p.bl-warn', h('b', 'The orders were not written again. '), `${rv.orders.error}. Export again to update them.`) : null;
+  if (!rv.orders || rv.orders.ok) return null;
+  const files = rv.orders.files ?? [];
+  const why = rv.orders.why ? `${asSentence(rv.orders.why)} ` : '';
+  if (!files.length) return h('p.bl-warn', h('b', 'The orders were not written again. '), `${why}Export again to update them.`);
+  const one = files.length === 1;
+  return h('p.bl-warn', h('b', `${files.join(', ')} ${one ? 'was' : 'were'} not written again. `), `${why}Export again to update ${one ? 'it' : 'them'}.`);
+}
+
+/**
+ * An earlier slice's review, kept as history while the current slice has none (PL-258): when it was made, and a link
+ * that opens it as it was. The file stays where it is until this slice's first review replaces it.
+ */
+function earlierReview(ctx, record) {
+  const rv = ctx.files.earlier;
+  if (!rv) return null;
+  const n = sliceAt(record, rv.at);
+  const when = relTime(rv.at);
+  return h('p.bl-earlier', `${n ? `Slice ${n}` : 'An earlier slice'} was reviewed${when ? ` ${when}` : ''}. `,
+    h('a.lk', { href: ctx.files.url('review.json'), target: '_blank', rel: 'noopener' }, n ? `Open slice ${n}’s review` : 'Open its review',
+      h('span.sr', ' (opens in a new tab)')));
 }
 
 export function reviewPage(model, ctx) {
@@ -240,7 +265,8 @@ export function reviewPage(model, ctx) {
           h('li', h('b', plural(layout?.parts.length ?? 0, 'part id')), h('span', 'looked for in the source')),
           h('li', h('b', plural(states, 'screenshot')), h('span', `${plural(layout?.screens.length ?? 0, 'screen')} in every state, each put beside its wireframe`)),
           h('li', h('b', reviewSettings(ctx.s.project.settings).agent ? 'A reviewing agent' : 'No reviewing agent'), h('span', reviewSettings(ctx.s.project.settings).agent ? 'gives every scenario a verdict: met, missed, or could not be checked' : 'turned off in project settings: every scenario waits for a person to look')),
-          h('li', h('b', reviewSettings(ctx.s.project.settings).rounds ? plural(reviewSettings(ctx.s.project.settings).rounds, 'fix round') : 'No fix round'), h('span', reviewSettings(ctx.s.project.settings).rounds ? 'at most, for what is missed, then it stops and asks you' : 'misses wait for you')))),
+          h('li', h('b', reviewSettings(ctx.s.project.settings).rounds ? plural(reviewSettings(ctx.s.project.settings).rounds, 'fix round') : 'No fix round'), h('span', reviewSettings(ctx.s.project.settings).rounds ? 'at most, for what is missed, then it stops and asks you' : 'misses wait for you'))),
+        earlierReview(ctx, record)),
       specBlock(ctx),
     ];
   }
@@ -294,8 +320,11 @@ export function reviewPane(model, ctx) {
         h('li', h('b', 'Parts'), ' are the ids the wireframes name. A missing one was likely not built, or not labelled.'),
         h('li', h('b', 'Screens'), ' open large in a new tab, wireframe on the left, app on the right.'))) : null,
     h('div.sec-act',
-      primary(live?.kind === 'review' ? 'Reviewing' : rv ? 'Run review again' : 'Run review', ctx.review, gate.review),
-      reason(gate.review, ctx),
+      // Nothing is offered to run before the slice has a build (PL-135). With no review the headline says to build first.
+      // An earlier slice's review is not this slice's (PL-258, files.js), so `rv` is this slice's or none.
+      sliceHasBuild(ctx.s.view.record) || live?.kind === 'review' ? [
+        primary(live?.kind === 'review' ? 'Reviewing' : rv ? 'Run review again' : 'Run review', ctx.review, gate.review),
+        reason(gate.review, ctx)] : rv || unread ? reason(gate.review, ctx) : null,
       h('button.btn.wide', { type: 'button', onclick: () => ctx.view('all') }, icon('back'), 'Work orders')),
   ];
 }

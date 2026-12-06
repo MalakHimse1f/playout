@@ -76,15 +76,63 @@ export function redrawPrompt(core, project, record, requests) {
 }
 
 /**
- * One key for a layout check problem: its words and where it is, with the screen named by id and the
- * device and pose by name, so a problem on another screen or pose, or a reordered list, is not the same one.
+ * What tells a list item from its siblings wherever it stands: its id, its device and pose, or, with neither,
+ * what it says (its own plain values, not the lists and objects inside it). A string item is itself.
+ */
+function itemName(item) {
+  if (!isObject(item)) return JSON.stringify(item);
+  if (typeof item.id === 'string') return JSON.stringify({ id: item.id });
+  if (typeof item.target === 'string' && typeof item.state === 'string') return JSON.stringify({ pose: `${item.target}/${item.state}` });
+  return JSON.stringify(Object.entries(item).filter(([, v]) => v === null || typeof v !== 'object').sort(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+/**
+ * One key for a layout check problem: its words and where it is. Each list position in its path is named by the
+ * item there (see itemName), with how many siblings before it share that name, so a problem on another screen or
+ * pose is not the same one, and inserting or reordering items does not make an old problem look new (PL-129).
  */
 export function problemKey(layout, p) {
-  const [, i, j, rest] = /^screens\[(\d+)\](?:\.states\[(\d+)\])?(.*)$/s.exec(p.path ?? '') ?? [];
-  if (i === undefined) return JSON.stringify([p.path, p.msg]);
-  const screen = layout.screens[i];
-  const state = j === undefined ? null : screen?.states?.[j];
-  return JSON.stringify([screen?.id ?? i, state ? `${state.target}/${state.state}` : j ?? null, rest, p.msg]);
+  return problemKeys(layout)(p);
+}
+
+/**
+ * problemKey for many problems on one layout: each list is named once, item by item, however many problems are in
+ * it, so an answer with thousands of bad items is keyed in time that grows with it, not with its square.
+ */
+export function problemKeys(layout) {
+  const named = new WeakMap();
+  const namesOf = (list) => {
+    if (!named.has(list)) {
+      const seen = new Map();
+      named.set(list, list.map((item) => {
+        const name = itemName(item);
+        const before = seen.get(name) ?? 0;
+        seen.set(name, before + 1);
+        return [name, before];
+      }));
+    }
+    return named.get(list);
+  };
+  return (p) => {
+    const where = [];
+    let at = layout;
+    for (const [, key, index] of (p.path ?? '').matchAll(/([^.[\]]+)|\[(\d+)\]/g)) {
+      if (key !== undefined) {
+        where.push(key);
+        at = isObject(at) ? at[key] : undefined;
+        continue;
+      }
+      const n = Number(index);
+      if (!Array.isArray(at) || n >= at.length) {
+        where.push(n);
+        at = undefined;
+        continue;
+      }
+      where.push(namesOf(at)[n]);
+      at = at[n];
+    }
+    return JSON.stringify([where, p.msg]);
+  };
 }
 
 /** Problems with a reply: unknown screens, comments not answered once, and what the layout checks find new. */
@@ -106,9 +154,10 @@ export function redrawProblems(core, ctxCheck, record, requests, value) {
   for (const id of asked) if (!seen.has(id)) report('answers', `Comment "${id}" has no answer.`);
   if (problems.length || (!value.screens?.length && !value.parts?.length)) return problems;
   // The layout checks, on the drawing with the changes in place. A problem the drawing had before is not the agent's.
-  const before = new Set(ctxCheck(layout).map((p) => problemKey(layout, p)));
+  const before = new Set(ctxCheck(layout).map(problemKeys(layout)));
   const after = N.mergeLayout(layout, value);
-  for (const p of ctxCheck(after)) if (!before.has(problemKey(after, p))) report(p.path, p.msg);
+  const keyOf = problemKeys(after);
+  for (const p of ctxCheck(after)) if (!before.has(keyOf(p))) report(p.path, p.msg);
   return problems;
 }
 
@@ -206,7 +255,7 @@ export function arrangeProblems(ctxCheck, record, id, value) {
   if (value.versions.length < min || value.versions.length > max) report('versions', `Draw ${min} or ${max} versions.`);
   const current = layout.screens.find((s) => s.id === id);
   const seen = [JSON.stringify(current)];
-  const before = new Set(ctxCheck(layout).map((p) => problemKey(layout, p)));
+  const before = new Set(ctxCheck(layout).map(problemKeys(layout)));
   value.versions.forEach((v, i) => {
     if (v.screen.id !== id) return report(`versions[${i}].screen.id`, `Keep the screen's id "${id}".`);
     const poses = (s) => s.states.map((x) => `${x.target}/${x.state}`).sort().join(', ');
@@ -218,8 +267,9 @@ export function arrangeProblems(ctxCheck, record, id, value) {
     if (!v.name.trim()) report(`versions[${i}].name`, 'Name the version in a few words.');
     const at = `screens[${layout.screens.findIndex((s) => s.id === id)}]`;
     const after = N.mergeLayout(layout, { screens: [v.screen], parts: v.parts });
+    const keyOf = problemKeys(after);
     for (const p of ctxCheck(after)) {
-      if (!before.has(problemKey(after, p))) report(`versions[${i}].${p.path.startsWith(at) ? `screen${p.path.slice(at.length)}` : p.path}`, p.msg);
+      if (!before.has(keyOf(p))) report(`versions[${i}].${p.path.startsWith(at) ? `screen${p.path.slice(at.length)}` : p.path}`, p.msg);
     }
   });
   return problems;

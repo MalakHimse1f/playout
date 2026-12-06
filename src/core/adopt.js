@@ -4,7 +4,7 @@
 //
 // A reader never guesses (section 1): an item is offered for import only when its source says plainly that it has
 // not started. Everything else is listed as excluded with the reason, and the source stays as it is.
-import { linesOf, nextId, parseBacklog } from './backlog.js';
+import { CATEGORIES, linesOf, nextId, parseBacklog } from './backlog.js';
 
 /** What an item's source says about it. Only 'unstarted' is offered for import. */
 export const STATES = ['unstarted', 'in-progress', 'decision', 'finished', 'unclear'];
@@ -325,11 +325,36 @@ export function appendRows(text, rows) {
   const last = lines[lastIndex];
   const eol = last.eol || lines[parsed.header].eol || '\n';
   const columns = parsed.columns;
-  const add = rows.map((r) => `| ${columns.map((c) => ({ ID: `[${r.id}](work/${r.id}/)`, Title: r.title, Type: r.type, Status: r.status })[c] ?? '').join(' | ')} |`);
+  const add = rows.map((r) => `| ${columns.map((c) => ({ ID: `[${r.id}](work/${r.id}/)`, Title: r.title, Type: r.type, Status: r.status, Category: r.category ?? '' })[c] ?? '').join(' | ')} |`);
   const at = last.end;
   // The last line has no ending: the new rows start on a line of their own, and the file still ends without one.
   return last.eol ? text.slice(0, at + last.eol.length) + add.map((r) => r + eol).join('') + text.slice(at + last.eol.length)
     : text.slice(0, at) + add.map((r) => eol + r).join('') + text.slice(at);
+}
+
+/**
+ * Adds rows each at its place and changes no other byte (PL-528, docs/REPOSITORY-FORMAT.md section 2): above the
+ * finished rows, which stay at the bottom, and in a backlog with a Category column after the last unfinished row of
+ * its category or an earlier one, so rows keep running in category order. A row is { id, title, type, status,
+ * category }. Each new line takes the line ending of the line it goes after. Refused (null) like appendRows.
+ */
+export function insertRows(text, rows) {
+  let out = text;
+  for (const row of rows) {
+    const parsed = parseBacklog(out);
+    if (parsed.readOnly || parsed.header < 0) return null;
+    const categorized = parsed.columns.includes('Category');
+    const rank = (category) => { const at = CATEGORIES.indexOf(category); return at < 0 ? CATEGORIES.length : at; };
+    const before = parsed.rows.find((r) => r.role === 'finished' || (categorized && rank(r.category) > rank(row.category)));
+    if (!before) { out = appendRows(out, [row]); if (out === null) return null; continue; }
+    const lines = linesOf(out);
+    const above = lines[before.line - 1];
+    const eol = above?.eol || lines[before.line].eol || '\n';
+    const cells = parsed.columns.map((c) => ({ ID: `[${row.id}](work/${row.id}/)`, Title: row.title, Type: row.type, Status: row.status, Category: row.category ?? '' })[c] ?? '');
+    const at = lines[before.line].start;
+    out = `${out.slice(0, at)}| ${cells.join(' | ')} |${eol}${out.slice(at)}`;
+  }
+  return out;
 }
 
 /** IDs written anywhere in a text, with this prefix. */

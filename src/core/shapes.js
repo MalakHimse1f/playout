@@ -163,6 +163,7 @@ const Settled = {
   id: 'id', text: 'string', source: 'string', footing: FOOTING,
   'given?': 'string', 'when?': 'string', 'then?': 'string',
   'cost?': ['ref', 'Cost'], 'screen?': 'id',
+  'changes_build?': 'boolean',   // an assumed line that changes what gets built holds the ready check (PL-219)
 };
 
 const DecisionStart = { wire: ['ref', 'Screen'], 'action?': 'id' };
@@ -182,7 +183,7 @@ export const STAGES = {
       'limits?': 'string', footing: FOOTING, 'ref?': 'string',
     }],
     conventions: [{ id: 'id', text: 'string', footing: FOOTING, 'ref?': 'string' }],
-    'existing_screens?': [{ 'id?': 'id', name: 'string', layout: 'string', footing: FOOTING, 'ref?': 'string', 'poses?': ['string'], 'shell?': ['enum', ...EXISTING_SHELLS] }],
+    'existing_screens?': [{ 'id?': 'id', name: 'string', layout: 'string', footing: FOOTING, 'ref?': 'string', 'poses?': ['string'], 'shell?': ['enum', ...EXISTING_SHELLS], 'changes_build?': 'boolean', 'unsupported?': 'string' }],
     'supports?': { 'text_size?': InfoLine, 'rtl?': InfoLine, 'longest_language?': InfoLine },
     'fixed?': { 'brand?': InfoLine, 'design_system?': InfoLine, 'accessibility?': InfoLine },
     'visual?': ['enum', 'established', 'early'],   // whether the app has a visual language a spec can follow
@@ -211,7 +212,7 @@ export const STAGES = {
   research: {
     summary: 'string',
     findings: [{ id: 'id', claim: 'string', detail: 'string', footing: FOOTING, sources: [Source] }],
-    settled: [{ id: 'id', text: 'string', source: 'string', footing: FOOTING }],
+    settled: [{ id: 'id', text: 'string', source: 'string', footing: FOOTING, 'changes_build?': 'boolean' }],
     notes: ['string'],
   },
 

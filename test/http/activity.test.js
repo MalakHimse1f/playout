@@ -51,7 +51,7 @@ test('a running job is listed on every page with its label, project, feature, st
     { label: 'Reading the brief', project: p, feature: f, kind: 'run', state: 'running', step: 'Reading the brief and PROJECT.md', open: `/p/${p}/f/${f}/brief`, stoppable: true },
   );
   assert.ok(Date.parse(row.started));
-  assert.ok(typeof row.agent === 'string' && row.agent.length > 0, 'the agent it runs on, from the routing (PL-229)');
+  assert.ok(typeof row.agent === 'string' && row.agent.length > 0, 'the agent it runs on, the one it started (PL-229, PL-239)');
   assert.equal(row.projectName, (await call(server, 'GET', '/api/projects')).json.find((x) => x.id === p).name, 'the project by its name');
 
   for (const stream of [elsewhere, home]) {
@@ -162,9 +162,11 @@ test('the first step says the agent at work, not Starting; a newer stage says it
   assert.equal(activityRow(job([{ type: 'status', text: 'Reading the brief' }, { type: 'stage-end', stage: 'ground' }, { type: 'stage-start', stage: 'research', text: 'codex gpt-5 medium' }]), true).step, 'Working with codex gpt-5 medium');
   assert.equal(activityRow(job([{ type: 'stage-start', stage: 'research', text: 'claude' }, { type: 'status', text: 'claude opus high' }, { type: 'status', text: 'Reading reviews' }]), true).step, 'Reading reviews');
   assert.equal(activityRow(job([]), true).step, null, 'nothing has happened yet, and no agent is known');
-  // PL-229: a job that prints no stage line names its agent, never Starting.
-  assert.equal(activityRow({ ...job([]), agent: 'claude opus high' }, true).step, 'Working with claude opus high');
-  assert.equal(activityRow({ ...job([]), agent: 'claude opus high' }, true).agent, 'claude opus high');
+  // PL-229: a job that prints no stage line names its agent, never Starting: the one it started, as it keeps it (PL-239).
+  const runsOn = { provider: 'claude', model: 'opus', effort: 'high' };
+  assert.equal(activityRow({ ...job([]), runsOn }, true).step, 'Working with claude opus high');
+  assert.equal(activityRow({ ...job([]), runsOn }, true).agent, 'claude opus high');
+  assert.equal(activityRow({ ...job([]), agent: 'claude sonnet medium' }, true).agent, undefined, 'no agent guessed when the job was asked for');
 });
 
 test('a build of a backlog item from the phone is a row too: its item, the project page, Stop for the owner only, and no machine path', () => {
@@ -199,4 +201,37 @@ test('PL-229: each activity row is built once for the owner and once for visitor
   const http = fs.readFileSync(path.join(import.meta.dirname, '../../src/server/http.js'), 'utf8');
   assert.equal(http.match(/byAudience\(/g)?.length, 2, 'both feeds build their rows once per audience');
   assert.doesNotMatch(http, /sendEach\('activity', \(stream\) => \(\{ job: (?:activityRow|buildRow)/);
+});
+
+// ---------- PL-236: an ended run is named by what it ran, not by the export stage every run ends in ----------
+
+const runJob = (state, stage, ran, more = {}) => ({
+  id: 'r', kind: 'run', state, stage, project: 'a', feature: 'b', started: '2026-12-05T11:00:00.000Z',
+  ...(state === 'running' ? {} : { ended: '2026-12-05T11:05:00.000Z' }),
+  events: ran.map((s) => ({ type: 'usage', stage: s, entry: { stage: s, ok: true } })), ...more,
+});
+
+test('PL-236: a finished run says the stages it ran, as the feature page names them; a running one says its stage', () => {
+  const done = activityRow(runJob('done', 'export', ['ground', 'research']), true);
+  assert.equal(done.label, 'Ground to Research');
+  assert.equal(done.state, 'done', 'and the row says it is done beside its name');
+  assert.equal(activityRow(runJob('done', 'export', ['facts']), true).label, 'Facts');
+  assert.equal(activityRow(runJob('done', 'export', ['ground', 'research', 'ground']), true).label, 'Ground to Research', 'ground run again is the same stage');
+  assert.equal(activityRow(runJob('running', 'research', ['ground']), true).label, 'Researching');
+  // A run stopped or failed in a stage worked on it: the stage it ended in closes its range.
+  assert.equal(activityRow(runJob('failed', 'layout', ['ground', 'research'], { error: 'no reply' }), true).label, 'Ground to Layout');
+  assert.equal(activityRow(runJob('stopped', 'research', []), true).label, 'Research');
+});
+
+test('PL-236: a run that ended waiting for people is named by what it ran, else by the stage it waits before, never Writing the outputs', () => {
+  const facts = { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' };
+  const waits = { result: { ran: [], stopped: null, waiting: facts } };
+  // A single Decisions run that waited before it ran anything stays on its stage; a range goes on to the export stage.
+  const single = activityRow(runJob('done', 'decisions', [], waits), true);
+  assert.equal(single.label, 'Decisions');
+  assert.deepEqual(single.waiting, facts);
+  assert.equal(activityRow(runJob('done', 'export', [], waits), true).label, 'Decisions');
+  const range = activityRow(runJob('done', 'export', ['ground', 'research', 'facts'], waits), true);
+  assert.equal(range.label, 'Ground to Facts');
+  for (const row of [single, range]) assert.doesNotMatch(row.label, /Writing the outputs|Drafting/);
 });

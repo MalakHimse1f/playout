@@ -4,7 +4,7 @@
 // Once signed off, the slice shows its estimate against what it took and a follow-up date, and offers the next round:
 // what waited in slice 2 becomes the slice (core/record.js, startNextRound; record.pastSlices keeps the old one).
 
-import { allDecisions, scenarios } from '/core/record.js';
+import { allDecisions, scenarios, sliceNumber } from '/core/record.js';
 import { formatMinutes, formatMinutesRange, formatTokenRange, formatTokens, sliceOutcome } from '/core/sizing.js';
 import { poseText } from '../steps/common.js';
 import { h, plural, relTime } from '../ui.js';
@@ -84,8 +84,8 @@ export function signoffPage(ctx) {
 
 // ---------- after the sign-off: the outcome, the follow-up date and the next round ----------
 
-/** Which slice this is: the first, or the one after those in record.pastSlices. */
-export const sliceNumber = (record) => (record.pastSlices?.length ?? 0) + 1;
+/** Which slice this is: the first, or the one after those in record.pastSlices. One source, core/record.js. */
+export { sliceNumber };
 
 /** A scenario with the option it ships, "How history looks: The list way": a thinned one ships twice, thin then full. */
 function naming(record) {

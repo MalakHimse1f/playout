@@ -185,14 +185,17 @@ export const AUTOPILOT_SHAPES = {
     start: 'id',
     taps: [{ screen: 'id', el: 'string', 'go?': 'string', 'set?': [{ screen: 'id', el: 'string', text: 'string' }] }],
   },
-  // Ask changes a concept that has a demo (PL-186): screens, spec and the app in one reply.
-  change: { screens: [{ id: 'id', html: 'string' }], spec: 'string', app: 'string' },
   // Make a backlog (PL-187): one item per buildable slice of a concept, each naming its screens, elements and scenarios.
   backlog: {
     items: [{
       title: 'string', screens: ['string'], elements: ['string'], behavior: 'string', ui: 'string',
       scenarios: [{ name: 'string', given: ['string'], when: ['string'], then: ['string'] }],
+      // PL-528: the item's scope. Optional so an older reply still reads; the guide asks for all four.
+      // PL-222: `assumptions` names the lines of `assumed` by their ids (A1, A2, ...).
+      'size?': 'string', 'waits_on?': ['string'], 'assumptions?': ['string'], 'not_in?': ['string'],
     }],
+    // PL-222: what the brief, the spec or the assumed answers leave out of the whole concept; every item lists it.
+    'out_of_scope?': ['string'],
   },
 };
 
@@ -280,7 +283,8 @@ export function pageSizing(html) {
   const found = new Set();
   const css = [...String(html).matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].map((m) => m[1]).join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
   const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].split(',').some((sel) => PAGE.test(sel.trim())));
-  const inline = [...String(html).matchAll(/<(?:html|body)\b[^>]*?\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)].map((m) => m[1] ?? m[2]);
+  // PL-210: an unquoted style attribute (style=height:2000px) counts too.
+  const inline = [...String(html).matchAll(/<(?:html|body)\b(?:"[^"]*"|'[^']*'|[^'">])*?\sstyle\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi)].map((m) => m[1] ?? m[2] ?? m[3]);
   for (const decls of [...rules.map((m) => m[2]), ...inline]) for (const m of decls.matchAll(SIZING)) found.add(m[1].toLowerCase());
   return [...found];
 }
@@ -414,10 +418,8 @@ export function appProblems(value, screens) {
   const have = new Set(elementIds(value.html));
   const missing = [...new Set(screens.flatMap((s) => elementIds(s.html)))].filter((id) => !have.has(id));
   if (missing.length) problems.push({ path: 'html', msg: `keep data-el on every element of the drawn screens; missing: ${missing.join(', ')}` });
-  // PL-208: the prototype reaches every drawn screen; each screen's root carries data-screen="<screen id>".
-  const views = new Set([...String(value.html).matchAll(/data-screen\s*=\s*["']([^"']+)["']/g)].map((m) => m[1]));
-  const unreached = screens.map((s) => s.id).filter((id) => !views.has(id));
-  if (unreached.length) problems.push({ path: 'html', msg: `make every drawn screen part of the app, its root marked data-screen="<screen id>"; missing: ${unreached.join(', ')}` });
+  // PL-234: no data-screen is asked for: a prototype written before PL-208 has none, and only the demo's own player
+  // (demoHtml) reads it, on the templates Playout builds.
   if (/\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i.test(value.html)) {
     problems.push({ path: 'html', msg: 'inline everything: the prototype runs offline and loads nothing from the network' });
   }
@@ -469,14 +471,16 @@ function screenTemplate({ id, html }) {
 }
 
 // Shows one screen's template at a time in the page's own body; a tap on a wired data-el (the innermost wired one)
-// sets its canned texts (the element's first text, so labels inside it stay) and goes where the wiring says; "back"
-// goes to the screen before; forms never submit, and a drawn link off the happy paths does nothing (PL-208 review: it
-// would take the frame away from the demo).
+// sets its canned texts (the element's first text, so labels inside it stay; a field's value, PL-234) and goes where
+// the wiring says; "back" goes to the screen before; forms never submit, and a drawn link off the happy paths does
+// nothing (PL-208 review: it would take the frame away from the demo). PL-234: a tap that goes to a screen already in
+// the history goes back to it, so back from there goes where that screen was reached from; and the screen shown is on
+// the html element as data-po-screen, which the canvas's picker sends with a tap so the spec follows the screen.
 const DEMO_PLAYER = `addEventListener('DOMContentLoaded',()=>{const W=JSON.parse(document.getElementById('po-wiring').textContent);const S=new Map();const hist=[];let cur=null;
 const put=(el,s)=>{for(const a of [...el.attributes])el.removeAttribute(a.name);const t=document.createElement('template');t.innerHTML='<i '+(s||'')+'></i>';for(const a of t.content.firstChild.attributes)el.setAttribute(a.name,a.value);};
-const show=(id,back)=>{const t=document.querySelector('template[data-screen="'+id+'"]');if(!t)return;if(cur&&!back&&cur!==id)hist.push(cur);cur=id;put(document.documentElement,t.dataset.html);put(document.body,t.dataset.body);document.body.replaceChildren(t.content.cloneNode(true));
+const show=(id,back)=>{const t=document.querySelector('template[data-screen="'+id+'"]');if(!t)return;if(cur&&!back&&cur!==id){const i=hist.indexOf(id);if(i<0)hist.push(cur);else hist.length=i;}cur=id;put(document.documentElement,t.dataset.html);document.documentElement.setAttribute('data-po-screen',id);put(document.body,t.dataset.body);document.body.replaceChildren(t.content.cloneNode(true));
 for(const [k,v] of S){const [s,el]=k.split('\\n');if(s===id)for(const e of document.body.querySelectorAll('[data-el]'))if(e.dataset.el===el)txt(e,v);}scrollTo(0,0);};
-const txt=(e,v)=>{const w=document.createTreeWalker(e,4);let n;while((n=w.nextNode())&&!n.nodeValue.trim());if(n)n.nodeValue=v;else e.textContent=v;};
+const txt=(e,v)=>{if(e.matches('input,textarea')){e.value=v;return;}const w=document.createTreeWalker(e,4);let n;while((n=w.nextNode())&&!n.nodeValue.trim());if(n)n.nodeValue=v;else e.textContent=v;};
 document.addEventListener('click',(e)=>{for(let t=e.target.closest('[data-el]');t;t=t.parentElement&&t.parentElement.closest('[data-el]')){const w=W.taps.find((x)=>x.screen===cur&&x.el===t.dataset.el);if(!w)continue;e.preventDefault();for(const s of w.set||[])S.set(s.screen+'\\n'+s.el,s.text);if(w.go==='back'){const p=hist.pop();if(p)show(p,true);}else show(w.go||cur,!w.go);return;}if(e.target.closest('a[href]'))e.preventDefault();});
 document.addEventListener('submit',(e)=>e.preventDefault());show(W.start);});`;
 

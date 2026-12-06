@@ -2,7 +2,7 @@
 // holding or finishing an order, the in-flight limit, an export. Dialogs say what is about to happen.
 
 import { sliceNumber } from '/core/record.js';
-import { reviewSettings } from '/core/verdicts.js';
+import { reviewSettings, reviewWhy } from '/core/verdicts.js';
 import { api, fileBase } from '../api.js';
 import { agentPicker } from '../assist/agent.js';
 import { routingFor } from '../state.js';
@@ -25,11 +25,13 @@ export function gates(s, live) {
     : null;
   // With a crew the build dialog picks the agents, so any agent that runs here will do; else the build routing's must.
   const agent = settings?.crew?.lead ? { ok: Boolean(s.providers?.some((p) => p.available)), route: {} } : agentsState(s.providers, settings, 'build');
+  // A review holds the current slice's build against the spec: before there is one, there is nothing to review (PL-135).
+  const unbuilt = s.view?.record ? reviewWhy(s.view.record) : null;
   return {
     build: common
       ?? (!commands.length ? { text: 'This project has no check commands, so nothing could say whether a build works.', settings: true } : null)
       ?? (s.providers && !agent.ok ? { text: settings?.crew?.lead ? 'No coding agent runs on this computer yet.' : `Builds run on ${agent.route.provider}, which is not ready on this machine.`, settings: true } : null),
-    review: common ?? (!commands.length && !s.view?.has.layout ? { text: 'There is nothing to check yet: no check commands and no layout.', settings: true } : null),
+    review: common ?? (unbuilt ? { text: unbuilt } : null) ?? (!commands.length && !s.view?.has.layout ? { text: 'There is nothing to check yet: no check commands and no layout.', settings: true } : null),
   };
 }
 
@@ -329,9 +331,10 @@ export async function exportFiles(actions, s) {
   exporting = true;
   toast('Exporting. Drawing every screen takes a moment.', { ms: 90000 });
   try {
-    await api.exportFeature(s.project.id, s.feature.id);
+    const reply = await api.exportFeature(s.project.id, s.feature.id);
     await actions.refreshFeature();
-    toast('Exported the spec, the backlog and one file per work order.');
+    const stale = reply?.ordersOutOfDate?.length ?? 0;
+    toast(stale ? `Exported, but ${plural(stale, 'work order file')} could not be written again and ${stale === 1 ? 'is' : 'are'} out of date.` : 'Exported the spec, the backlog and one file per work order.');
   } catch (error) {
     toast(error.message, { quiet: true });
   } finally {

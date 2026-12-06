@@ -3,6 +3,7 @@
 // Pure ESM: no Node APIs. Runs identically in server and browser.
 
 import * as R from './record.js';
+import { slotAnswerKey } from './record.js';
 import { renderBacklog, renderSpec } from './render.js';
 
 export const PLAYBOOK_SCHEMA_VERSION = 1;
@@ -221,7 +222,8 @@ function hashHex(text) {
 
 export const stableDigest = (value) => hashHex(JSON.stringify(canonical(value ?? null)));
 export const deepEqual = (a, b) => JSON.stringify(canonical(a ?? null)) === JSON.stringify(canonical(b ?? null));
-export const slotAnswerKey = (slotId, scopeId) => `${slotId}::${scopeId}`;
+// The one lookup key for slot answers lives with the slice-aware readers (record.js, slotAnswers).
+export { slotAnswerKey };
 
 // ---------- schema & guarantees validation ----------
 
@@ -892,10 +894,10 @@ export function setSlotAnswer(record, input, who, project = {}) {
   const err = validateSlotAnswer(record, slot, scopeId, entry);
   if (err) throw new R.Refused(`${err}.`);
 
-  const key = slotAnswerKey(slot.id, scopeId);
+  // Each slice answers its own slots; earlier slices' answers stay on the record (record.js, withSlotAnswer).
+  const before = R.slotAnswers(record)[slotAnswerKey(slot.id, scopeId)];
   return runOp(record, who, 'set-slot-answer', { slot: slot.id, scopeId, refKind: entry.refKind, refId: entry.refId ?? null }, (next) => {
-    const before = next.slotAnswers?.[key];
-    next.slotAnswers = { ...(next.slotAnswers ?? {}), [key]: entry };
+    next.slotAnswers = R.withSlotAnswer(next, entry);
     return before;
   });
 }
@@ -945,6 +947,8 @@ export function requestDeparture(record, input, who, project = {}) {
     ...(step ? { step } : {}),
     ...(rule ? { rule } : {}),
     scope,
+    // It holds for this slice only (record.js, sliceDepartures).
+    slice: R.sliceNumber(record),
     reason,
     requiredRoles,
     requested: { by: who.by, seat: who.seat, ...(who.identity ? { identity: who.identity } : {}), at: who.at },
@@ -964,6 +968,10 @@ export function approveDeparture(record, departureId, decision = 'approved', who
   const current = list.find((d) => d.id === departureId);
   if (!current) throw new R.Refused(`There is no departure "${departureId}".`);
   if (current.status !== 'pending') throw new R.Refused(`Departure "${departureId}" is already ${current.status}.`);
+  const asked = R.departureSlice(record, current);
+  if (asked !== R.sliceNumber(record)) {
+    throw new R.Refused(`This request was ${asked ? `for slice ${asked}` : 'for an earlier slice'}. Ask again for slice ${R.sliceNumber(record)}.`);
+  }
 
   const required = current.requiredRoles?.length ? current.requiredRoles : ['product', 'engineering'];
   const role = required.includes(who.role) ? who.role
@@ -1321,7 +1329,9 @@ export function playbookRenderExtension() {
       if (departures.length) {
         const rows = departures.map((d) => {
           const what = d.step ? `Skip ${d.step}` : `Depart from ${d.rule}`;
-          return `- **${what}** (${d.scope}): ${d.reason}. Approved by ${d.approved?.by ?? 'team'}.`;
+          // "slice-1" is the scope id of the slice being built, which may be slice 2 or later: name its number.
+          const scope = d.scope === 'slice-1' ? `slice ${R.departureSlice(record, d)}` : d.scope;
+          return `- **${what}** (${scope}): ${String(d.reason).replace(/\.+$/, '')}. Approved by ${d.approved?.by ?? 'team'}.`;
         });
         blocks.push(['## Playbook departures', '', ...rows].join('\n'));
       }

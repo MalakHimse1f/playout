@@ -17,7 +17,8 @@ import { commandsFor } from './build.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { backlogFolder, inFolder, readItem, setStatus } from './repository.js';
 import { listProjects, playoutHome, projectId, readJson, readProject, readText, writeFileAtomic } from './store.js';
-import { NO_SETUP, addWorkTree, folderCommand, markReviewed, mergeSpace, readSpace, recordSpace, runSetup, runSpace, setupCommand, spaceView, treesHome } from './work-trees.js';
+import { commandsHold } from './trust.js';
+import { NO_SETUP, addWorkTree, discardSpace, discardView, folderCommand, markReviewed, mergeSpace, readSpace, recordSpace, removedSpace, runSetup, runSpace, setupCommand, spaceView, treesHome } from './work-trees.js';
 
 const ITEM_ID = /^[A-Z][A-Z0-9]*-\d+$/;
 // ponytail: one fixed limit for the whole Mac; make it a setting when someone needs more than two at once.
@@ -32,7 +33,7 @@ export const refusalsFile = () => path.join(buildsHome(), 'refusals.jsonl');
 /** Every build this Mac ran, by id, so a restart still shows how each ended and why. */
 export const runsFile = () => path.join(buildsHome(), 'runs.json');
 // What a run keeps on disk: everything but its controller and promise. Machine paths stay on this Mac.
-const KEPT = ['id', 'scope', 'project', 'projectDir', 'repo', 'item', 'title', 'state', 'branch', 'base', 'tree', 'started', 'ended', 'status', 'note', 'device', 'agents', 'stopping', 'stoppedBy', 'stoppedAt', 'ready', 'checked', 'merged'];
+const KEPT = ['id', 'scope', 'project', 'projectDir', 'repo', 'item', 'title', 'state', 'branch', 'base', 'tree', 'started', 'ended', 'status', 'note', 'device', 'agents', 'stopping', 'stoppedBy', 'stoppedAt', 'ready', 'checked', 'unchecked', 'merged', 'discarded'];
 
 class Refused extends Error {
   constructor(status, reason, message) {
@@ -94,7 +95,8 @@ const view = (run) => ({
   state: run.state, ...(run.stopping && run.state === 'running' ? { stopping: true } : {}),
   branch: run.branch, started: run.started, ...(run.ended ? { ended: run.ended } : {}),
   status: run.status, ...(run.note ? { note: run.note } : {}),
-  ...(run.state === 'done' ? { ready: Boolean(run.ready) } : {}), ...(run.merged ? { merged: run.merged } : {}),
+  ...(run.state === 'done' ? { ready: Boolean(run.ready) } : {}), ...(run.unchecked ? { unchecked: true } : {}),
+  ...(run.merged ? { merged: run.merged } : {}), ...(run.discarded ? { discarded: run.discarded } : {}),
   requestedBy: run.device,
   agents: run.agents.map(({ name, provider, model, state, last, at }) => ({ name, provider, ...(model ? { model } : {}), state, lastActivity: last, at })),
 });
@@ -108,18 +110,19 @@ const SYSTEM = [
 /**
  * A phone build has no review, so the folder's build and test commands gate its merge (PL-096): they run in the work
  * tree once the agent committed, and the first that fails ends them.
- * @returns {Promise<{ ok: boolean, text: string }>}
+ * @returns {Promise<{ ok: boolean, text: string, unchecked?: boolean }>}
  */
 async function checkRun(run, project, label, signal) {
   const ran = [];
   for (const name of ['build', 'test']) {
     const command = folderCommand(project, label, name);
     if (!command) continue;
-    const result = await runCommand(command, { cwd: run.tree, timeoutMs: project.settings?.checks?.timeout_ms ?? CHECK_TIMEOUT_MS, signal });
+    const result = await runCommand(command, { projectDir: project.dir, cwd: run.tree, timeoutMs: project.settings?.checks?.timeout_ms ?? CHECK_TIMEOUT_MS, signal });
     if (!result.ok) return { ok: false, text: `Its ${name} check ${result.timed_out ? 'timed out' : 'failed'}: ${command}. It is not offered for merge.` };
     ran.push(command);
   }
-  return { ok: true, text: ran.length ? `Its checks passed: ${ran.join(', ')}.` : `${label} names no build or test check, so only the agent's commits were checked.` };
+  // No command to run: said before any merge, on the phone and at the Mac (PL-154).
+  return ran.length ? { ok: true, text: `Its checks passed: ${ran.join(', ')}.` } : { ok: true, unchecked: true, text: `No checks ran: ${label} names no build or test command, so only the agent's commits were checked.` };
 }
 
 function promptFor(item, branch) {
@@ -247,6 +250,10 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     if (running().length >= limit) refuse(429, 'limit', `This Mac is already running ${limit} builds, its limit. Wait for one to end or stop one.`);
     const route = stageRoute(project.settings.routing, 'build');
     if (!route.provider) refuse(409, 'no-agent', 'This project has no agent for builds. Set routing.default.provider in .playout/playout.json on the Mac.');
+    // The build runs the project's setup and check commands: only those the owner trusted on the Mac (PL-148). The
+    // phone cannot show and trust them; the Mac asks when a build starts there.
+    const hold = commandsHold(project);
+    if (hold) refuse(409, hold.reason, hold.reason === 'untrusted-commands' ? `${id} was not started: this project's commands are not trusted on the Mac yet. Start a build in Playout on the Mac to see them and trust them.` : hold.message);
 
     let top;
     try { top = git(folder.dir, 'rev-parse', '--show-toplevel'); } catch { top = null; }
@@ -330,10 +337,13 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     } else if (result.ok && commits) {
       agent.state = 'done';
       run.state = 'done';
-      const done = vocabulary.finished[0];
-      const why = done ? moveTo(run, done) : 'This backlog names no finished status, so the status stays as it is.';
       run.ready = checked.ok;
       run.checked = checked.text;
+      if (checked.unchecked) run.unchecked = true;
+      // Failing checks keep the item out of Done (PL-154): it waits to be built again, and its work tree stays to look at.
+      const done = vocabulary.finished[0];
+      const why = !checked.ok ? moveTo(run, vocabulary.waiting) ?? `It goes back to ${vocabulary.waiting}.`
+        : done ? moveTo(run, done) : 'This backlog names no finished status, so the status stays as it is.';
       // What the merge takes: the work tree as the build and its checks left it. Later edits are named (PL-094).
       markReviewed(run.projectDir, runSpace(run.id));
       run.note = [`The agent finished: ${kept}.`, checked.text, run.ready ? 'It is ready to merge.' : null, why].filter(Boolean).join(' ');
@@ -381,6 +391,7 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
   /** Why a build cannot merge now, or null. */
   function notReady(run) {
     if (run.merged) return 'it was merged already';
+    if (run.discarded) return 'it was discarded';
     if (run.state !== 'done') return run.state === 'running' ? 'it is still building' : `it ended ${run.state}`;
     return run.ready ? null : run.checked ?? 'it was built before Playout offered merge back';
   }
@@ -392,13 +403,47 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
    */
   function mergeInfo(req) {
     const run = findRun(req);
-    const space = readSpace(run.projectDir, runSpace(run.id));
-    const why = notReady(run);
+    // One with a part removed outside Playout is shown too, so it can be discarded (PL-151, PL-154).
+    const space = readSpace(run.projectDir, runSpace(run.id)) ?? removedSpace(run.projectDir, runSpace(run.id));
+    let why = notReady(run);
     const full = space ? spaceView(readProject(run.projectDir), space, `${run.item}: ${run.title}`, { ready: !why, passed: `It was built from the phone and has no review. ${run.checked ?? ''}`.trim() }) : null;
+    if (!why && full?.removed) why = 'part of its work tree was removed outside Playout';
     const workTree = full && req.person?.role !== 'owner'
       ? { branch: full.branch, parts: full.parts.map(({ label, target }) => ({ label, target })), unreviewed: full.unreviewed, merge: 'Merge it from Playout on the Mac.' }
       : full;
-    return { ready: !why && Boolean(workTree), why: why ?? (workTree ? null : 'its work tree is gone'), workTree };
+    // A build from before PL-096 has no work tree record: its branch is left for a person, and the page says so (PL-154).
+    const gone = run.state === 'done' && !run.merged && !run.discarded && !space;
+    const needsPerson = gone ? `It has no work tree record${run.ready === undefined ? ', as it was built before Playout offered merge back' : ''}, so Playout cannot merge or discard it. Its branch ${run.branch} needs a person.` : null;
+    return { ready: !why && Boolean(workTree), why: why ?? (workTree ? null : 'its work tree is gone'), workTree, checked: run.checked ?? null, unchecked: Boolean(run.unchecked), needsPerson };
+  }
+
+  /** What discarding the build's work tree would lose, for the owner only, as a feature's discard says it (PL-093). */
+  function discardInfo(req) {
+    if (req.person?.role !== 'owner') refuse(403, 'not-owner', 'Only the person running Playout can discard.');
+    const run = findRun(req);
+    return { discard: discardView(run.projectDir, runSpace(run.id)) };
+  }
+
+  /** Removes the build's work tree and branch without merging: the feature build's own discard, with its guards. */
+  function discard(req, h) {
+    if (req.person?.role !== 'owner') refuse(403, 'not-owner', 'Only the person running Playout can discard.');
+    confirmed(req, ['confirm']);
+    const run = findRun(req);
+    if (run.state === 'running') refuse(409, 'busy', `${run.item} is still building. Stop it first.`);
+    if (run.merging) refuse(409, 'busy', `${run.item} is merging.`);
+    let done;
+    try {
+      done = discardSpace(run.projectDir, runSpace(run.id));
+    } catch (error) {
+      if (error.status === 409) refuse(409, 'not-discarded', error.message);
+      throw error;
+    }
+    run.ready = false;
+    run.discarded = now();
+    run.note = `${run.note} Discarded at the Mac: ${run.branch} and its work tree are removed.`;
+    save();
+    tell(h, run);
+    return { ...done, build: view(run) };
   }
 
   /** Merges a build back once it is ready and confirmed: the feature build's own merge, with its guards (PL-094). */
@@ -435,12 +480,15 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     routes: [
       { method: 'POST', path: '/api/projects/:p/backlog/:id/build', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => start(req, h), about(req)) },
       { method: 'GET', path: '/api/builds/refused', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ refused: readRefusals() }), about(req)) },
-      { method: 'GET', path: '/api/builds', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ limit, builds: [...runs.values()].map(view) }), about(req)) },
+      // The owner, at the Mac, lists them on the project's Backlog to merge or discard them (PL-154).
+      { method: 'GET', path: '/api/builds', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => ({ limit, builds: [...runs.values()].map(view) }), about(req), { owner: true }) },
       { method: 'GET', path: '/api/builds/:run', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => view(findRun(req)), about(req)) },
       // The owner, at the Mac, stops a phone's build from Agent activity without the key (PL-229).
       { method: 'POST', path: '/api/builds/:run/stop', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => stop(req, h), about(req), { owner: true }) },
       { method: 'GET', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => mergeInfo(req), about(req), { owner: true }) },
       { method: 'POST', path: '/api/builds/:run/merge', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => merge(req, h), about(req), { owner: true }) },
+      { method: 'GET', path: '/api/builds/:run/discard', action: ACTION, priority: 'before', handler: (req, h) => guarded(req, h, () => discardInfo(req), about(req), { owner: true }) },
+      { method: 'POST', path: '/api/builds/:run/discard', action: ACTION, priority: 'before', bodyLimit: BODY_LIMIT, handler: (req, h) => guarded(req, h, () => discard(req, h), about(req), { owner: true }) },
     ],
     /** The server has started: the builds kept on disk are read, and any cut off by a crash are closed. */
     startMonitors() {

@@ -43,11 +43,40 @@ test('Ask changes concept 1: the job marks balance-today, the screen and spec la
   assert.match((await call(server, 'GET', `${base}/concepts/1/screens/ledger`)).text, /playout==='work'.*data-po-work/, 'the picker marks what a change works on');
   assert.match((await call(server, 'GET', `${base}/concepts`)).json.concepts[0].spec, /now 40px/);
 
-  const undo = await post(server, `${base}/concepts/1/undo`);
+  const undo = await post(server, `${base}/concepts/1/undo`, { job: started.json.job.id });
   assert.equal(undo.status, 200, undo.text);
   assert.deepEqual(await revisions(), [1, 1, 1]);
   assert.match((await call(server, 'GET', `${base}/concepts/1/screens/ledger`)).text, /font-size:16px/);
-  assert.equal((await post(server, `${base}/concepts/1/undo`)).status, 409);
+  assert.equal((await post(server, `${base}/concepts/1/undo`, { job: started.json.job.id })).status, 409);
+});
+
+test('PL-202: each concept says which change its Undo puts back, until the next change; an Undo of an older change is refused', async (t) => {
+  const { server, base, revisions } = await threeConcepts(t, bigger);
+  const change = async (words) => {
+    const started = await post(server, `${base}/concepts/1/change`, { change: words });
+    assert.equal((await finished(server, started.json.job.id)).state, 'done');
+    return started.json.job.id;
+  };
+  const undoOf = async () => (await call(server, 'GET', `${base}/concepts`)).json.concepts.map((c) => c.undo);
+  assert.deepEqual(await undoOf(), [null, null, null], 'nothing to undo before a change');
+  const first = await change('make today\'s balance bigger');
+  const [one, two] = await undoOf();
+  assert.deepEqual([one.job, one.change, typeof one.at, two], [first, 'make today\'s balance bigger', 'string', null]);
+
+  const second = await change('make the title bigger');
+  assert.equal((await undoOf())[0].job, second, 'the next change replaces what Undo puts back');
+  for (const body of [{ job: first }, {}]) {
+    const refused = await post(server, `${base}/concepts/1/undo`, body);
+    assert.equal(refused.status, 409, JSON.stringify(body));
+    assert.match(refused.json.error, /Runway has changed since, so that change cannot be undone/);
+  }
+  assert.deepEqual(await revisions(), [3, 1, 1], 'a refused Undo changes nothing');
+  assert.equal((await post(server, `${base}/concepts/1/undo`, { job: 7 })).status, 400);
+
+  assert.equal((await post(server, `${base}/concepts/1/undo`, { job: second })).status, 200);
+  assert.deepEqual(await revisions(), [2, 1, 1]);
+  assert.deepEqual(await undoOf(), [null, null, null], 'one step back: the change before has no Undo of its own');
+  assert.equal((await post(server, `${base}/concepts/1/undo`, { job: first })).status, 409);
 });
 
 test('a failed change leaves the concept as it was and says the change did not apply', async (t) => {

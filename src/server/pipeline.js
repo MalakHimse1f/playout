@@ -7,6 +7,7 @@ import { PREVIOUS_PROTOTYPE_FILE, PROTOTYPE_FILE, renderPrototype } from './prot
 import { discoveryChoices, discoveryProblem } from '../core/discovery.js';
 import { workspace } from './folders.js';
 import { conceptOf } from '../core/concept.js';
+import { writeFailureWords } from '../core/legible.js';
 import { featureTargetStates } from '../core/targets.js';
 import { effectiveSteps, sliceNumber } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
@@ -49,7 +50,7 @@ export async function createFeature(projectDir, { brief, title, id, size = 'feat
   title ||= briefTitle(brief);
   if (id && fs.existsSync(featureDir(projectDir, id))) throw new Error(`feature "${id}" exists already: choose another --id`);
   const project = readProject(projectDir);
-  if (size === 'concept' && project.folders.length) throw new core.Refused('Start a concept in a project without code folders.');
+  // PL-206: a concept starts in a project with code folders too; Make a backlog writes to its folder's backlog.
   if (size === 'concept') {
     const states = featureTargetStates({ targets }, project.settings);
     concept = core.checkConcept(concept, states);
@@ -90,7 +91,8 @@ export function stagesBetween(settings, from = RECORD_STAGES[0], to = RECORD_STA
   });
   if (first > last) throw new Error(`--from ${from} comes after --to ${to}`);
   const steps = record ? effectiveSteps(record, settings) : settings?.playbook?.steps;
-  return RECORD_STAGES.slice(first, last + 1).filter((stage) => !steps || !STEP_OF[stage] || steps.includes(STEP_OF[stage]));
+  // A concept's Backlog step proposes backlog items (PL-528); it plans no work orders.
+  return RECORD_STAGES.slice(first, last + 1).filter((stage) => (!steps || !STEP_OF[stage] || steps.includes(STEP_OF[stage])) && !(stage === 'plan' && conceptOf(record)));
 }
 
 // ---------- the stand-in product manager ----------
@@ -159,12 +161,28 @@ function standIn(ctx, core, stage) {
   }
 }
 
-/** Why an attended run has to wait for people before `stage`, or null. */
-function waitingFor(ctx, core, stage) {
+/**
+ * Every reason a run waits for people (PL-370), by the `reason` it carries in `result.waiting` and on its note event.
+ * Each says only what it waits for: the command line (cli.js) and the app (backlog/progress.js) each say what to do there.
+ */
+export const WAITING = {
+  facts: 'the facts need a confirmed answer',
+  concept: 'the decisions are from earlier concept settings',
+  decisions: 'decisions are still open',
+};
+
+/**
+ * What a run has to wait for people for before `stage`, or null: the key of WAITING. A run with `auto` waits only
+ * where the stand-in cannot answer, and a stage the slice skips waits for nothing.
+ */
+function waitingFor(ctx, core, stage, auto) {
   const { record } = ctx;
-  if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !core.isFactReadyToContinue(record.facts[f.id]))) return 'the facts need a confirmed answer';
-  if (stage === 'layout' && !core.conceptDecisionsCurrent(record)) return 'redraw decisions for the current concept settings';
-  if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && undecided(core, record).length) return 'decisions are still open';
+  if (STEP_OF[stage] && !effectiveSteps(record, ctx.project.settings).includes(STEP_OF[stage])) return null;
+  if (auto && !(stage === 'layout' && !core.conceptDecisionsCurrent(record))) return null;
+  if (stage === 'decisions' && record.stage.facts?.facts.some((f) => !core.isFactReadyToContinue(record.facts[f.id]))) return 'facts';
+  if (stage === 'layout' && !core.conceptDecisionsCurrent(record)) return 'concept';
+  // Slice 1 only, as the app asks before it lets Layout or the plan run: a decision moved to the next slice waits there.
+  if ((stage === 'layout' || stage === 'plan') && record.stage.decisions && core.slicePath(record, 1).some((d) => !record.choices[d.id])) return 'decisions';
   return null;
 }
 
@@ -196,15 +214,30 @@ async function groundAgain(ctx, core, stage, result) {
   return false;
 }
 
-/** Before any stage, once the run is not waiting for people: out-of-date ground run again, then answers in own words priced. */
-const groundThenPrice = async (ctx, core, stage, result) =>
-  await groundAgain(ctx, core, stage, result) && (!afterDecisions(stage) || await priceOwnAnswers(ctx, core, result));
+/**
+ * Before any stage of any run, single or range, with or without auto: the one place a run waits for people
+ * (`result.waiting`), before anything is paid for. Only then out-of-date ground runs again and answers in own words
+ * are priced. False when the run goes no further.
+ */
+async function groundThenPrice(ctx, core, stage, result, auto = false) {
+  const reason = waitingFor(ctx, core, stage, auto);
+  if (reason) {
+    result.waiting = { stage, reason, why: WAITING[reason] };
+    // The note says what it waits for, and carries the reason itself for the app to word: what to do differs there.
+    emit(ctx, 'note', stage, `stopping before ${stage}: ${WAITING[reason]}`, { waiting: result.waiting });
+    return false;
+  }
+  return await groundAgain(ctx, core, stage, result) && (!afterDecisions(stage) || await priceOwnAnswers(ctx, core, result));
+}
 
-/** Before one stage run on its own, as runPipeline does: out-of-date ground run again, answers in own words priced. { ok, ran, error? } */
+/**
+ * Before one stage run on its own, as runPipeline does: waits for people, else out-of-date ground runs again and
+ * answers in own words are priced. { ok, ran, waiting, error? }: go on to the stage only when ok and not waiting.
+ */
 export async function priceOwnFirst(ctx, stage) {
-  const result = { ok: true, ran: [], stopped: null };
+  const result = { ok: true, ran: [], stopped: null, waiting: null };
   await groundThenPrice(ctx, await useCore(ctx), stage, result);
-  return { ok: result.ok, ran: result.ran, ...(result.stopped ? { error: result.stopped.why } : {}) };
+  return { ok: result.ok, ran: result.ran, waiting: result.waiting, ...(result.stopped ? { error: result.stopped.why } : {}) };
 }
 
 // ---------- the run ----------
@@ -212,7 +245,7 @@ export async function priceOwnFirst(ctx, stage) {
 /**
  * @param {object} ctx
  * @param {{ from?: string, to?: string, auto?: boolean }} [options] `auto` takes the proposed answers and cuts to the allowance
- * @returns {Promise<{ ok: boolean, ran: object[], stopped: null|{ stage: string, why: string }, waiting: null|{ stage: string, why: string } }>}
+ * @returns {Promise<{ ok: boolean, ran: object[], stopped: null|{ stage: string, why: string }, waiting: null|{ stage: string, reason: string, why: string } }>}
  */
 export async function runPipeline(ctx, { from, to, auto = false } = {}) {
   const core = await useCore(ctx);
@@ -224,16 +257,8 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
       current = stage;
       // The stand-in's choices can change which steps the slice takes, so this is asked again after it.
       const skipped = () => STEP_OF[stage] && !effectiveSteps(ctx.record, ctx.project.settings).includes(STEP_OF[stage]);
-      if (!skipped() && (!auto || (stage === 'layout' && !core.conceptDecisionsCurrent(ctx.record)))) {
-        const why = waitingFor(ctx, core, stage);
-        if (why) {
-          result.waiting = { stage, why };
-          emit(ctx, 'note', stage, `stopping before ${stage}: ${why}. Decide them, or run with --auto.`);
-          break;
-        }
-      }
-      // Priced before the stand-in cuts to the allowance, as a stage on its own is (priceOwnFirst).
-      if (!(await groundThenPrice(ctx, core, stage, result))) break;
+      // Waits for people, else priced before the stand-in cuts to the allowance, as a stage on its own is (priceOwnFirst).
+      if (!(await groundThenPrice(ctx, core, stage, result, auto))) break;
       if (auto) standIn(ctx, core, stage);
       if (skipped()) continue;
       // An option of the decide round: Spec Kit's specify and clarify run first, and decisions is given what they wrote.
@@ -254,10 +279,10 @@ export async function runPipeline(ctx, { from, to, auto = false } = {}) {
         break;
       }
     }
-    // The last stage may be one the stand-in still has to answer.
+    // The last stage may be one the stand-in still has to answer, unless the run waits for people.
     const done = result.ran.findLast((entry) => RECORD_STAGES.includes(entry.stage));
     const next = done && (RECORD_STAGES[RECORD_STAGES.indexOf(done.stage) + 1] ?? done.stage);
-    if (auto && result.ok && done && await groundThenPrice(ctx, core, next, result)) standIn(ctx, core, next);
+    if (auto && result.ok && !result.waiting && done && await groundThenPrice(ctx, core, next, result, auto)) standIn(ctx, core, next);
   } catch (error) {
     result.ok = false;
     result.stopped = { stage: current, why: error.message };
@@ -323,35 +348,97 @@ export async function rebuildOutputs(dir, deps) {
   return rebuilt;
 }
 
+// The order files Playout could not write as the record now gives them, by name, with the system's error code: kept on
+// this Mac beside its manifest, never in the repository (PL-169).
+const OUT_OF_DATE_FILE = 'orders-out-of-date.json';
+
+/** The marks kept in orders-out-of-date.json, by relative path: none when it is missing or not a map. */
+function readMarks(file) {
+  let marks;
+  try { marks = readJson(file, {}); } catch { return {}; }
+  return marks && typeof marks === 'object' && !Array.isArray(marks) ? marks : {};
+}
+
+/** The code to put in plain words: a folder where the file should be is said as such on every system. */
+function failureCode(error, target) {
+  try { if (fs.statSync(target, { throwIfNoEntry: false })?.isDirectory()) return 'EISDIR'; } catch { /* as the error says */ }
+  return error.code ?? null;
+}
+
 /**
  * Writes the work orders into out/orders/, each linking only the drawings the wires folder has. With `existing`
  * (pictures redrawn outside an export, as the review does), only orders already on disk are written again.
+ * The one writer of order files (an export, a rebuild, a review): a file that cannot be written or removed is left as
+ * it is and the others are still written (PL-169). The manifest is saved whatever happened, so a file Playout did
+ * write is never later taken for a hand edit. Returns the files left out of date, [{ file, order, code }], and keeps
+ * them on this Mac (ordersOutOfDate) until a write succeeds. Only a failed file system call is caught: a bug
+ * rendering an order still throws.
  */
 export function writeOrders(ctx, core, { existing = false } = {}) {
   const { project } = ctx;
   const record = { ...ctx.record, kitWork: kitMetadata(featureKit(project, ctx.record)) };
-  if (!record.stage.plan) return;
+  if (!record.stage.plan) return [];
   const file = (name) => path.join(folders(ctx).out, name);
   // Playout owns only the order files it wrote, by name and bytes, as its manifest on this Mac says. One that
   // left the plan is removed if it is still as written; anything else in orders/ (a saved snapshot, a note, an
   // order edited by hand, a file a clone brought) is kept.
-  const manifest = path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out', 'generated.json');
+  const local = path.join(localFeatureDir(ctx.projectDir, ctx.featureId), 'out');
+  const manifest = path.join(local, 'generated.json');
   const owned = readJson(manifest, {}) ?? {};
+  const outOfDate = path.join(local, OUT_OF_DATE_FILE);
+  const marked = readMarks(outOfDate);
   const ids = new Set(record.stage.plan.orders.map((order) => `orders/${order.id}.md`));
-  for (const [rel, sha] of Object.entries(owned)) {
-    if (ids.has(rel)) continue;
-    const bytes = fs.existsSync(file(rel)) ? fs.readFileSync(file(rel)) : null;
-    if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
-    delete owned[rel];
+  const failed = new Map(); // rel -> the system's error code
+  const reached = new Set();
+  const attempt = (rel, change) => {
+    reached.add(rel);
+    try {
+      change();
+    } catch (error) {
+      if (!error.syscall) throw error;
+      failed.set(rel, failureCode(error, file(rel)));
+    }
+  };
+  try {
+    for (const [rel, sha] of Object.entries(owned)) {
+      if (ids.has(rel)) continue;
+      attempt(rel, () => {
+        const bytes = fs.statSync(file(rel), { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(file(rel)) : null;
+        if (bytes && digest(bytes) === sha) fs.rmSync(file(rel));
+        delete owned[rel]; // kept when it could not be removed: removed by the next write
+      });
+    }
+    const { drawn, stale } = wirePictures(ctx);
+    for (const order of record.stage.plan.orders) {
+      const rel = `orders/${order.id}.md`;
+      if (existing && !fs.existsSync(file(rel))) continue;
+      const text = core.renderOrder(record, project.settings, order.id, { drawn, stale });
+      attempt(rel, () => {
+        writeFileAtomic(file(rel), text);
+        owned[rel] = digest(text);
+      });
+    }
+  } finally {
+    writeJson(manifest, owned);
+    // A file this write did not reach (a bug rendering an earlier order stopped it) is as out of date as it was: its
+    // mark goes only when a write of it succeeds. One no longer planned or owned, or no longer there, has nothing to mark.
+    const kept = Object.entries(marked).filter(([rel]) => !reached.has(rel) && (ids.has(rel) || Object.hasOwn(owned, rel)) && fs.existsSync(file(rel)));
+    const marks = { ...Object.fromEntries(kept), ...Object.fromEntries(failed) };
+    if (Object.keys(marks).length) writeJson(outOfDate, marks);
+    else fs.rmSync(outOfDate, { force: true });
   }
-  const { drawn, stale } = wirePictures(ctx);
-  for (const order of record.stage.plan.orders) {
-    if (existing && !fs.existsSync(file(`orders/${order.id}.md`))) continue;
-    const text = core.renderOrder(record, project.settings, order.id, { drawn, stale });
-    writeFileAtomic(file(`orders/${order.id}.md`), text);
-    owned[`orders/${order.id}.md`] = digest(text);
-  }
-  writeJson(manifest, owned);
+  const left = [...failed].map(([rel, code]) => ({ file: path.basename(rel), order: path.basename(rel, '.md'), code }));
+  for (const { file: name, code } of left) emit(ctx, 'note', 'export', `the work order ${name} was not written again: ${writeFailureWords(code)}`);
+  return left;
+}
+
+/**
+ * The feature's order files that are out of date because Playout could not write them again, as the last write of
+ * its orders left them: [{ file, order, why }], why in plain words (never a path or the system's message).
+ */
+export function ordersOutOfDate(dir, featureId) {
+  const marks = readMarks(path.join(localFeatureDir(dir, featureId), 'out', OUT_OF_DATE_FILE));
+  return Object.entries(marks).map(([rel, code]) => ({ file: path.basename(rel), order: path.basename(rel, '.md'), why: writeFailureWords(code) }));
 }
 
 /** Renders everything the record allows so far into the feature's out/ folder. Returns that folder. */

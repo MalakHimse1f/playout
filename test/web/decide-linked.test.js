@@ -28,7 +28,8 @@ test('Decide answers a linked D-NN by its revision, keeps the answer over an out
         addEventListener('unhandledrejection', (event) => report(event.reason.message));
       </script>
       <script type="module">
-        import { createLinked, linkedTargets } from ${JSON.stringify(linked)};
+        import { createLinked } from ${JSON.stringify(linked)};
+        import { linkedItems as linkedTargets } from '/core/record.js';
         const decision = (id, revision, extra = {}) => ({
           id, name: id + '.md', title: 'Weekly first', status: 'Open', open: true, question: 'Weekly or monthly?',
           options: [{ letter: 'A', text: 'Weekly' }, { letter: 'B', text: 'Monthly' }], recommendation: 'A',
@@ -148,6 +149,31 @@ test('a feature decision linked to a D-NN the file answers says so, opens it, an
   assert.match(confirm, /\{ label: 'Cancel' \}/);
 });
 
+// PL-166: a backlog link Playout cannot follow says so on the decision, instead of claiming the file answers it.
+test('a feature decision whose backlog link names no item ID, no D-NN or a missing file shows the problem and offers Unlink', () => {
+  const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
+  const decide = read('steps/decide.js');
+  const note = /function linkNote\(d\) \{([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  assert.match(note, /R\.backlogLinkProblem\(d\.link, linked\.itemOf\(d\.link\.repo, d\.link\.item\)\)/, 'the one rule, with the item as Decide read it');
+  const problem = note.indexOf('if (problem)');
+  assert.ok(problem > 0 && problem < note.indexOf('if (!l)'), 'checked before an unreadable link falls through to nothing, or to "answered there"');
+  assert.match(note.slice(problem), /Problem: \$\{problem\}\. This decision stays open until the link is fixed or removed\./);
+  assert.match(note.slice(problem, note.indexOf('if (!l)')), /onclick: \(\) => unlink\(d\) \}, 'Unlink'/);
+  assert.match(read('decide/linked.js'), /const itemOf = \(repo, id\) => items\.find\(\(item\) => item\.repo === repo && item\.id === id\);/);
+});
+
+// PL-166: the Note of a D-NN answer is the file's: Decide shows it on the chosen option, with no field to change it here.
+test('a choice its linked D-NN answers shows the file\'s note read only, never in a note field Playout would refuse', () => {
+  const decide = fs.readFileSync(new URL('../../src/web/js/steps/decide.js', import.meta.url), 'utf8');
+  const section = /function noteSection\(d, o, chosen, how\) \{([\s\S]*?)\n    \}\n/.exec(decide)?.[1] ?? '';
+  const fromFile = section.indexOf('if (chosen && now?.from)');
+  assert.ok(fromFile > 0 && fromFile < section.indexOf("h('textarea.ta.dc-note-field'"), 'answered by the file: decided before any note field is drawn');
+  const branch = section.slice(fromFile, section.indexOf('\n      }', fromFile));
+  assert.match(branch, /now\.note \? h\('div\.sec'/, 'the file\'s note, when it has one');
+  assert.match(branch, /`Written in \$\{now\.from\.item\} \$\{now\.from\.decision\}\. Change it there; it travels with the choice into the spec\.`/);
+  assert.doesNotMatch(branch, /textarea|saveNote|button/, 'nothing here changes it');
+});
+
 // PL-109: a decision is linked by hand to an Open, unlinked D-NN of the feature's own item, and unlinked.
 test('a decision card offers a link to an Open backlog question of the feature\'s item, and an Unlink once linked', () => {
   const read = (rel) => fs.readFileSync(new URL(`../../src/web/js/${rel}`, import.meta.url), 'utf8');
@@ -159,11 +185,9 @@ test('a decision card offers a link to an Open backlog question of the feature\'
   assert.match(note, /no option here/, 'letters the link cannot map are said before an answer');
   const linkable = /const linkable = \(\) => \{([\s\S]*?)\n    \};/.exec(decide)?.[1] ?? '';
   assert.match(linkable, /item\.repo === t\.repo && item\.id === t\.item && d\.outcome === 'open' && d\.authority === 'backlog' && !d\.conflict && !d\.links\?\.length/);
-  assert.match(decide, /await actions\.linkDecision\(d\.id, picked\); linked\.refresh\(\); return true;/, 'a refusal stays in the chooser');
-  const chooser = /async function linkTo\(d\) \{([\s\S]*?)\n    \}/.exec(decide)?.[1] ?? '';
-  assert.doesNotMatch(chooser, /clear\(pick/, 'a pick marks the buttons in place, so focus stays');
-  assert.match(chooser, /b\.setAttribute\('aria-checked', String\(on\)\)/);
-  assert.match(chooser, /ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1/);
+  assert.match(decide, /await actions\.linkDecision\(d\.id, pick\.picked\(\)\); linked\.refresh\(\); return true;/, 'a refusal stays in the chooser');
+  // The chooser's focus and arrow keys are checked in a browser (link-chooser.test.js, PL-172).
+  assert.match(decide, /const pick = linkChooser\(d, linkable\(\)\);/);
   assert.match(decide, /await actions\.linkDecision\(d\.id, null\);/);
   assert.match(read('state.js'), /api\.linkDecision\(p, f, decisionId, \{ base: state\.feature\?\.revision, decision: file \}\)/, 'from the revision on screen');
   assert.match(read('api.js'), /linkDecision: \(p, f, d, body\) => put\(`\$\{F\(p, f\)\}\/decisions\/\$\{enc\(d\)\}\/link`, body\)/);

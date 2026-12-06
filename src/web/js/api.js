@@ -1,6 +1,8 @@
 // Every route of docs/ARCHITECTURE.md section 10, and the event stream.
 // Errors come back as ApiError with the server's one sentence in .message and the HTTP status in .status.
 
+import { wroteSettings } from './settings/own-writes.js';
+
 export class ApiError extends Error {
   constructor(message, status, body) {
     super(message);
@@ -68,8 +70,9 @@ const API_BUILTINS = new Set([
   'me', 'setMe', 'setHelpAgent', 'join', 'providers', 'kits', 'share', 'setShare',
   'projects', 'createProject', 'openExample', 'project', 'outcomes', 'sizing', 'projectKits', 'kitRevision',
   'kitDownload', 'proposeKit', 'kitThreads', 'openKitThread', 'kitThread', 'reviewKit',
-  'trialKit', 'history', 'writeProjectFile', 'readTemplate', 'writeTemplate', 'setup',
+  'trialKit', 'history', 'writeProjectFile', 'trustCommands', 'readTemplate', 'writeTemplate', 'setup',
   'applySetup', 'createFeature', 'feature', 'op', 'run', 'ask', 'draft', 'estimate', 'deeper', 'visual', 'autopilot', 'build', 'buildRepo', 'workTree', 'mergeBuild', 'discardInfo', 'discardBuild',
+  'phoneBuilds', 'phoneMergeInfo', 'mergePhoneBuild', 'phoneDiscardInfo', 'discardPhoneBuild',
   'review', 'exportFeature', 'fileUrl', 'job', 'stopJob', 'request',
 ]);
 
@@ -119,7 +122,14 @@ export const api = {
   reviewKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/review`, body),
   trialKit: (p, id, body) => post(`${P(p)}/kits/${enc(id)}/trial`, body),
   history: (p, { before, filter, entry } = {}) => get(`${P(p)}/history?${new URLSearchParams({ ...(before ? { before } : {}), ...(filter ? { filter } : {}), ...(entry ? { entry } : {}) })}`),
-  writeProjectFile: (p, name, text, options) => put(`${P(p)}/files/${encPath(name)}`, { text, ...options }),
+  /** A settings file, written only over the revision `options.base` names; a playout.json save is noted as Playout's own (PL-157). */
+  writeProjectFile: async (p, name, text, options) => {
+    const reply = await put(`${P(p)}/files/${encPath(name)}`, { text, ...options });
+    if (name === 'playout.json') wroteSettings(p, options?.base, reply?.revisions?.['playout.json']);
+    return reply;
+  },
+  /** Trusts the project's commands as they were shown (PL-148). → { untrusted: [{ where, command }] } Owner only. */
+  trustCommands: (p, commands) => post(`${P(p)}/trust`, { commands }),
   /** { name, text } of one of the project's own spec templates. Owner only, like writing one. */
   readTemplate: (p, name) => get(T(p, name)),
   writeTemplate: (p, name, text, options) => put(T(p, name), { text, ...options }),
@@ -167,6 +177,12 @@ export const api = {
   mergeBuild: (p, f, seen) => post(`${F(p, f)}/build/merge`, { confirm: true, ...(seen ? { seen } : {}) }),
   discardInfo: (p, f) => get(`${F(p, f)}/build/discard`),
   discardBuild: (p, f) => post(`${F(p, f)}/build/discard`, { confirm: true }),
+  // Builds of backlog items from the phone (PL-096), merged or discarded from the project's Backlog at the Mac (PL-154).
+  phoneBuilds: () => get('/api/builds'),
+  phoneMergeInfo: (run) => get(`/api/builds/${enc(run)}/merge`),
+  mergePhoneBuild: (run, seen) => post(`/api/builds/${enc(run)}/merge`, { confirm: true, ...(seen ? { seen } : {}) }),
+  phoneDiscardInfo: (run) => get(`/api/builds/${enc(run)}/discard`),
+  discardPhoneBuild: (run) => post(`/api/builds/${enc(run)}/discard`, { confirm: true }),
   review: (p, f, body = {}) => post(`${F(p, f)}/review`, body),
   exportFeature: (p, f) => post(`${F(p, f)}/export`, {}),
   /** A file of the feature folder: out/…, shots/…, compare/… */

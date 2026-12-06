@@ -63,7 +63,7 @@ test('a concept works without code, starts on one pose and exports a playable sp
   assert.equal(changed.record.layoutFor, 'concept-settings-changed');
   assert.equal(conceptDecisionsCurrent(changed.record), false);
   const waiting = await runPipeline({ ...ctx, record: changed.record }, { from: 'layout', auto: true });
-  assert.match(waiting.waiting.why, /redraw decisions/);
+  assert.deepEqual(waiting.waiting, { stage: 'layout', reason: 'concept', why: 'the decisions are from earlier concept settings' });
   assert.equal(prototypeRevision(featureDir(dir, record.id)), null);
   assert.match(readOut(ctx, PREVIOUS_PROTOTYPE_FILE), new RegExp(specVersion(noted)));
   assert.match(readOut(ctx, 'out/spec.md'), /saved layout is from an earlier revision/);
@@ -256,7 +256,7 @@ test('an attended run waits where people have to decide', async (t) => {
   const { ctx, agent } = await makeFeature(t);
   const result = await runPipeline(ctx);
   assert.equal(result.ok, true);
-  assert.deepEqual(result.waiting, { stage: 'decisions', why: 'the facts need a confirmed answer' });
+  assert.deepEqual(result.waiting, { stage: 'decisions', reason: 'facts', why: 'the facts need a confirmed answer' });
   assert.equal(agent.calls.length, 3);
   assert.deepEqual(ctx.record.facts, {});
 });

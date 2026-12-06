@@ -5,9 +5,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { writeFailureWords } from '../core/legible.js';
 import { libraryKit } from '../core/library.js';
 import { scenarios, setVerdicts, shippedLayout, totals } from '../core/record.js';
-import { isAgentTime, measuredTokens } from '../core/sizing.js';
+import { isAgentTime, measuredTokens, sliceRuns } from '../core/sizing.js';
 import { reviewSettings, verdictItems } from '../core/verdicts.js';
 import { STAGES } from '../core/shapes.js';
 import { kitLabel } from '../core/kit-checks.js';
@@ -37,7 +38,7 @@ export function wiresKey(ctx) {
 const sha = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
 
 /** The layout as the wireframes take it, and the kit's options for drawing it. */
-function drawing(ctx) {
+export function drawing(ctx) {
   const layout = shippedLayout(ctx.record, ctx.project.settings);
   const kit = featureKit(ctx.project, ctx.record);
   const proof = kitLabel(kit);
@@ -244,18 +245,10 @@ async function measure(ctx) {
   if (layout) ctx.onEvent?.({ type: 'status', stage: 'review', text: 'comparing the parts and screens with the wireframes', step: 'compare' });
   const pictures = layout ? await drawPictures(ctx, { compare: true }) : null;
   // The exported orders link only the drawings there are: written again for what this redraw changed. A file that
-  // cannot be written is a note and a warning on the review, and the review goes on (PL-115).
-  let orders = null;
-  if (layout) {
-    const core = await useCore(ctx);
-    try {
-      writeOrders(ctx, core, { existing: true });
-    } catch (error) {
-      if (!error.syscall) throw error; // ponytail: only a failed file system call; a bug rendering an order fails the review
-      orders = { ok: false, error: error.message };
-      emit(ctx, 'note', 'export', `orders were not written again: ${error.message}`);
-    }
-  }
+  // cannot be written is a note (writeOrders says it) and a warning on the review, in plain words with no path, and
+  // the review goes on (PL-115, PL-169).
+  const left = layout ? writeOrders(ctx, await useCore(ctx), { existing: true }) : [];
+  const orders = left.length ? { ok: false, files: left.map((f) => f.file), why: writeFailureWords(left[0].code) } : null;
   return {
     checks,
     ...(uncovered.length ? { uncovered } : {}),
@@ -346,12 +339,12 @@ function verdictsOf(ctx, measured, review, agentOn) {
 
 // ---------- fix rounds ----------
 
-/** The agent time the feature has used so far against the allowance, when the allowance is in agent time. */
+/** The agent time the current slice has used so far against its allowance, when the allowance is in agent time. */
 function spend(ctx) {
   if (!isAgentTime(ctx.project.settings)) return null;
   const minutes = totals(ctx.record, ctx.project.settings).allowance;
   if (!Number.isFinite(minutes)) return null;
-  const ms = (ctx.record.runs ?? []).filter((r) => ['lead', 'build', 'fix', 'review'].includes(r.stage)).reduce((n, r) => n + (r.ms ?? 0), 0);
+  const ms = sliceRuns(ctx.record).filter((r) => ['lead', 'build', 'fix', 'review'].includes(r.stage)).reduce((n, r) => n + (r.ms ?? 0), 0);
   return { allowance: minutes, spent: ms / 60000 };
 }
 
