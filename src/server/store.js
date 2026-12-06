@@ -1019,8 +1019,11 @@ export function viewProblem(dir, link, text) {
  */
 function followItemStatus(folder, id) {
   const file = path.join(folder.dir, 'BACKLOG.md');
-  const text = readText(file);
-  if (text === null) return;
+  const bytes = readBytes(file);
+  if (bytes === null) return;
+  // As written, BOM included: only the Status cell changes, and a file that is not UTF-8 is never rewritten.
+  const text = bytes.toString('utf8');
+  if (!Buffer.from(text, 'utf8').equals(bytes)) return;
   const parsed = parseBacklog(text);
   const rows = parsed.rows.filter((r) => r.id === id);
   if (parsed.conflict || parsed.readOnly || rows.length !== 1 || statusRole(parsed.vocabulary, rows[0].status) !== 'needs-decision') return;

@@ -88,6 +88,22 @@ test('once Playout answers an item\'s last open question, the item moves on from
   assert.equal(read(dir, 'BACKLOG.md'), backlog.replace('| Bug | Needs decision |', '| Bug | Queued |'), 'only its Status cell changed');
 });
 
+test('moving the item on changes only its Status cell: a BOM stays, and a BACKLOG.md that is not UTF-8 is left as it is', (t) => {
+  const dir = project(t, { custom: true });
+  const backlog = file(dir, 'BACKLOG.md');
+  const bom = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), fs.readFileSync(backlog)]);
+  fs.writeFileSync(backlog, bom);
+  choose(dir, 'report-link');
+  assert.deepEqual(fs.readFileSync(backlog), Buffer.from(bom.toString('utf8').replace('| Bug | Needs decision |', '| Bug | Queued |'), 'utf8'), 'the BOM is kept');
+
+  const other = project(t, { custom: true });
+  const latin = Buffer.concat([fs.readFileSync(file(other, 'BACKLOG.md')), Buffer.from('Caf\xe9\n', 'latin1')]);
+  fs.writeFileSync(file(other, 'BACKLOG.md'), latin);
+  choose(other, 'report-link');
+  assert.equal(view(other).status, 'Decided');
+  assert.deepEqual(fs.readFileSync(file(other, 'BACKLOG.md')), latin, 'bytes Playout cannot read as UTF-8 are never rewritten');
+});
+
 test('a view\'s letters never shift when options are removed or reordered, also when the file is made again', (t) => {
   const dir = project(t, { custom: true });
   const extra = (r) => ({ ...r, extra: { ...r.extra, options: { ...r.extra?.options, 'share-report': [{ id: 'print', name: 'Print it', then: 'It prints.' }] } } });
