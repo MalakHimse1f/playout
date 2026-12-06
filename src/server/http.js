@@ -39,7 +39,7 @@ import { readAutopilot, runAutopilot } from './autopilot.js';
 import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
 import { linkedBacklogs } from './repository.js';
-import { proposeBacklog, writeBacklog } from './concept-backlog.js';
+import { keepProposal, keptProposal, markProposalWritten, proposeBacklog, writeBacklog } from './concept-backlog.js';
 import { changeConcept, planChange, recoverConcepts, undoChange } from './concept-change.js';
 import { autopilotProblem, visualRoute } from '../core/autopilot.js';
 import { createFeature, exportOutputs, ordersOutOfDate, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
@@ -1834,7 +1834,12 @@ function createApp({ share, deps }) {
       if (!conceptOf(record)) throw conflict('Only a concept has a spec to make a backlog from.');
       const plan = planChange(dir, f, request.params.n, '', null);
       if (!plan) throw missing('There is no such concept.');
-      return featureJob(request, 'backlog', 'backlog', (ctx) => proposeBacklog(ctx, { n: plan.n }), { stage: 'backlog', n: plan.n });
+      return featureJob(request, 'backlog', 'backlog', async (ctx) => {
+        const out = await proposeBacklog(ctx, { n: plan.n });
+        // PL-206: kept beside the job on this machine, so Write backlog still finds it after a restart.
+        if (out.ok) keepProposal(dir, f, ctx.jobId, { by: request.person?.name, result: out.result });
+        return out;
+      }, { stage: 'backlog', n: plan.n });
     },
 
     /** Writes the items picked from a finished proposal (`job`, `picked`: their indexes) into the project's backlog. */
@@ -1843,14 +1848,22 @@ function createApp({ share, deps }) {
       const { dir, f, project } = about(request);
       // Only the owner says where on this machine a project's folder goes (PL-215).
       if (needsFolder(project)) requireOwner(person, 'Only the person running Playout chooses where this backlog is saved.');
-      const job = jobs.get(body?.job);
-      const proposal = job?.kind === 'backlog' && job.state === 'done' && job.project === params.p && job.feature === f && job.request?.n === Number(params.n) ? job.result : null;
+      const live = jobs.get(body?.job);
+      // A job of this server, or the proposal kept beside it when the server has restarted since (PL-206).
+      const kept = live ? null : keptProposal(dir, f, typeof body?.job === 'string' ? body.job : null);
+      const job = live ? (live.kind === 'backlog' && live.state === 'done' && live.project === params.p && live.feature === f && live.request?.n === Number(params.n) ? live : null)
+        : kept?.n === Number(params.n) ? { result: kept.result, written: kept.written } : null;
+      const proposal = job?.result ?? null;
       if (!proposal) throw missing('That proposal is gone. Press Make a backlog again.');
       if (job.written) throw conflict(`This proposal is in the backlog already as ${job.written.join(', ')}. Press Make a backlog again for new items.`);
       if (!Array.isArray(body.picked) || !body.picked.every((i) => Number.isInteger(i))) throw bad('Send "picked": the indexes of the proposed items to write.');
       // ponytail: writeBacklog is synchronous, so no second write can start between the check above and this mark.
-      const written = writeBacklog(dir, f, proposal, [...new Set(body.picked)], { folder: body.folder, confirm: body.confirm === true, who: { by: person.name, seat: person.seat } });
+      if (body.repo !== undefined && typeof body.repo !== 'string') throw bad('Name the folder to write to as "repo", a folder label.');
+      const written = writeBacklog(dir, f, proposal, [...new Set(body.picked)], { folder: body.folder, confirm: body.confirm === true, who: { by: person.name, seat: person.seat }, repo: body.repo });
       job.written = written.items.map((x) => x.id);
+      markProposalWritten(dir, f, body.job, job.written);
+      // Only the owner is told where on this machine it went.
+      if (person?.role !== 'owner') delete written.dir;
       return written;
     },
 

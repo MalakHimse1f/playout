@@ -110,7 +110,7 @@ export function mount(root, { project: projectId }, { navigate }) {
         // PL-196: research how others do a feature this project already has, beside starting a new one.
         visitor || !project.canExplore ? null : h('button.btn', { type: 'button', title: 'Research how other apps do a feature you have, and where yours breaks convention', onclick: () => refactorDialog(projectId, navigate) }, icon('search'), 'Refactor UI/UX'),
         visitor ? null : h('button.btn.pri', { type: 'button', onclick: () => briefBox.focus() }, icon('plus'), 'New feature', h('kbd', 'N'))));
-    briefBox.configure(targetList(st, kits), { folderless: !project.folders?.length, code: Boolean(project.canExplore), settings: st, providers: getState().providers });
+    briefBox.configure(targetList(st, kits), { code: Boolean(project.canExplore), settings: st, providers: getState().providers });
     paintAside(project, visitor);
     paintFeatures(project);
     if (wantsBrief && !visitor) { wantsBrief = false; requestAnimationFrame(() => briefBox.focus()); }
@@ -183,7 +183,7 @@ export function mount(root, { project: projectId }, { navigate }) {
     const { project, backlogs: all } = getState();
     const shown = project?.id === projectId ? Object.values(all ?? {}).filter((b) => b && !b.missing) : [];
     const own = getState().me?.owner === false ? [] : phone;
-    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1, builds: own.filter((x) => x.repo === b.repo), onBuildsChange: loadPhone })));
+    clear(backlogs, shown.map((b) => backlogSection(b, { named: shown.length > 1, builds: own.filter((x) => x.repo === b.repo), onBuildsChange: loadPhone, projectId })));
   }
 
   return () => cleanups.forEach((fn) => fn());
@@ -336,7 +336,7 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
   return {
     el,
     /** The project's devices as `targetList` gives them. A device that is no longer the project's drops out. */
-    configure(list, { folderless, code, settings: nextSettings, providers }) {
+    configure(list, { code, settings: nextSettings, providers }) {
       const conceptInputs = JSON.stringify([nextSettings?.autopilot, nextSettings?.routing, providers?.map((p) => [p.id, p.available])]);
       if (conceptInputs !== JSON.stringify([projectSettings?.autopilot, projectSettings?.routing, agents?.map((p) => [p.id, p.available])])) {
         projectSettings = nextSettings;
@@ -351,9 +351,9 @@ function newFeatureBox(projectId, navigate, { concept = false } = {}) {
         crew = discoveryControls({ settings: nextSettings, providers, canExplore: code, initial: crew?.read() });
         crewSlot.replaceChildren(crew.el);
       }
-      if (allowConcept !== folderless) {
-        allowConcept = folderless;
-        if (!allowConcept && size === 'concept') size = 'feature';
+      // PL-206: a concept is offered in a project with code folders too.
+      if (!allowConcept) {
+        allowConcept = true;
         paintSeg();
       }
       const key = (l) => JSON.stringify(l.map((t) => [t.id, t.name, t.min_os]));

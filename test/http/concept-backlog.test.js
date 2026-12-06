@@ -10,7 +10,7 @@ import { test } from 'node:test';
 
 import { backlogProblems } from '../../src/server/concept-backlog.js';
 import { conceptsHttpPackage } from '../../src/server/concepts.js';
-import { call, finished, world } from './helpers.test.js';
+import { call, finished, serve, world } from './helpers.test.js';
 
 const post = (server, url, body = {}) => call(server, 'POST', url, { body });
 const tokens = JSON.parse(fs.readFileSync(new URL('../core/fixtures/visual-directions.json', import.meta.url))).options[0].tokens;
@@ -41,14 +41,15 @@ const BACKLOG = [
 const ITEM = '# PL-001: Import a bank file\n\nBug\n\n## Current behavior\n\nNo import.\n\n## Desired behavior\n\nImport works.\n\n## Definition of done\n\n```gherkin\nScenario: Import\n  Given a bank file\n  When I import it\n  Then its rows show\n```\n';
 const git = (dir, ...args) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=T', ...args], { cwd: dir, encoding: 'utf8' });
 
-async function concepts(t, backlog = proposal) {
+async function concepts(t, backlog = proposal, { repo = null } = {}) {
   const script = {
     scout: { markdown: '## Competitors\n\nYNAB.', sources: [], questions: [] },
     concepts: { assumptions: [], concepts: [concept('Runway', 'Paycheck runway'), concept('Daybook', 'A daily money journal')] },
     draw: drawn,
     backlog,
   };
-  const { server, p, dir, agent } = await world(t, { over: { repo: null, kit: null }, script, deps: { packages: [conceptsHttpPackage] } });
+  const w = await world(t, { over: { repo, kit: null }, script, deps: { packages: [conceptsHttpPackage] } });
+  const { server, p, dir, agent } = w;
   fs.mkdirSync(path.join(dir, 'work', 'PL-001'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'work', 'PL-001', 'item.md'), ITEM);
   fs.copyFileSync(new URL('../../work/check.mjs', import.meta.url), path.join(dir, 'work', 'check.mjs'));
@@ -64,7 +65,7 @@ async function concepts(t, backlog = proposal) {
   const base = `/api/projects/${p}/features/${made.json.record.id}`;
   const job = await finished(server, (await post(server, `${base}/autopilot`)).json.job.id);
   assert.equal(job.state, 'done', job.error);
-  return { server, base, dir, agent };
+  return { server, base, dir, agent, p, deps: w.deps };
 }
 
 const workFolders = (dir) => fs.readdirSync(path.join(dir, 'work')).sort();
@@ -148,4 +149,63 @@ test('a proposal must name real screens and elements and cover every element', (
     '"try-button" is not a data-el on its screens (ledger)',
     'every data-el belongs to an item; not covered: day-list, amount-field, try-button',
   ]);
+});
+
+// PL-206: a concept can target a project with a code folder, the backlog's own format rules are kept, and a proposal
+// survives a restart of the server.
+test('PL-206: a concept starts in a project with a code folder and Make a backlog writes to that folder\'s backlog', async (t) => {
+  const { server, base, dir, p } = await concepts(t, proposal, { repo: '.' });
+  const project = await call(server, 'GET', `/api/projects/${p}`);
+  assert.equal(project.json.folders.length, 1, 'the project has a code folder');
+  const job = await finished(server, (await post(server, `${base}/concepts/1/backlog`)).json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  const wrote = await post(server, `${base}/concepts/1/backlog/write`, { job: job.id, picked: [0] });
+  assert.equal(wrote.status, 200, wrote.text);
+  assert.equal(wrote.json.repo, project.json.folders[0].label, 'the code folder\'s backlog, named in the reply');
+  assert.match(fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8'), /\| \[PL-003\]\(work\/PL-003\/\) \| See the daily ledger with balances/);
+  assert.ok(fs.existsSync(path.join(dir, 'work', 'PL-003', 'wireframe.html')));
+  assert.match(execFileSync(process.execPath, ['work/check.mjs'], { cwd: dir, encoding: 'utf8' }), /OK: 2 items/);
+});
+
+test('PL-206: a proposal is still there to write after the server restarts, and is written once across restarts', async (t) => {
+  const { server, base, dir, deps } = await concepts(t);
+  const job = await finished(server, (await post(server, `${base}/concepts/1/backlog`)).json.job.id);
+  assert.equal(job.state, 'done', job.error);
+  await server.close();
+  const again = await serve(t, { deps: { ...deps, packages: [conceptsHttpPackage] } });
+  assert.equal((await post(again, `${base}/concepts/2/backlog/write`, { job: job.id, picked: [0] })).status, 404, 'still only concept 1\'s');
+  const wrote = await post(again, `${base}/concepts/1/backlog/write`, { job: job.id, picked: [0, 1] });
+  assert.equal(wrote.status, 200, wrote.text);
+  assert.deepEqual(wrote.json.items.map((i) => i.id), ['PL-003', 'PL-004']);
+  // Kept on this machine, never in the repository.
+  assert.equal(execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: dir, encoding: 'utf8' }).includes('backlog-proposals'), false);
+  await again.close();
+  const third = await serve(t, { deps: { ...deps, packages: [conceptsHttpPackage] } });
+  const twice = await post(third, `${base}/concepts/1/backlog/write`, { job: job.id, picked: [0] });
+  assert.equal(twice.status, 409);
+  assert.match(twice.json.error, /in the backlog already as PL-003, PL-004/);
+});
+
+test('PL-206: the backlog\'s How this works declares the headings it refuses, and Make a backlog keeps to them', async (t) => {
+  const plan = { items: [proposal.items[0], { ...proposal.items[1], title: 'Plan a purchase before buying' }] };
+  const { server, base, dir } = await concepts(t, plan);
+  const job = await finished(server, (await post(server, `${base}/concepts/1/backlog`)).json.job.id);
+  assert.equal(job.state, 'done', 'no rule declared yet, so the title is fine');
+  // The repository's own check refuses a Plan heading; its BACKLOG.md now says so where Playout reads it.
+  const ruled = BACKLOG.replace('## Items', '## How this works\n\n- No heading uses the words Plan or Steps.\n\n## Items');
+  fs.writeFileSync(path.join(dir, 'BACKLOG.md'), ruled);
+  const wrote = await post(server, `${base}/concepts/1/backlog/write`, { job: job.id, picked: [0, 1] });
+  assert.equal(wrote.status, 409, wrote.text);
+  assert.match(wrote.json.error, /"Plan a purchase before buying" has a heading with Plan/);
+  assert.equal(fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8'), ruled, 'nothing written');
+  assert.deepEqual(workFolders(dir), ['PL-001', 'check.mjs']);
+  assert.match(execFileSync(process.execPath, ['work/check.mjs'], { cwd: dir, encoding: 'utf8' }), /OK: 1 items/);
+});
+
+test('PL-206: a proposed title that a declared rule forbids is sent back to the agent', () => {
+  const shown = drawn.screens.map((s, i) => ({ ...s, title: screens[i].title }));
+  const plan = { items: [proposal.items[0], { ...proposal.items[1], title: 'Plan a purchase' }] };
+  assert.deepEqual(backlogProblems(plan, shown), []);
+  assert.deepEqual(backlogProblems(plan, shown, { forbiddenHeadings: ['Plan', 'Steps'] }).map((x) => x.msg),
+    ['this backlog allows no heading with the word Plan; retitle "Plan a purchase" without it']);
 });

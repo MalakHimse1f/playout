@@ -6,6 +6,7 @@ Open work on the Playout web app.
 
 - Each row links to an item folder. Give the folder path to the agent as its brief.
 - A Bug has current behavior, desired behavior and a definition of done. An Enhancement has desired behavior, the user experience and a definition of done, plus a wireframe for UI changes. A UI refactor has intent, a definition of done, a current screenshot page and a wireframe. Keep only the files the item type calls for.
+- No heading uses the words Plan or Steps.
 - Write short, observable Gherkin scenarios. Wireframes are standalone grayscale still frames with a label per state. Use existing screenshots for current UI. If none are available, put “Screenshots needed” at the top of the page. Write “No UI change” for an enhancement without a wireframe.
 - After the type line, item.md carries `Category:`, optional `Parent:` and `Blocks:`, `Serves:` and `Changes:` (`<screen>/<region>`, or `flow <name>`), as docs/REPOSITORY-FORMAT.md section 2 describes.
 - Status is one of Queued, In progress, Needs decision, Done, Installed, Deployed. Start a Needs decision item with the product question. After it is answered, record the decision and move the item to Queued.

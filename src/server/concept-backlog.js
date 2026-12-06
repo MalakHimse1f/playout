@@ -10,14 +10,14 @@ import path from 'node:path';
 
 import { backlogSkeleton, idShape, idsIn, appendRows, prefixFor } from '../core/adopt.js';
 import { AUTOPILOT_SHAPES, elementIds } from '../core/autopilot.js';
-import { itemSections, missingForm, nextId, parseBacklog } from '../core/backlog.js';
+import { forbiddenHeadingWords, formatRules, itemSections, missingForm, nextId, parseBacklog } from '../core/backlog.js';
 import { scanFolder } from './adopt.js';
 import { conceptFolder } from './concept-change.js';
 import { block, guide, steering } from './prompt.js';
 import { needsFolder, setUpBacklogFolder } from './backlog-folder.js';
 import { backlogFolder, revisionOf, writeRevised } from './repository.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
-import { StoreError, readProject, readText, slugify, withProjectLock, writeFileAtomic, writeTarget } from './store.js';
+import { StoreError, localFeatureDir, readJson, readProject, readText, slugify, withProjectLock, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 const MAX_SCENARIOS = 6;
 const fail = (status, message) => { throw new StoreError(status, message); };
@@ -29,8 +29,11 @@ const prose = (text) => plain(text).replace(/`{3,}|~{3,}/g, '').replace(/^[ \t]*
 const step = (text) => oneLine(text).replace(/`+/g, "'");
 const esc = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** What a proposal gets wrong: an unknown screen or element, an empty scenario, an element no item covers. */
-export function backlogProblems(value, screens) {
+/**
+ * What a proposal gets wrong: an unknown screen or element, an empty scenario, an element no item covers, or a title
+ * whose item.md heading would use a word the backlog's "How this works" forbids in headings (PL-206, formatRules).
+ */
+export function backlogProblems(value, screens, rules = { forbiddenHeadings: [] }) {
   const problems = [];
   const report = (p, msg) => problems.push({ path: p, msg });
   if (!value.items.length) report('items', 'propose at least one item');
@@ -38,6 +41,8 @@ export function backlogProblems(value, screens) {
   value.items.forEach((item, i) => {
     const at = `items[${i}]`;
     if (!oneLine(item.title) || /\|/.test(item.title) || oneLine(item.title).length > 100) report(`${at}.title`, 'a title of up to 100 characters with no "|"');
+    const banned = forbiddenHeadingWords(`# ${oneLine(item.title)}`, rules);
+    if (banned.length) report(`${at}.title`, `this backlog allows no heading with the word${banned.length > 1 ? 's' : ''} ${banned.join(', ')}; retitle "${oneLine(item.title)}" without ${banned.length > 1 ? 'them' : 'it'}`);
     const own = screens.filter((s) => item.screens.includes(s.id));
     for (const id of item.screens) if (!screens.some((s) => s.id === id)) report(`${at}.screens`, `"${id}" is not a screen of this concept; use ${screens.map((s) => s.id).join(', ')}`);
     if (!own.length) report(`${at}.screens`, 'name at least one screen it builds');
@@ -134,6 +139,35 @@ function conceptDocs(root, found) {
   return fail(409, `docs/ has no free folder for ${oneLine(found.concept.name)}'s spec, so nothing was written.`);
 }
 
+/** The format rules of the backlog Make a backlog writes to by default (the project's primary one), as its file declares them. */
+function targetRules(projectDir) {
+  try { return formatRules(readText(path.join(backlogFolder(readProject(projectDir)).dir, 'BACKLOG.md')) ?? ''); } catch { return formatRules(''); }
+}
+
+// ---------- the proposal, kept beside its job under $PLAYOUT_HOME (PL-206) ----------
+// A proposal outlives a restart of the server: the job is in memory only, so its result is kept on this machine, never
+// in the repository, as features/<id>/backlog-proposals/<job>.json: { job, n, by, at, result, written }.
+const JOB_ID = /^[a-f0-9]{6,64}$/;
+const proposalFile = (projectDir, featureId, job) => path.join(localFeatureDir(projectDir, featureId), 'backlog-proposals', `${job}.json`);
+
+/** Keeps a finished proposal of job `job` (its `result`: { n, name, items }). */
+export function keepProposal(projectDir, featureId, job, { by, result }) {
+  if (!JOB_ID.test(job ?? '')) return;
+  writeJson(proposalFile(projectDir, featureId, job), { job, n: result.n, by: by ?? null, at: new Date().toISOString(), result, written: null });
+}
+
+/** The kept proposal of job `job`, or null. */
+export function keptProposal(projectDir, featureId, job) {
+  if (!JOB_ID.test(job ?? '')) return null;
+  return readJson(proposalFile(projectDir, featureId, job), null);
+}
+
+/** Notes that job `job`'s proposal was written as `ids`, so it is written once, across restarts too. */
+export function markProposalWritten(projectDir, featureId, job, ids) {
+  const kept = keptProposal(projectDir, featureId, job);
+  if (kept) writeJson(proposalFile(projectDir, featureId, job), { ...kept, written: ids });
+}
+
 /** The proposal, as one agent run: { n, name, items }. Writes nothing. */
 export async function proposeBacklog(ctx, { n }) {
   const started = Date.now();
@@ -143,17 +177,19 @@ export async function proposeBacklog(ctx, { n }) {
   const spec = readText(path.join(folder, 'spec.md')) ?? '';
   if (!spec.trim()) return { ok: false, error: `${concept.name} has no spec yet, so there is nothing to make a backlog from.` };
   const core = await useCore(ctx);
+  const rules = targetRules(ctx.projectDir);
   const route = routeFor(ctx, 'plan');
   emit(ctx, 'stage-start', 'backlog', `${route.provider} ${route.model ?? ''} ${route.effort ?? ''}`.trim());
   ctx.onEvent?.({ type: 'status', stage: 'backlog', text: `Slicing ${concept.name} into backlog items` });
   const ask = await askForShape(ctx, {
     label: `backlog ${n}`, route, system: `${steering()}\n\n${guide('stages/backlog.md')}`, shape: AUTOPILOT_SHAPES.backlog,
-    check: (value) => backlogProblems(value, screens),
+    check: (value) => backlogProblems(value, screens, rules),
     prompt: [
       block('Brief', ctx.record.brief.text),
       block('Concept', { name: concept.name, pitch: concept.pitch, wedge: concept.wedge, screens: screens.map(({ id, title }) => ({ id, title })) }),
       ...screens.map((s) => block(`screen ${s.id}`, s.html)),
       block('spec', spec),
+      ...(rules.forbiddenHeadings.length ? [block('backlog rules', `Each title becomes a heading. This backlog allows no heading with these words: ${rules.forbiddenHeadings.join(', ')}.`)] : []),
       block('output shape', core.describe(AUTOPILOT_SHAPES.backlog)),
     ].join('\n\n'),
   });
@@ -176,7 +212,7 @@ export async function proposeBacklog(ctx, { n }) {
  * and saved as its code folder; a folder with files only with `confirm`. `setUp` says what was done: { created, moved }.
  * Every write goes through writeTarget, so none follows a link out of the folder.
  */
-export function writeBacklog(projectDir, featureId, proposal, picked, { folder: typed, confirm = false, who, home } = {}) {
+export function writeBacklog(projectDir, featureId, proposal, picked, { folder: typed, confirm = false, who, home, repo } = {}) {
   const items = picked.map((i) => proposal.items[i]);
   if (!items.length || items.some((x) => !x)) fail(400, 'Pick at least one proposed item.');
   const found = conceptFolder(projectDir, featureId, proposal.n);
@@ -194,7 +230,9 @@ export function writeBacklog(projectDir, featureId, proposal, picked, { folder: 
     setUp = { created, moved };
     project = readProject(projectDir);
   }
-  const folder = backlogFolder(project);
+  // PL-206: a project with code folders gets the backlog of the folder `repo` names, else its primary one (the first
+  // the project page lists). The reply names it (`repo`).
+  const folder = setUp ? backlogFolder(project) : backlogFolder(project, repo);
   // Paths are checked from the folder's real path: a link inside it (work/, BACKLOG.md's folder) is refused.
   const root = fs.realpathSync.native(folder.dir);
   const file = writeTarget(root, 'BACKLOG.md');
@@ -210,6 +248,12 @@ export function writeBacklog(projectDir, featureId, proposal, picked, { folder: 
     const text = before ? before.toString('utf8') : backlogSkeleton(project.name || path.basename(folder.dir));
     const parsed = parseBacklog(text);
     if (parsed.readOnly || parsed.header < 0) fail(409, `BACKLOG.md cannot be changed until it is fixed: ${parsed.problems.join('; ')}.`);
+    // The backlog's own format rules ("How this works"), before anything is written: an item its check would refuse is never made.
+    const rules = formatRules(text);
+    for (const item of items) {
+      const banned = forbiddenHeadingWords(itemText('X-1', item, { concept: found.concept, screens: found.screens, specFile: 'spec.md' }), rules);
+      if (banned.length) fail(409, `The item "${item.title}" has a heading with ${banned.join(', ')}, which ${folder.label}'s BACKLOG.md does not allow, so nothing was written. Press Make a backlog again.`);
+    }
     // Every ID used before is skipped: rows, folders, and the backlog's Git history (contract section 2).
     const scan = scanFolder(folder.label, folder.dir);
     const shape = idShape(parsed.rows, prefixFor(project.name || folder.label));

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { CATEGORIES, HEADER_KEYS, LEGACY_STATUSES, SHARED_STATUSES, headerLinesOf, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
+import { CATEGORIES, HEADER_KEYS, LEGACY_STATUSES, SHARED_STATUSES, formatRules, headerLinesOf, inlineQuestions, parseBacklog, parseDecision } from '../src/core/backlog.js';
 
 const work = path.dirname(fileURLToPath(import.meta.url));
 const backlog = fs.readFileSync(path.join(work, '..', 'BACKLOG.md'), 'utf8');
@@ -34,7 +34,11 @@ const blocksOf = new Map();
 // The ID prefix belongs to the repository (section 2): Playout's own, or the one its first row uses.
 let idPattern = /^PL-\d{3}$/;
 const imagePattern = /^[\w.-]+\.(?:avif|gif|jpe?g|png|webp)$/i;
-const forbiddenHeading = /\b(?:Plan|Steps)\b/i;
+// The words no heading uses, as "How this works" declares them (PL-206), so Playout's writers keep to the same rule.
+const declaredWords = formatRules(backlog).forbiddenHeadings;
+const forbiddenWords = declaredWords.length ? declaredWords : ['Plan', 'Steps'];
+const escapeWord = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const forbiddenHeading = new RegExp('\\b(?:' + forbiddenWords.map(escapeWord).join('|') + ')\\b', 'i');
 const fence = String.fromCharCode(96).repeat(3);
 const emDash = /\u2014|&mdash;|&#8212;|&#x2014;/i;
 
@@ -53,7 +57,7 @@ function checkText(content, label, html = false) {
   if (emDash.test(content)) errors.push(label + ': contains an em dash');
   const headings = html ? /<h[1-6]\b[^>]*>([\s\S]*?)<\/h[1-6]>/gi : /^#{1,6}\s+(.+)$/gm;
   if ([...content.matchAll(headings)].some(([, heading]) => forbiddenHeading.test(heading))) {
-    errors.push(label + ': contains a Plan or Steps heading');
+    errors.push(label + ': contains a ' + forbiddenWords.join(' or ') + ' heading');
   }
 }
 
