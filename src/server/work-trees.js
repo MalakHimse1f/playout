@@ -5,6 +5,7 @@
 // instructions for another harness, or merge it back: into the branch the folder was on when the build started, or
 // the project's "merge_target".
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -631,6 +632,9 @@ const namesFeature = (id) => new RegExp(`"id"\\s*:\\s*"${id}"`);
 // The same, for git grep -E, in any folder of any commit: the project's folder moved, or the feature's renamed.
 const RECORDS = ':(glob)**/.playout/features/*/record.json';
 const CHUNK = 100; // commits per git grep, well inside the command line's length
+// What featureGone's last search of a repository found for a feature: the commit that had its record, or the
+// fingerprint of the commits it searched without finding one.
+const lastLooks = new Map();
 
 /** Whether any feature folder under `features` holds this feature's record: its own folder, or one renamed by hand. */
 function recordIn(features, id) {
@@ -712,15 +716,25 @@ export function featureGone(projectDir, featureId) {
     const rel = path.join(path.relative(real(top), real(projectDir)), path.relative(path.resolve(projectDir), features));
     if (otherCheckouts(top).some((dir) => recordIn(path.join(dir, rel), featureId))) return false;
     const commits = seenCommits(top);
+    // A commit never changes: while the one that had the record is still in sight, or the commits searched last time
+    // without finding it are exactly the same, the answer stands without searching every commit again. Each build
+    // asks while a deleted feature's work tree is kept, and in a large repository the search takes seconds.
+    const key = `${real(top)}\0${featureId}`;
+    const last = lastLooks.get(key);
+    if (last?.found && commits.includes(last.found)) return false;
+    const print = createHash('sha1').update([...commits].sort().join('\n')).digest('hex');
+    if (last?.none === print) return true;
     const pattern = `"id"[[:space:]]*:[[:space:]]*"${featureId}"`;
     for (let i = 0; i < commits.length; i += CHUNK) {
       try {
-        git(top, ['grep', '-q', '-E', '-e', pattern, ...commits.slice(i, i + CHUNK), '--', RECORDS]);
+        const hit = git(top, ['grep', '-l', '-E', '-e', pattern, ...commits.slice(i, i + CHUNK), '--', RECORDS]);
+        lastLooks.set(key, { found: hit.split(':')[0] });
         return false; // found
       } catch (error) {
         if (error.status !== 1 || String(error.stderr ?? '').trim()) throw error; // 1 with nothing said: not in these
       }
     }
+    lastLooks.set(key, { none: print });
     return true;
   } catch {
     return false;

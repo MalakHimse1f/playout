@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { outputs, reply, tempDir, trustProject } from '../server/helpers.js';
+import { outputs, reply, tempDir, trustProject, useHome } from '../server/helpers.js';
 import { featureGone, holdSpace } from '../../src/server/work-trees.js';
 import { call, finished, world } from './helpers.test.js';
 
@@ -257,6 +257,50 @@ test('a run that is still going keeps its mark fresh, and it blocks the discard'
   hold.release();
   assert.equal(fs.existsSync(file), false);
   assert.equal((await info(w)).why, null);
+});
+
+/** Counts the `git grep` runs `act` makes, from git's own trace. */
+function greps(t, act) {
+  const trace = path.join(tempDir(t, 'playout-trace-'), 'trace.txt');
+  const before = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = trace;
+  try {
+    const result = act();
+    return { result, greps: fs.existsSync(trace) ? fs.readFileSync(trace, 'utf8').split('\n').filter((l) => /built-in: git grep /.test(l)).length : 0 };
+  } finally {
+    if (before === undefined) delete process.env.GIT_TRACE;
+    else process.env.GIT_TRACE = before;
+  }
+}
+
+test('looking again at a deleted feature does not search every commit again while the commits are the same', (t) => {
+  useHome(t);
+  const dir = tempDir(t, 'playout-many-');
+  const record = path.join(dir, '.playout', 'features', 'gone', 'record.json');
+  fs.mkdirSync(path.dirname(record), { recursive: true });
+  fs.writeFileSync(record, '{\n  "id": "gone"\n}\n');
+  fs.writeFileSync(path.join(dir, 'a.txt'), '0\n');
+  commitAll(dir);
+  const had = git(dir, 'rev-parse', 'HEAD'); // the last commit with the record
+  git(dir, 'rm', '-r', '-q', '.playout');
+  git(dir, 'commit', '-q', '-m', 'Delete the feature');
+  // More tagged commits than one search takes, none with the record, made in one go.
+  const tip = git(dir, 'rev-parse', 'HEAD');
+  const stream = Array.from({ length: 250 }, (_, i) => `commit refs/tags/t${i}\ncommitter Sam <sam@example.invalid> 1700000000 +0000\ndata ${`c${i}`.length}\nc${i}\nfrom ${tip}\n\n`).join('');
+  execFileSync('git', ['fast-import', '--quiet'], { cwd: dir, input: stream, stdio: ['pipe', 'ignore', 'pipe'] });
+  const first = greps(t, () => featureGone(dir, 'gone'));
+  assert.equal(first.result, true);
+  assert.ok(first.greps > 1, `searched in parts: ${first.greps}`);
+  const again = greps(t, () => featureGone(dir, 'gone'));
+  assert.deepEqual(again, { result: true, greps: 0 }, 'the same commits: the same answer, without searching');
+  // A commit that has the record comes into sight: searched again, and found.
+  git(dir, 'tag', 'old', had);
+  const found = greps(t, () => featureGone(dir, 'gone'));
+  assert.equal(found.result, false);
+  const kept = greps(t, () => featureGone(dir, 'gone'));
+  assert.deepEqual(kept, { result: false, greps: 0 }, 'the commit that had it is still there: kept, without searching');
+  git(dir, 'tag', '-d', 'old');
+  assert.equal(featureGone(dir, 'gone'), true, 'once that commit is out of sight, it is gone again');
 });
 
 test('a work tree with a part removed by hand is shown on Review and can be discarded there', async (t) => {
