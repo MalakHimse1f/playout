@@ -19,12 +19,12 @@ import path from 'node:path';
 
 import { AUTOPILOT_SHAPES, appProblems, drawProblems, elementIds } from '../core/autopilot.js';
 import { conceptOf } from '../core/concept.js';
-import { autopilotDir, deviceSize } from './autopilot.js';
+import { autopilotDir, deviceSize, settleRun } from './autopilot.js';
 import { APP_FILE } from './concept-app.js';
 import { inside, lastChange } from './concepts.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, recordRun, routeFor, summary, useCore } from './stage.js';
-import { StoreError, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
+import { StoreError, listFeatures, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 const N = /^[1-3]$/;
 const SCREEN = /^[a-z0-9][a-z0-9-]*$/i;
@@ -70,7 +70,11 @@ export function planChange(projectDir, featureId, n, change, picked) {
 // prototype (PL-186) changes its app/ too.
 const PARTS = ['screens', 'spec.md', 'concept.json'];
 const APP_PARTS = ['screens', 'spec.md', 'app', 'concept.json'];
+/** The concept's scratch folder for a change or an Undo: local only (a dot folder, never tracked), never kept. */
 const NEXT = '.next';
+/** The marker in .next/ a swap writes before its first rename (PL-209): which moves it makes, and whether all are made. */
+const MARKER = 'swap.json';
+const RF = { recursive: true, force: true };
 
 /** Writes inside one concept's folder only, through no link (PL-205). Throws a StoreError otherwise. */
 const writerFor = (projectDir, featureId, folder) => (file) => writeTarget(autopilotDir(projectDir, featureId), path.join(folder, file));
@@ -78,58 +82,166 @@ const guard = (at) => { for (const dir of ['screens', 'app', 'previous', NEXT]) 
 
 const has = (file) => Boolean(fs.lstatSync(file, { throwIfNoEntry: false }));
 
+// A change moves the new parts in from .next/ and the old ones to .next/previous/; Undo moves previous/'s back in and
+// the changed ones to .next/. Folders are named with forward slashes in the marker.
+const KINDS = { change: { from: NEXT, aside: `${NEXT}/previous` }, undo: { from: 'previous', aside: NEXT } };
+
+/** The renames a swap makes, in order: for each part, the one there goes aside, then the one in `from` comes in. */
+function planSwap(at, kind, parts) {
+  const { from, aside } = KINDS[kind];
+  return parts.flatMap((part) => [
+    ...(has(at(part)) ? [[part, `${aside}/${part}`]] : []),
+    ...(has(at(`${from}/${part}`)) ? [[`${from}/${part}`, part]] : []),
+  ]);
+}
+
+/** A marker as a swap wrote it, or null: only the renames a change or an Undo makes, between the concept's own parts. */
+function readMarker(at) {
+  let marker;
+  try { marker = readJson(at(`${NEXT}/${MARKER}`), null); } catch { return null; } // cut short or not JSON
+  const kind = Object.hasOwn(KINDS, marker?.kind) ? KINDS[marker.kind] : null; // not __proto__, constructor and the like
+  if (!kind || !Array.isArray(marker.moves) || !['moving', 'swapped'].includes(marker.state)) return null;
+  const allowed = (a, b) => APP_PARTS.some((part) => (a === part && b === `${kind.aside}/${part}`) || (a === `${kind.from}/${part}` && b === part));
+  return marker.moves.every((m) => Array.isArray(m) && m.length === 2 && allowed(...m)) ? marker : null;
+}
+
 /**
- * Moves each of `parts` from the concept's `from` folder into the concept, the part it replaces going to `aside`:
- * all or nothing. A rename that fails moves back what was already moved, last first, and throws.
+ * Whether a rename of the swap has been made: its source is gone, or its destination is there. Each `from` part and
+ * each `aside` part is moved by one rename only, and the renames are made in order, so the first one that has not
+ * been made is where the swap stopped.
  */
-function swapIn(at, from, aside, parts) {
-  const moved = [];
-  const move = (a, b) => { renamePath(at(a), at(b)); moved.push([b, a]); };
-  try {
-    for (const part of parts) {
-      if (has(at(part))) move(part, path.join(aside, part));
-      if (has(at(path.join(from, part)))) move(path.join(from, part), part);
+const made = (at, [a, b]) => !has(at(a)) || has(at(b));
+
+/** Moves back the first `count` renames, last first. Throws when the disk refuses one: the marker stays for later. */
+function moveBack(at, moves, count) {
+  for (const [a, b] of moves.slice(0, count).reverse()) renamePath(at(b), at(a));
+}
+
+/** After every rename is made: the revision before becomes previous/ (a change) or goes (Undo), and .next/ goes. */
+function finish(at, kind) {
+  if (kind === 'change') {
+    // If the revision before cannot become previous/, there is no Undo rather than a stale one.
+    if (has(at(`${NEXT}/previous`))) {
+      fs.rmSync(at('previous'), RF);
+      try { renamePath(at(`${NEXT}/previous`), at('previous')); } catch { fs.rmSync(at('previous'), RF); }
     }
+  } else fs.rmSync(at('previous'), RF);
+  fs.rmSync(at(NEXT), RF); // the marker goes last, with .next/
+}
+
+/**
+ * The one swap a change and Undo make (PL-203, PL-209): all of `parts` move in by rename, all or nothing. Before the
+ * first rename, .next/swap.json names every rename it will make; once all are made it says so. A rename that fails
+ * moves back what was moved, last first, and throws. If Playout is killed, or a move back fails too, the marker stays,
+ * and settleSwap puts the concept back together the next time Playout starts or changes it: wholly old or wholly new.
+ */
+function swap(at, kind, parts) {
+  const moves = planSwap(at, kind, parts);
+  const marker = at(`${NEXT}/${MARKER}`);
+  writeJson(marker, { kind, moves, state: 'moving' });
+  let count = 0;
+  try {
+    for (const [a, b] of moves) { renamePath(at(a), at(b)); count += 1; }
   } catch (error) {
-    for (const [a, b] of moved.reverse()) { try { renamePath(at(a), at(b)); } catch { /* a crash-like mix: Undo puts it back */ } }
+    try {
+      moveBack(at, moves, count);
+      fs.rmSync(at(NEXT), RF);
+    } catch { error.unsettled = true; }
     throw error;
   }
+  // Every rename is made, so the change or Undo is in from here on and is never reported as failed. A marker that
+  // cannot say so stays "moving" with .next/: settleSwap reads every rename as made on disk and finishes the swap.
+  try { writeJson(marker, { kind, moves, state: 'swapped' }); } catch { return; }
+  try { finish(at, kind); } catch { /* the swap is made: settleSwap finishes it */ }
+}
+
+/**
+ * Puts back together a concept whose change or Undo was interrupted (PL-209), from the marker its swap wrote: when
+ * every rename was made, the swap is finished (the new revision stays); otherwise the renames made are moved back
+ * (the revision before stays). A .next/ with no marker never reached its first rename and is removed. Returns
+ * 'finished', 'rolled back', 'cleared', or null when there was nothing to do. Throws a StoreError, touching nothing,
+ * when the marker is not one a swap writes.
+ */
+export function settleSwap(at) {
+  if (!has(at(NEXT))) return null;
+  if (!has(at(`${NEXT}/${MARKER}`))) { fs.rmSync(at(NEXT), RF); return 'cleared'; }
+  const marker = readMarker(at);
+  if (!marker) throw new StoreError(409, `An interrupted change left ${NEXT}/${MARKER} in a form Playout does not write, so it was left as it is.`);
+  const stopped = marker.moves.findIndex((m) => !made(at, m));
+  if (marker.state === 'swapped' || stopped < 0) { finish(at, marker.kind); return 'finished'; }
+  moveBack(at, marker.moves, stopped);
+  fs.rmSync(at(NEXT), RF);
+  return 'rolled back';
 }
 
 /**
  * Writes a change all-or-nothing (PL-203): the new revision is written whole to .next/ inside the concept first, so a
- * failed write leaves the concept as it was; then the parts are swapped in by rename (swapIn), the ones they replace
- * going to .next/previous/, which becomes previous/ for Undo once all are in. A failed swap moves everything back and
- * keeps the last change's previous/. .next/ never stays. ponytail: a crash (not an error) between two renames leaves
- * a mix that Undo puts back.
+ * failed write leaves the concept as it was; then swap() moves the parts in, the ones they replace going to
+ * .next/previous/, which becomes previous/ for Undo once all are in. A failed swap moves everything back and keeps the
+ * last change's previous/. A change interrupted earlier is settled first, never thrown away.
  */
 function writeChange(at, { screens, spec, concept, app, meta }) {
   const parts = app == null ? PARTS : APP_PARTS;
-  const next = at(NEXT);
-  fs.rmSync(next, { recursive: true, force: true });
+  settleSwap(at);
   try {
-    fs.mkdirSync(next);
-    for (const part of parts) if (has(at(part))) fs.cpSync(at(part), at(path.join(NEXT, part)), { recursive: true });
-    for (const [id, html] of screens) writeFileAtomic(at(path.join(NEXT, 'screens', `${id}.html`)), html);
-    writeFileAtomic(at(path.join(NEXT, 'spec.md')), spec);
-    if (app != null) writeFileAtomic(at(path.join(NEXT, APP_FILE)), app);
-    writeJson(at(path.join(NEXT, 'concept.json')), concept);
-    fs.mkdirSync(at(path.join(NEXT, 'previous')));
-    writeJson(at(path.join(NEXT, 'previous', 'change.json')), meta);
-    swapIn(at, NEXT, path.join(NEXT, 'previous'), parts);
-    // The change is in. If its revision before cannot become previous/, there is no Undo rather than a stale one.
-    try {
-      fs.rmSync(at('previous'), { recursive: true, force: true });
-      renamePath(at(path.join(NEXT, 'previous')), at('previous'));
-    } catch { fs.rmSync(at('previous'), { recursive: true, force: true }); }
-  } finally {
-    fs.rmSync(next, { recursive: true, force: true });
+    fs.mkdirSync(at(NEXT));
+    // An exclusive copy: a link put into .next/ meanwhile is not written through. COPYFILE_EXCL alone is not enough:
+    // with force (cpSync's default) a folder's copy opens a file already there and writes through a hard link.
+    const exclusive = { recursive: true, force: false, errorOnExist: true, mode: fs.constants.COPYFILE_EXCL };
+    for (const part of parts) if (has(at(part))) fs.cpSync(at(part), at(`${NEXT}/${part}`), exclusive);
+    for (const [id, html] of screens) writeFileAtomic(at(`${NEXT}/screens/${id}.html`), html);
+    writeFileAtomic(at(`${NEXT}/spec.md`), spec);
+    if (app != null) writeFileAtomic(at(`${NEXT}/${APP_FILE}`), app);
+    writeJson(at(`${NEXT}/concept.json`), concept);
+    fs.mkdirSync(at(`${NEXT}/previous`));
+    writeJson(at(`${NEXT}/previous/change.json`), meta);
+    swap(at, 'change', parts);
+  } catch (error) {
+    // Until a rename is made, .next/ is only a copy; a swap that could not move back keeps it for settleSwap.
+    if (!error.unsettled) fs.rmSync(at(NEXT), RF);
+    throw error;
   }
+}
+
+/** What a failed change or Undo left: the concept as it was, or, when a rename could not be moved back, a swap to settle. */
+const afterFailure = (name, error) => (error.unsettled ? `Playout puts ${name} back together, wholly as it was or wholly changed, when it next starts.` : `${name} is as it was.`);
+
+/**
+ * Settles an interrupted change or Undo of concept n (settleSwap), from its folder alone: an interrupted swap can leave
+ * it without concept.json. Returns what it did, or null. A folder that is a link, or reaches one, is left alone.
+ */
+export function settleConcept(projectDir, featureId, n) {
+  if (!N.test(String(n))) return null;
+  const root = path.join(autopilotDir(projectDir, featureId), 'concepts');
+  const folder = path.join(root, String(n));
+  if (!inside(root, folder)) return null;
+  const at = writerFor(projectDir, featureId, folder);
+  try { guard(at); } catch { return null; }
+  return settleSwap(at);
+}
+
+/**
+ * On start (PL-209): every concept of every feature of a project is put back together after a change or Undo a
+ * killed Playout left halfway, and every autopilot run's swap of its concepts is finished or rolled back
+ * (settleRun). Returns what was done: [{ feature, n, outcome }] (n is null for a run's swap; outcome is an error
+ * message when it could not be settled).
+ */
+export function recoverConcepts(projectDir) {
+  const done = [];
+  for (const { id } of listFeatures(projectDir)) {
+    const note = (n, outcome) => { if (outcome) done.push({ feature: id, n, outcome }); };
+    try { note(null, settleRun(autopilotDir(projectDir, id))); } catch (error) { note(null, error.message); }
+    for (const n of ['1', '2', '3']) {
+      try { note(Number(n), settleConcept(projectDir, id, n)); } catch (error) { note(Number(n), error.message); }
+    }
+  }
+  return done;
 }
 
 /** Runs the change as one agent call. Writes only inside concepts/<n>/, and only when the reply passes the checks. */
 export async function changeConcept(ctx, { n, change, els }) {
   const started = Date.now();
+  try { settleConcept(ctx.projectDir, ctx.featureId, n); } catch (refused) { return { ok: false, error: `The change did not apply: ${refused.message}` }; }
   const found = conceptFolder(ctx.projectDir, ctx.featureId, n);
   if (!found) return { ok: false, error: 'The change did not apply: that concept is not there.' };
   const { folder, concept, screens, app } = found;
@@ -168,7 +280,7 @@ export async function changeConcept(ctx, { n, change, els }) {
         meta: { job: ctx.jobId ?? null, change, at: new Date().toISOString() },
       });
     } catch (failed) {
-      error = `The change did not apply: ${failed.message} ${concept.name} is as it was.`;
+      error = `The change did not apply: ${failed.message} ${afterFailure(concept.name, failed)}`;
     }
   }
   const entry = recordRun(ctx, { stage: 'change', started, asks: [ask], ok: !stopped && !error, errors: error ? [error] : [] });
@@ -179,12 +291,13 @@ export async function changeConcept(ctx, { n, change, els }) {
 }
 
 /**
- * Undo: puts back the files of the revision before the last change, all or nothing (swapIn), through no link. A part
+ * Undo: puts back the files of the revision before the last change, all or nothing (swap), through no link. A part
  * the revision before did not have (a spec.md the change wrote first) goes too. `job` names the change to undo: only
  * the latest, the one previous/change.json names, is undone (PL-202). Returns the revision now on disk, or null when
  * there is nothing to undo; throws when the disk refuses or the change is not the latest, leaving the concept as it was.
  */
 export function undoChange(projectDir, featureId, n, job = null) {
+  settleConcept(projectDir, featureId, n); // an interrupted change or Undo first (PL-209)
   const found = conceptFolder(projectDir, featureId, n);
   if (!found) return null;
   const at = writerFor(projectDir, featureId, found.folder);
@@ -193,16 +306,13 @@ export function undoChange(projectDir, featureId, n, job = null) {
   if ((job ?? null) !== (lastChange(found.folder)?.job ?? null)) {
     throw new StoreError(409, `${found.concept.name} has changed since, so that change cannot be undone. Undo is for the latest change only.`);
   }
-  fs.rmSync(at(NEXT), { recursive: true, force: true });
   try {
     fs.mkdirSync(at(NEXT));
     // The prototype goes back only when the change replaced it: one built by Make a demo after the change stays.
-    swapIn(at, 'previous', NEXT, has(at(path.join('previous', 'app'))) ? APP_PARTS : PARTS);
+    swap(at, 'undo', has(at(path.join('previous', 'app'))) ? APP_PARTS : PARTS);
   } catch (error) {
-    throw new StoreError(500, `Undo did not apply: ${error.message} ${found.concept.name} is as it was.`);
-  } finally {
-    fs.rmSync(at(NEXT), { recursive: true, force: true });
+    if (!error.unsettled) fs.rmSync(at(NEXT), RF);
+    throw new StoreError(500, `Undo did not apply: ${error.message} ${afterFailure(found.concept.name, error)}`);
   }
-  fs.rmSync(at('previous'), { recursive: true, force: true });
   return { n: Number(n), revision: readJson(at('concept.json'), {}).revision ?? null };
 }

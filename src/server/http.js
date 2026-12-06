@@ -40,7 +40,7 @@ import { readRefactorRun } from './refactor-run.js';
 import { backlogFolderView, needsFolder, openBacklogFolder } from './backlog-folder.js';
 import { linkedBacklogs } from './repository.js';
 import { proposeBacklog, writeBacklog } from './concept-backlog.js';
-import { changeConcept, planChange, undoChange } from './concept-change.js';
+import { changeConcept, planChange, recoverConcepts, undoChange } from './concept-change.js';
 import { autopilotProblem, visualRoute } from '../core/autopilot.js';
 import { createFeature, exportOutputs, ordersOutOfDate, priceOwnFirst, rebuildOutputs, runPipeline, stagesBetween } from './pipeline.js';
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
@@ -2298,6 +2298,9 @@ function createApp({ share, deps }) {
 
 // ---------- starting ----------
 
+/** What starting did with a swap a killed Playout left halfway (recoverConcepts). */
+const SETTLED = { finished: 'finished it.', 'rolled back': 'put it back as it was.', cleared: 'removed its unfinished files.' };
+
 /** Whether the port already answers as Playout. */
 function isPlayout(port) {
   return new Promise((resolve) => {
@@ -2366,6 +2369,14 @@ export async function startServer({ port = 4747, share = false, host, open = fal
     return { url, reused: true, close: async () => {} };
   }
 
+  // PL-209: a concept change, Undo or autopilot swap a killed Playout left halfway is finished or rolled back first.
+  for (const { dir } of listProjects()) {
+    let settled = [];
+    try { settled = recoverConcepts(dir); } catch { /* a project folder that is gone or unreadable: nothing to put back */ }
+    for (const { feature, n, outcome } of settled) {
+      print(`Playout found an interrupted ${n ? `change to concept ${n}` : 'autopilot run'} in ${feature} and ${SETTLED[outcome] ?? `left it as it is: ${outcome}`}`);
+    }
+  }
   if (deps.packages === undefined) registerBuiltInPackages();
   const app = createApp({ share, deps });
   const server = http.createServer(app.handle);

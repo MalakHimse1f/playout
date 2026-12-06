@@ -16,13 +16,44 @@ import { deviceById, featureTargetIds } from '../core/targets.js';
 import { DV } from '../../kits/devices/devices.js';
 import { block, guide, steering } from './prompt.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
-import { featureDir, readJson, writeFileAtomic, writeJson, writeTarget } from './store.js';
+import { featureDir, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
 export const autopilotDir = (projectDir, featureId) => path.join(featureDir(projectDir, featureId), 'autopilot');
 /** Where a run draws its concepts until it swaps them in (PL-208). */
 export const DRAWING = '.drawing';
 /** Where the last run's concepts wait while the new ones are swapped in, until the swap is through. */
 const REPLACED = '.replaced';
+
+const RF = { recursive: true, force: true };
+const has = (file) => Boolean(fs.lstatSync(file, { throwIfNoEntry: false }));
+
+/**
+ * PL-209: a run's swap of its concepts that a killed Playout left halfway is finished or rolled back. The last run's
+ * concepts wait in .replaced/ only during the swap, so .replaced/ is its marker: with no concepts/ beside it the new
+ * ones never came in and the last run's go back; with concepts/ beside it the new ones are in and the last run's go.
+ * Returns 'finished', 'rolled back' or null.
+ */
+function settleReplaced(dir) {
+  const at = (file) => writeTarget(dir, path.join(dir, file)); // never through a link (PL-205)
+  if (!has(at(REPLACED))) return null;
+  if (has(at('concepts'))) { fs.rmSync(at(REPLACED), RF); return 'finished'; }
+  renamePath(at(REPLACED), at('concepts'));
+  return 'rolled back';
+}
+
+/**
+ * On start (PL-209): settles a run's swap of its concepts (settleReplaced), and removes the .drawing/ of a run that
+ * was killed before it ended: concepts drawn there were never in. Returns what it did ('cleared' for the drawing alone)
+ * or null. Only for a run that is not going on.
+ */
+export function settleRun(dir) {
+  if (!fs.existsSync(dir)) return null;
+  const outcome = settleReplaced(dir);
+  const drawing = writeTarget(dir, path.join(dir, DRAWING));
+  if (!has(drawing)) return outcome;
+  fs.rmSync(drawing, RF);
+  return outcome ?? 'cleared';
+}
 
 /** The last run as the app shows it: run.json, and the concepts drawn so far with their files. Null before any run. */
 export function readAutopilot(projectDir, featureId) {
@@ -135,13 +166,13 @@ export async function runAutopilot(ctx) {
     // The drawn concepts replace the last run's only when this run has some to show (PL-208). The last run's are moved
     // aside first and put back when the swap fails (Windows refuses a rename while a file in it is open), so a failed
     // swap never leaves the canvas empty.
-    const fresh = fs.existsSync(drawing) && fs.readdirSync(path.join(drawing)).some((n) => fs.existsSync(path.join(drawing, n, 'concept.json')));
+    const fresh = fs.existsSync(drawing) && fs.readdirSync(path.join(drawing)).some((n) => /^[1-3]$/.test(n) && fs.existsSync(path.join(drawing, n, 'concept.json')));
     const earlier = readAutopilot(ctx.projectDir, ctx.featureId)?.concepts.length ?? 0;
     if (fresh && (state === 'done' || (state === 'stopped' && !earlier))) {
       const concepts = at('concepts'); // never through a link (PL-205)
       const aside = at(REPLACED);
       try {
-        fs.rmSync(aside, { recursive: true, force: true });
+        settleReplaced(dir); // the last run's concepts a killed swap left aside come back first, never removed (PL-209)
         if (fs.existsSync(concepts)) fs.renameSync(concepts, aside);
         try {
           fs.renameSync(drawing, concepts);
@@ -286,12 +317,18 @@ export async function runAutopilot(ctx) {
     const parts = [first, ...rest.filter(Boolean)];
     const html = new Map(parts.flatMap((p) => p.value.screens.filter((s) => p.screens.some((x) => x.id === s.id)).map((s) => [s.id, s.html])));
     const screens = c.screens.filter((s) => html.has(s.id)).map((s) => ({ ...s, file: `screens/${s.id}.html` }));
+    // PL-209: each concept is written whole to a temp folder, then renamed in: a failed save leaves no part of it.
     const folder = path.join(DRAWING, String(n));
+    const temp = path.join(DRAWING, `.${n}.next`);
     try {
-      for (const screen of screens) writeFileAtomic(at(path.join(folder, screen.file)), html.get(screen.id));
-      writeFileAtomic(at(path.join(folder, 'spec.md')), joinSpecs(parts.map((p) => p.value.spec), screens));
-      writeJson(at(path.join(folder, 'concept.json')), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
+      at(path.join(folder, 'screens', '-')); // the folder it goes to, refused when it is a link or reaches one (PL-205)
+      fs.rmSync(at(temp), RF);
+      for (const screen of screens) writeFileAtomic(at(path.join(temp, screen.file)), html.get(screen.id));
+      writeFileAtomic(at(path.join(temp, 'spec.md')), joinSpecs(parts.map((p) => p.value.spec), screens));
+      writeJson(at(path.join(temp, 'concept.json')), { id: conceptSlug(c.name, n), name: c.name, pitch: c.pitch, wedge: c.wedge, direction: c.direction, screens, revision: 1 });
+      renamePath(at(temp), at(folder));
     } catch (error) {
+      try { fs.rmSync(at(temp), RF); } catch { /* the run's .drawing/ goes when it ends */ }
       begin(`save-${n}`, `Saving concept ${n}: ${c.name}`, `concept-${n}`);
       end(`save-${n}`, 'failed', `Concept ${n}: ${c.name} could not be saved: ${error.message}`);
       return false;
