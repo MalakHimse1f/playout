@@ -28,3 +28,12 @@ export function signedOff() {
   const reviewed = R.setVerdicts(record, { at: playout.at, trigger: 'build', list }, playout).record;
   return R.signOffSlice(reviewed, lane).record;
 }
+
+/** PL-135: slice 2 just started and planned again, one work order for what waited in it, and nothing built yet. */
+export function freshSlice2() {
+  const next = R.startNextRound(signedOff(), { ...lane, at: '2026-12-04T12:00:00Z' }).record;
+  const history = structuredClone(next.pastSlices[0].archived.plan.orders.find((o) => o.id === 'history'));
+  next.stage.plan = { orders: [{ ...history, waits: [] }], notes: [] };
+  next.runs.push({ stage: 'plan', at: '2026-12-04T12:20:00Z', ms: 60_000, ok: true });
+  return next;
+}

@@ -14,6 +14,12 @@ The Backlog offers "Review the build" on a freshly planned slice 2 where nothing
 
 Review the build is offered only once the current slice has a build.
 
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): the current slice "has a build" once one of its work orders is done (built by Playout, marked done by a person, or reported done by an agent outside Playout) or a build or fix run happened since its round started (the slice-scoped runs from PL-134). Earlier slices' builds do not count. One rule in src/core/verdicts.js (`sliceHasBuild`, `reviewWhy`) that the Backlog and the server both read.
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): before the slice has a build, Review the build is hidden, not shown disabled: the slice pane offers only the build, and the Review page drops its Run review button and keeps its "Build first, then review." line. A review reached another way (the keyboard, a verdict's send-back) is turned away with "Nothing is built in slice N yet. Build first, then review."
+
+Decided 2026-12-05 by the orchestrator for Lane (Lane may change it): the server refuses every review of an unbuilt slice with that same sentence (409), both a person's and the automatic one after a build, so a page that skips the check cannot start one.
+
 ## Definition of done
 
 ```gherkin

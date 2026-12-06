@@ -44,7 +44,7 @@ import { createFeature, exportOutputs, priceOwnFirst, rebuildOutputs, runPipelin
 import { RESEARCH_MODE, buildPrompt, catalogFor, featureKit } from './prompt.js';
 import { estimateDeeper, estimateOwnAnswers } from './estimate.js';
 import { runChecks } from './review.js';
-import { MAX_ROUNDS, outsideDoneSince, reviewSettings, verdictState } from '../core/verdicts.js';
+import { MAX_ROUNDS, outsideDoneSince, reviewSettings, reviewWhy, verdictState } from '../core/verdicts.js';
 import { registerUpdateHook, unregisterUpdateHook } from './updates.js';
 import { allowanceChanged, allowanceProblem as allowanceBasisProblem, commitSettings, inverseSettings, prepareSettingsWrite, readSettingsHistory, safeEvidence, settingsRevision } from './settings-log.js';
 import { HttpError, assertSafeReadQuery, createSessions, isLocalHost, isLoopback, may, requireOwner, requireSeat, sameKey } from './session.js';
@@ -1278,6 +1278,9 @@ function createApp({ share, deps }) {
 
   /** The checks, the review and the verdicts as one job: `trigger` is build, outside or person. */
   function reviewJob(request, { trigger, send }) {
+    // Every review, a person's or the one after a build, holds the current slice's build: before it has one, none starts (PL-135).
+    const unbuilt = reviewWhy(about(request).record);
+    if (unbuilt) throw conflict(unbuilt);
     const by = request.person.name;
     return featureJob(request, 'review', 'review', async (ctx) => ({ ok: true, result: await runChecks(ctx, { trigger, send, by }) }),
       { stage: 'review', ...(trigger !== 'person' ? { trigger } : {}), ...(send ? { send } : {}) });

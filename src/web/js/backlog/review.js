@@ -10,7 +10,7 @@ import { keyChip, viewButton } from './list.js';
 import { primary, reason } from './pane.js';
 import { checkName, tally } from './progress.js';
 import { took } from './runs.js';
-import { builtSince, reviewSettings } from '/core/verdicts.js';
+import { builtSince, reviewSettings, sliceHasBuild } from '/core/verdicts.js';
 import { countWords, pictureName, roundsBlock, sendAll, verdictList, verdictState } from './verdicts.js';
 import { nextRound, signoffLine, signoffPage } from './signoff.js';
 import { mergeBlock } from './merge.js';
@@ -294,8 +294,10 @@ export function reviewPane(model, ctx) {
         h('li', h('b', 'Parts'), ' are the ids the wireframes name. A missing one was likely not built, or not labelled.'),
         h('li', h('b', 'Screens'), ' open large in a new tab, wireframe on the left, app on the right.'))) : null,
     h('div.sec-act',
-      primary(live?.kind === 'review' ? 'Reviewing' : rv ? 'Run review again' : 'Run review', ctx.review, gate.review),
-      reason(gate.review, ctx),
+      // Nothing is offered to run before the slice has a build (PL-135): the headline says to build first.
+      sliceHasBuild(ctx.s.view.record) || live?.kind === 'review' ? [
+        primary(live?.kind === 'review' ? 'Reviewing' : rv ? 'Run review again' : 'Run review', ctx.review, gate.review),
+        reason(gate.review, ctx)] : null,
       h('button.btn.wide', { type: 'button', onclick: () => ctx.view('all') }, icon('back'), 'Work orders')),
   ];
 }
