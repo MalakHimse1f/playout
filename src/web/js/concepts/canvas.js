@@ -282,7 +282,7 @@ export function mountConcepts(root, { project: projectId, feature: featureId }) 
       // what is running (a change to this concept, say) and to wait for it or stop it.
       owner && concept.screens.length ? h(`button.btn.sm${concept.app ? '' : '.pri'}${busy ? '.held' : ''}`, {
         type: 'button', attrs: { 'aria-disabled': busy ? 'true' : null },
-        title: busy ? 'Waits for the step running on this feature'
+        title: busy ? 'Wait for the step running on this feature to finish, or stop it'
           : concept.app ? 'Make the demo again from the screens and spec' : 'Have an agent turn the screens and spec into a clickable demo of the happy paths',
         onclick: () => makeItWork(concept),
       }, concept.app ? 'Rebuild' : 'Make a demo') : null);
