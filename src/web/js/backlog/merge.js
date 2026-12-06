@@ -72,6 +72,9 @@ export function confirmMerge(s, tree, { onTree } = {}) {
   });
 }
 
+/** The work trees by folder name, "a and b", each with its whole path on hover. */
+const treesOf = (parts) => parts.flatMap((p, i) => [i ? ' and ' : null, h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop())]);
+
 const commitsN = (n) => `${n} commit${n === 1 ? '' : 's'}`;
 
 /**
@@ -103,7 +106,7 @@ export async function confirmDiscard(s, tree) {
     sub: discardSub(tree.branch, state),
     cls: 'mg-dlg',
     body: h('div.mg-b',
-      h('p.bl-p', left.length ? ['Removes the work tree ', left.map((p) => h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop())), ' and the branch '] : 'Removes the branch ',
+      h('p.bl-p', left.length ? [`Removes the work tree${left.length > 1 ? 's' : ''} `, treesOf(left), ' and the branch '] : 'Removes the branch ',
         h('code', tree.branch), commitsOf(parts, state.merged.length > 0), ' Your folder, branch and files are not touched.'),
       mergedNote(discardMergedWords(state), 'dc-merged'),
       why ? h('p.bl-warn-box', { data: { k: 'dc-why' } }, h('i.bl-warn-m', '!'), h('span', why))
@@ -123,7 +126,7 @@ export function mergeBlock(vs, ctx) {
   const host = h('section.bl-rv-s.mg', { data: { k: 'merge' } });
   const paint = ({ workTree: tree, ready } = {}) => {
     if (!tree) return clear(host);
-    const where = tree.parts.map((p) => h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop()));
+    const where = treesOf(tree.parts);
     const copy = h('button.btn', { type: 'button', data: { k: 'mg-copy' }, onclick: async () => toast((await copyText(tree.instructions)) ? 'Instructions copied' : 'Could not copy', { quiet: true }) }, 'Copy instructions');
     const merge = h('button.btn.pri', { type: 'button', data: { k: 'mg-merge' }, onclick: async () => {
       // As it is now: anything edited since the page loaded is named in the dialog.
@@ -141,7 +144,7 @@ export function mergeBlock(vs, ctx) {
     } }, 'Discard');
     // A part removed outside Playout (PL-151): only the discard is offered; the next build replaces it whole.
     if (tree.removed) {
-      const gone = tree.parts.filter((p) => p.removed).flatMap((p, i) => [i ? ' and ' : null, h('code', { title: p.tree }, p.tree.split(/[\\/]/).pop())]);
+      const gone = treesOf(tree.parts.filter((p) => p.removed));
       return clear(host,
         h('h2', 'Work tree partly removed', h('em', tree.branch)),
         h('p.bl-warn-box', { data: { k: 'mg-removed' } }, h('i.bl-warn-m', '!'), h('span', h('b', 'Removed outside Playout: '), gone, '. Discard to remove what is left and its branch, or build again to replace the whole work tree.')),
