@@ -259,6 +259,36 @@ test('PL-209: a marker Playout did not write (cut short, or a kind of its own) i
   }
 });
 
+test('PL-209: the copy into .next/ never writes through a link put there meanwhile', async (t) => {
+  const { folder, change } = await conceptWithApp(t, withToggle('Week'));
+  const before = tree(folder);
+  const outside = path.join(tempDir(t), 'outside');
+  fs.mkdirSync(outside);
+  for (const file of ['spec.md', 'ledger.html', 'index.html']) fs.writeFileSync(path.join(outside, file), 'outside');
+  const mkdir = fs.mkdirSync;
+  let planted = false;
+  t.mock.method(fs, 'mkdirSync', function (dir, ...rest) {
+    const out = mkdir.call(this, dir, ...rest);
+    // another program links files of its own in as soon as .next/ is made, before the concept is copied into it
+    if (String(dir) === path.join(folder, '.next')) {
+      mkdir(path.join(folder, '.next', 'screens'));
+      mkdir(path.join(folder, '.next', 'app'));
+      fs.linkSync(path.join(outside, 'spec.md'), path.join(folder, '.next', 'spec.md'));
+      fs.linkSync(path.join(outside, 'ledger.html'), path.join(folder, '.next', 'screens', 'ledger.html'));
+      fs.linkSync(path.join(outside, 'index.html'), path.join(folder, '.next', 'app', 'index.html'));
+      planted = true;
+    }
+    return out;
+  });
+  const result = await change();
+  t.mock.restoreAll();
+  assert.equal(planted, true);
+  for (const file of ['spec.md', 'ledger.html', 'index.html']) assert.equal(fs.readFileSync(path.join(outside, file), 'utf8'), 'outside', `the ${file} a link leads to is untouched`);
+  assert.equal(result.ok, false);
+  assert.match(result.error, /Runway is as it was\.$/);
+  assert.deepEqual(tree(folder), before);
+});
+
 test('PL-209: .next/, its marker and autopilot\'s temp folders are local only: not canonical, and ignored by the .playout/.gitignore Playout offers', (t) => {
   const scratch = [
     'features/f/autopilot/concepts/1/.next/swap.json',

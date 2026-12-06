@@ -185,8 +185,10 @@ function writeChange(at, { screens, spec, concept, app, meta }) {
   settleSwap(at);
   try {
     fs.mkdirSync(at(NEXT));
-    // An exclusive copy: a link put into .next/ meanwhile is not written through.
-    for (const part of parts) if (has(at(part))) fs.cpSync(at(part), at(`${NEXT}/${part}`), { recursive: true, mode: fs.constants.COPYFILE_EXCL });
+    // An exclusive copy: a link put into .next/ meanwhile is not written through. COPYFILE_EXCL alone is not enough:
+    // with force (cpSync's default) a folder's copy opens a file already there and writes through a hard link.
+    const exclusive = { recursive: true, force: false, errorOnExist: true, mode: fs.constants.COPYFILE_EXCL };
+    for (const part of parts) if (has(at(part))) fs.cpSync(at(part), at(`${NEXT}/${part}`), exclusive);
     for (const [id, html] of screens) writeFileAtomic(at(`${NEXT}/screens/${id}.html`), html);
     writeFileAtomic(at(`${NEXT}/spec.md`), spec);
     if (app != null) writeFileAtomic(at(`${NEXT}/${APP_FILE}`), app);
