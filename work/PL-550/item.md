@@ -25,6 +25,18 @@ Scenario: A cut chip explains itself on hover
 
 The popover is a small card in the app's popover style above the hovered or focused mark (below it when there is no room above), kept inside the viewport. Zoom controls are three small buttons (minus, a percent or Fit reset, plus) in the Plan card's header row beside the In flight stepper. When zoomed, the chip, wave and axis rows scroll together inside the card; round chevron buttons sit over the left and right edges when there is more to scroll that way. See wireframe.html.
 
+Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): zoom runs from Fit (100%) to the zoom at which every chip's whole title fits, at least 400% and at most 4000%. The buttons step through 150%, 200%, 300%, 400%, 600%, 800% and on to that most. The buttons zoom about the middle of the view, Ctrl or Cmd with the wheel about the day under the pointer. The zoom buttons sit after the In flight stepper at the right of the header, and the header wraps on a narrow screen.
+
+Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): a plain up and down wheel keeps scrolling the page, so the strip never traps it. A trackpad's sideways swipe, a tilting wheel or Shift with the wheel scroll the strip, and each chevron scrolls it by four fifths of what shows.
+
+Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): every day of the axis is a mark as wide as its day. The days are one stop for Tab, and the left and right arrow keys move between the days, between the waves and between the chips in their numbered order. Pressing a day opens the first work order running that day, as pressing a wave opens its first.
+
+Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): the hint closes when the pointer leaves its mark, unless the mark has keyboard focus, and the pointer cannot rest on the hint itself. Escape closes it and the next Escape does what the step does. The hint never animates, with or without reduced motion; the chevrons scroll smoothly unless reduced motion asks otherwise.
+
+Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): a chip's accessible name is its ID and title, and the hint's text is its description. The zoom is kept in this browser per project and feature; where the strip was scrolled to is not kept.
+
+Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): on a long plan where there is no room for every day's number, the days without a number are still marks to hover, focus and press, so a focused day keeps the focus when the strip zooms out. A wave's mark is kept from one paint to the next, as a chip's is, so a focused wave keeps the focus and its hint while a build runs.
+
 ## Definition of done
 
 ```gherkin
