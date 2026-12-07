@@ -150,7 +150,7 @@
 .bl-wave:hover::before, .bl-wave:focus-visible::before { border-color: var(--ink); }
 .bl-axis { position: relative; height: 18px; border-top: 1px solid var(--hair); }
 .bl-day { position: absolute; top: 0; height: 100%; display: flex; justify-content: center; padding-top: 5px; font: 500 var(--fs-2xs)/1 var(--mono); color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.bl-day[hidden] { display: none; }
+.bl-day span[hidden] { display: none; }
 .bl-day:hover, .bl-day:focus-visible { color: var(--ink); }
 .bl-plan-note { margin-top: 7px; font-size: var(--fs-xs); color: var(--t3); line-height: 1.5; }
 .bl-plan-note b { color: var(--ink); font-weight: 500; }

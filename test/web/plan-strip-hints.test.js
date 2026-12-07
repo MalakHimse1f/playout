@@ -26,7 +26,7 @@ const WAVES = [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10]];
 // :hover and :focus-visible cannot be had in a headless page without a pointer, so .hv stands in for :hover
 const css = ['tokens', 'app', 'backlog'].map((name) => fs.readFileSync(new URL(`../../src/web/css/${name}.css`, import.meta.url), 'utf8')).join('\n').replaceAll(':hover', '.hv');
 
-async function run(t, { width, height = 900, reduce = false, touch = false }) {
+async function run(t, { width, height = 900, reduce = false, touch = false, long = false, failed = false }) {
   const dir = tempDir(t);
   const js = (file) => new URL(`../../src/web/js/${file}`, import.meta.url).href;
   const imports = { '/core/': new URL('../../src/core/', import.meta.url).href };
@@ -43,14 +43,14 @@ async function run(t, { width, height = 900, reduce = false, touch = false }) {
       </script>
       <script type="module">
         import { planStrip } from ${JSON.stringify(js('backlog/strip.js'))};
-        const TITLES = ${JSON.stringify(TITLES)}, EST = ${JSON.stringify(EST)}, WAVES = ${JSON.stringify(WAVES)};
+        const TITLES = ${JSON.stringify(TITLES)}, EST = ${JSON.stringify(EST.map((e) => (long ? e * 3 : e)))}, WAVES = ${JSON.stringify(WAVES)};
         let at = 0;
         const items = TITLES.map((title, i) => {
           const start = at; at += EST[i];
           return { id: 'o' + (i + 1), n: i + 1, key: 'HAB-' + (i + 1), order: { title, est: EST[i] }, start, end: at, lane: 0,
-            wave: WAVES.findIndex((w) => w.includes(i)) + 1, blockedBy: i ? [{ id: 'o' + i }] : [], state: i ? 'waiting' : 'ready', person: false };
+            wave: WAVES.findIndex((w) => w.includes(i)) + 1, blockedBy: i ? [{ id: 'o' + i }] : [], state: ${failed} && i === 4 ? 'failed' : i ? 'waiting' : 'ready', person: false };
         });
-        const model = { key: 'HAB', items, byId: new Map(items.map((x) => [x.id, x])), inflight: 1, sum: 8.5, days: 8.5, saved: 0,
+        const model = { key: 'HAB', items, byId: new Map(items.map((x) => [x.id, x])), inflight: 1, sum: at, days: at, saved: 0,
           plan: { rows: items.map(({ id, start, end, lane }) => ({ id, start, end, lane })), waves: WAVES.map((w) => w.map((i) => 'o' + (i + 1))) } };
         const options = { settings: { unit: 'days' }, live: null, selected: null, canLimit: true };
         localStorage.clear();
@@ -154,6 +154,24 @@ async function run(t, { width, height = 900, reduce = false, touch = false }) {
         const plain = new WheelEvent('wheel', { deltaX: 80, bubbles: true, cancelable: true });
         bars[3].dispatchEvent(plain);
         r.plainWheel = { prevented: plain.defaultPrevented, label: zoomFit.textContent };
+
+        // a re-render, as a running build makes, keeps the focused wave and its hint
+        const wave = $$('.bl-wave')[1];
+        wave.focus();
+        strip.update(model, { ...options, live: { kind: 'build' }, canLimit: false });
+        r.rerender = { kept: document.activeElement === wave && wave.isConnected, shown: shown(), described: wave.getAttribute('aria-describedby') === tip().id, waves: $$('.bl-wave').length };
+        wave.blur();
+
+        // every day is a mark at every zoom, its number shown when there is room; zooming out keeps a focused day
+        zoomFit.click();
+        r.daysAtFit = { marks: $$('.bl-day').filter((d) => !d.hidden && d.offsetWidth > 0).length, of: $$('.bl-day').length,
+          numbers: $$('.bl-day span').filter((x) => getComputedStyle(x).visibility !== 'hidden' && getComputedStyle(x).display !== 'none').length };
+        while (zoomIn.getAttribute('aria-disabled') !== 'true') zoomIn.click();
+        const day2 = $$('.bl-day')[2]; // day 3, which carries no number at Fit on a long plan at phone width
+        day2.focus();
+        day2.dispatchEvent(new WheelEvent('wheel', { deltaY: 4000, ctrlKey: true, bubbles: true, cancelable: true, clientX: box(day2).left + 2, clientY: box(day2).top + 2 }));
+        r.dayZoomOut = { label: zoomFit.textContent, kept: document.activeElement === day2, shown: shown() };
+        day2.blur();
 
         // kept per feature: the same feature opens at its zoom, another at the fitted view
         zoomFit.click();
@@ -269,4 +287,24 @@ test('on a touch screen the chevrons that can scroll show without a hover', { sk
   const r = await run(t, { width: 800, touch: true });
   assert.equal(r.zoomed.chevR, false);
   assert.equal(r.zoomed.restOpacity, '1');
+});
+
+test('a re-render while a build runs keeps a focused wave, its hint and its description', { skip }, async (t) => {
+  const r = await run(t, { width: 1440 });
+  assert.deepEqual(r.rerender, { kept: true, shown: true, described: true, waves: 3 });
+});
+
+test('on a long plan at phone width every day is a mark, and zooming out with a day focused keeps the focus', { skip }, async (t) => {
+  const r = await run(t, { width: 360, long: true });
+  assert.equal(r.daysAtFit.of, 26);
+  assert.equal(r.daysAtFit.marks, 26, `every day can be hovered and focused: ${JSON.stringify(r.daysAtFit)}`);
+  assert.ok(r.daysAtFit.numbers < 26, `only some days carry their number at Fit: ${JSON.stringify(r.daysAtFit)}`);
+  assert.deepEqual(r.dayZoomOut, { label: 'Fit', kept: true, shown: true });
+});
+
+test('zoomed all the way, a stopped work order shows its whole title after its mark', { skip }, async (t) => {
+  for (const width of [1440, 360]) {
+    const r = await run(t, { width, failed: true });
+    assert.deepEqual(r.most.cut, [], `at ${width}px`);
+  }
 });

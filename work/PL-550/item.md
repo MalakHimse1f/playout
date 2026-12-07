@@ -35,6 +35,8 @@ Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): the hint c
 
 Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): a chip's accessible name is its ID and title, and the hint's text is its description. The zoom is kept in this browser per project and feature; where the strip was scrolled to is not kept.
 
+Decided 2026-12-07 by the orchestrator for Lane (Lane may change it): on a long plan where there is no room for every day's number, the days without a number are still marks to hover, focus and press, so a focused day keeps the focus when the strip zooms out. A wave's mark is kept from one paint to the next, as a chip's is, so a focused wave keeps the focus and its hint while a build runs.
+
 ## Definition of done
 
 ```gherkin

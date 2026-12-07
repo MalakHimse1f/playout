@@ -45,6 +45,7 @@ export function planStrip({ onSelect, onPreview, onLimit, zoomKey = null }) {
   const tip = h('div.bl-tip', { id: `bl-tip-${++tips}`, hidden: true, attrs: { role: 'tooltip' } });
 
   const barOf = new Map();
+  const waveOf = new Map();  // wave number → its mark
   let model = null;
   let opts = {};
   let scale = 1;
@@ -246,7 +247,7 @@ export function planStrip({ onSelect, onPreview, onLimit, zoomKey = null }) {
     const m = markOf(e.target);
     if (!m) return;
     const all = m.classList.contains('bl-bar') ? model.items.map((x) => barOf.get(x.id)).filter(Boolean)
-      : [...scroller.querySelectorAll(m.classList.contains('bl-wave') ? '.bl-wave' : '.bl-day:not([hidden])')];
+      : [...scroller.querySelectorAll(m.classList.contains('bl-wave') ? '.bl-wave' : '.bl-day')];
     const next = all[all.indexOf(m) + (e.key === 'ArrowRight' ? 1 : -1)];
     e.preventDefault();
     next?.focus();
@@ -269,10 +270,14 @@ export function planStrip({ onSelect, onPreview, onLimit, zoomKey = null }) {
     const fontN = getComputedStyle(n).font, fontW = getComputedStyle(words).font;
     let need = 1;
     for (const item of model.items) {
+      // a stopped or questioned order's mark ("× ", "? ") comes before its number
+      const b = barOf.get(item.id)?.lastElementChild.firstElementChild;
+      const mark = b ? getComputedStyle(b, '::before').content : 'none';
+      const pre = mark && mark !== 'none' && mark !== 'normal' ? mark.replace(/^"|"$/g, '') : '';
       measure.font = fontN;
-      const nw = measure.measureText(String(item.n)).width;
+      const nw = measure.measureText(pre + String(item.n)).width;
       measure.font = fontW;
-      // the number, the words, the gap, the padding, the borders, a person's dot, and a little room
+      // the mark and number, the words, the gap, the padding, the borders, a person's dot, and a little room
       const total = nw + measure.measureText(item.order.title).width + 5 + 12 + 4 + (item.person ? 10 : 0) + 4;
       need = Math.max(need, total / ((Math.max(1e-6, item.end - item.start) / scale) * w));
     }
@@ -353,9 +358,10 @@ export function planStrip({ onSelect, onPreview, onLimit, zoomKey = null }) {
     let every = scale <= 16 ? 1 : scale <= 40 ? 2 : 5;
     if (perDay >= 22) every = 1;
     else if (perDay >= 11) every = Math.min(every, 2);
+    // Every day stays a mark to hover and focus; only its number hides, so a focused day keeps the focus at any zoom.
     const days = [...axis.children];
-    for (const day of days) day.hidden = (Number(day.dataset.day) + 1) % every !== 0;
-    const focusable = days.find((d) => d.tabIndex === 0 && !d.hidden) ?? days.find((d) => !d.hidden);
+    for (const day of days) day.firstElementChild.hidden = (Number(day.dataset.day) + 1) % every !== 0;
+    const focusable = days.find((d) => d.tabIndex === 0) ?? days[0];
     for (const day of days) day.tabIndex = day === focusable ? 0 : -1;
   }
 
@@ -436,15 +442,30 @@ export function planStrip({ onSelect, onPreview, onLimit, zoomKey = null }) {
     const wavesH = Math.max(1, ends.length) * 15 + 3;
     waves.style.height = `${wavesH}px`;
     waveKey.style.height = `${wavesH + 2}px`; // the gutter's day stays beside the axis, whatever scrollbar lies under it
-    clear(waves, spans.map((s) => h('button.bl-wave', {
-      type: 'button',
-      data: { wave: String(s.wave) },
-      style: { left: pct(s.from), width: pct(s.to - s.from), top: `${s.row * 15 + 3}px` },
-      attrs: { 'aria-label': `Wave ${s.wave}` },
-      onmouseenter: () => traceWave(s.wave), onmouseleave: () => traceWave(null),
-      onfocus: () => traceWave(s.wave), onblur: () => traceWave(null),
-      onclick: () => onSelect(s.ids[0]),
-    }, h('span', String(s.wave)))));
+    // A wave's mark is kept from one paint to the next, as a bar is, so a focused wave keeps the focus and its hint
+    // while a running build paints the strip again.
+    for (const s of spans) {
+      let mark = waveOf.get(s.wave);
+      if (!mark) {
+        const n = s.wave;
+        mark = h('button.bl-wave', {
+          type: 'button',
+          data: { wave: String(n) },
+          attrs: { 'aria-label': `Wave ${n}` },
+          onmouseenter: () => traceWave(n), onmouseleave: () => traceWave(null),
+          onfocus: () => traceWave(n), onblur: () => traceWave(null),
+          onclick: () => { const first = model.plan.waves[n - 1]?.[0]; if (first) onSelect(first); },
+        }, h('span', String(n)));
+        waveOf.set(n, mark);
+      }
+      mark.style.left = pct(s.from);
+      mark.style.width = pct(s.to - s.from);
+      mark.style.top = `${s.row * 15 + 3}px`;
+      // in wave order, for Tab and the arrow keys; a mark already in its place is not moved, which would blur it
+      const at = waves.children[s.wave - 1] ?? null;
+      if (at !== mark) waves.insertBefore(mark, at);
+    }
+    for (const [n, mark] of waveOf) if (n > spans.length) { mark.remove(); waveOf.delete(n); }
 
     // one mark per day, its number under the middle of the day; the zoom says which marks show
     if (axisScale !== scale) {
