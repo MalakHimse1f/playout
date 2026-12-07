@@ -155,3 +155,11 @@ node --test
 ```
 
 The tests work in temp folders. If you also use Playout on this machine, run them with `PLAYOUT_HOME` set to a scratch folder, so that no test can reach your own list of projects.
+
+## License
+
+Apache License 2.0. Free to use, change and share, with attribution: keep the copyright notice and the [NOTICE](NOTICE) file in copies and derived works. See [LICENSE](LICENSE).
+
+## Contributing
+
+Work reaches `main` only through a pull request. Each pull request needs the CI checks (`node work/check.mjs` and `node --test`) to pass before it merges.
