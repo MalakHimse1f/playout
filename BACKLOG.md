@@ -395,3 +395,4 @@ Open work on the Playout web app.
 | [PL-040](work/PL-040/) | Verify the remaining agent connections with real runs | Minor bugs | Enhancement | Queued |
 | [PL-218](work/PL-218/) | Backlog folder edge cases: nested repos, other projects' folders, Windows names, partial moves and no folder picker | Minor bugs | Bug | Queued |
 | [PL-564](work/PL-564/) | The README's License section leaves out third-party notices and the changed-file rule | Minor bugs | Bug | Queued |
+| [PL-565](work/PL-565/) | The no-op write test compares file times to the exact millisecond and fails on Linux CI | Minor bugs | Bug | Queued |
