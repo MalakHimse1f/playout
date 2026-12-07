@@ -433,7 +433,9 @@ test('a write based on an older revision is refused and the newer file kept; ide
   const old = new Date(Date.now() - 60_000);
   fs.utimesSync(target, old, old);
   assert.deepEqual(writeRevised(dir, target, now, fs.readFileSync(target, 'utf8')), { revision: now, written: false });
-  assert.equal(fs.statSync(target).mtimeMs, old.getTime(), 'a no-op write leaves the time as it was');
+  // The set time is stored as seconds plus nanoseconds, so it can read back a fraction of a millisecond off.
+  const drift = Math.abs(fs.statSync(target).mtimeMs - old.getTime());
+  assert.ok(drift < 1, `a no-op write leaves the time as it was, but the time changed by ${drift} ms`);
 });
 
 test('a status cell write checks the old value only, so a row added meanwhile is kept', (t) => {
