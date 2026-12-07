@@ -30,6 +30,11 @@ Open work on the Playout web app.
 | [PL-538](work/PL-538/) | At 1440 px the step tabs fold into the picker once a feature shows the slice estimate, even with Agent activity idle | UI/UX | Bug | Queued |
 | [PL-539](work/PL-539/) | Agent activity rows show the feature's id instead of its title | UI/UX | Bug | Queued |
 | [PL-544](work/PL-544/) | A proposed feature card's spec link is labelled with a file path but opens the spec rendered from the record | UI/UX | Bug | Queued |
+| [PL-552](work/PL-552/) | The schedule strip's play button, in-flight slot numbers, "days sooner" band and "a team rule" text still show only a delayed native tooltip | UI/UX | Bug | Queued |
+| [PL-553](work/PL-553/) | At Fit, the schedule strip's day axis runs to the one-at-a-time total and leaves empty days on the right | UI/UX | Bug | Queued |
+| [PL-554](work/PL-554/) | A sideways trackpad swipe over the schedule strip's label column does not scroll the strip | UI/UX | Bug | Queued |
+| [PL-555](work/PL-555/) | The schedule strip's chip hover lift and chevron press use a fixed 0.4 s spring instead of the motion tokens | UI/UX | Bug | Queued |
+| [PL-556](work/PL-556/) | At 360 px the schedule strip's zoom buttons wrap onto their own line under the play button | UI/UX | Bug | Queued |
 | [PL-525](work/PL-525/) | At 1440 px the Agent activity chip cuts a finished run's name so it no longer says what ran or that it is done | UI/UX | Bug | Queued |
 | [PL-522](work/PL-522/) | The open feature's Agent activity row names the agent twice | UI/UX | Bug | Queued |
 | [PL-521](work/PL-521/) | While a build runs on an agent other than the routing default, the side pane's "What a build uses" still names the default | UI/UX | Bug | Queued |
@@ -107,7 +112,6 @@ Open work on the Playout web app.
 | [PL-176](work/PL-176/) | Small buttons are under the touch size outside the Backlog sheet | UI/UX | Bug | Queued |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | UI/UX | Bug | Queued |
 | [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | UI/UX | Bug | Queued |
-| [PL-550](work/PL-550/) | The schedule strip shows a hint for each work order on hover and focus, and zooms and scrolls with edge chevrons | UI/UX | Enhancement | Queued |
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
 | [PL-532](work/PL-532/) | playout run --auto stops for good when a fact can only be answered by engineering | Moderate bugs | Bug | Queued |
@@ -118,6 +122,8 @@ Open work on the Playout web app.
 | [PL-541](work/PL-541/) | In days or points a feature's items add up to more than Scope's size for the slice | Moderate bugs | Bug | Queued |
 | [PL-542](work/PL-542/) | The work orders cover only half of a slice's decided scenarios | Moderate bugs | Bug | Queued |
 | [PL-543](work/PL-543/) | An item that waits on a dropped item gets no warning and is written as not in this backlog | Moderate bugs | Bug | Queued |
+| [PL-551](work/PL-551/) | The reduced-motion rule gives every CSS property a 0.01 ms transition, so layout read right after a style change is stale | Moderate bugs | Bug | Queued |
+| [PL-557](work/PL-557/) | If the Backlog screen switches away from the list while a strip hint shows, the hint stays on screen | Moderate bugs | Bug | Queued |
 | [PL-517](work/PL-517/) | Another Playout starting on the same folder can remove a new autopilot run's marker | Moderate bugs | Bug | Queued |
 | [PL-515](work/PL-515/) | A killed refactor research run probably also says running forever | Moderate bugs | Bug | Queued |
 | [PL-516](work/PL-516/) | After Stop, autopilot workers keep going and can write run.json over a new run | Moderate bugs | Bug | Queued |
@@ -249,6 +255,8 @@ Open work on the Playout web app.
 | [PL-545](work/PL-545/) | An item's Needs decision line still reads as open after its decision file is answered | Minor bugs | Bug | Queued |
 | [PL-546](work/PL-546/) | Exclusions that differ only in case or punctuation both show on an item | Minor bugs | Bug | Queued |
 | [PL-547](work/PL-547/) | An assumption question starting with "Recommendation:" or "- A:" breaks the item's decision file | Minor bugs | Bug | Queued |
+| [PL-558](work/PL-558/) | An open strip hint catches the first Escape even when focus is elsewhere | Minor bugs | Bug | Queued |
+| [PL-559](work/PL-559/) | When the schedule strip is already at Fit, the Fit button's label states a fact instead of naming its action | Minor bugs | Bug | Queued |
 | [PL-526](work/PL-526/) | A stopped run's stages show "Not run" or "waiting" instead of stopped | Minor bugs | Bug | Queued |
 | [PL-524](work/PL-524/) | Agent-start events can be trimmed, so a page rebuilding a long job can name an older agent | Minor bugs | Bug | Queued |
 | [PL-523](work/PL-523/) | Between a new stage's route line and its agent starting, Agent activity still names the previous agent | Minor bugs | Bug | Queued |
