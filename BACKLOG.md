@@ -107,6 +107,7 @@ Open work on the Playout web app.
 | [PL-176](work/PL-176/) | Small buttons are under the touch size outside the Backlog sheet | UI/UX | Bug | Queued |
 | [PL-217](work/PL-217/) | Show-on-scroll parts can be tapped while nearly invisible, and scroll markers still crowd each other | UI/UX | Bug | Queued |
 | [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | UI/UX | Bug | Queued |
+| [PL-550](work/PL-550/) | The schedule strip shows a hint for each work order on hover and focus, and zooms and scrolls with edge chevrons | UI/UX | Enhancement | Queued |
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
 | [PL-532](work/PL-532/) | playout run --auto stops for good when a fact can only be answered by engineering | Moderate bugs | Bug | Queued |
