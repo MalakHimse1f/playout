@@ -60,26 +60,53 @@
 
 /* ---------- the plan strip ---------- */
 .bl-plan { border: 1px solid var(--bd); border-radius: var(--r-xl); padding: 12px 14px 10px; box-shadow: var(--sh-card); background: var(--paper); }
-.bl-plan-h { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: var(--fs-s); }
+.bl-plan-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; font-size: var(--fs-s); }
 .bl-play { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: var(--paper); display: grid; place-items: center; transition: transform .4s var(--spring), opacity .2s; }
 .bl-play:hover { transform: scale(1.09); }
 .bl-play:active { transform: scale(.9); }
 .bl-play:disabled { opacity: .25; pointer-events: none; }
 .bl-play svg { width: 13px; height: 13px; }
 .bl-pause { width: 9px; height: 11px; border: solid currentColor; border-width: 0 3px; }
-.bl-plan-sub { min-width: 0; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.bl-plan-sub { flex: 1 1 0; min-width: 0; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .bl-limit { margin-left: auto; flex: none; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--t2); }
 .bl-step { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 8px; background: var(--f2); }
 .bl-step button { width: 22px; height: 22px; border-radius: 6px; background: var(--paper); font-size: 14px; line-height: 1; box-shadow: 0 1px 2px rgba(0, 0, 0, .16); transition: transform .4s var(--spring), opacity .2s; }
 .bl-step button:active { transform: scale(.85); }
 .bl-step button:disabled { opacity: .35; pointer-events: none; }
 .bl-step b { min-width: 20px; text-align: center; font: 600 var(--fs-s) var(--mono); color: var(--ink); }
+/* PL-550: zoom out, Fit or the zoom, zoom in, beside the in-flight stepper */
+.bl-zoom { flex: none; margin-left: auto; }
+.bl-limit + .bl-zoom { margin-left: 0; }
+.bl-step .bl-zoom-fit { width: auto; min-width: 40px; padding: 0 6px; font: 600 var(--fs-2xs) var(--mono); color: var(--ink); }
+.bl-step button[aria-disabled="true"] { opacity: .35; cursor: default; }
+.bl-step button[aria-disabled="true"]:active { transform: none; }
 .bl-chart { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 0 6px; }
 .bl-gutter { display: flex; flex-direction: column; font: 500 var(--fs-2xs)/1 var(--mono); color: var(--t3); }
 .bl-slot { height: 30px; display: flex; align-items: center; }
 .bl-gk { height: 18px; display: flex; align-items: center; font-size: 9.5px; }
-.bl-gk-w { flex: 1; align-items: flex-start; padding-top: 6px; }
-.bl-track { min-width: 0; position: relative; }
+.bl-gk-w { flex: none; align-items: flex-start; padding-top: 6px; }
+/* The bars, waves and days scroll together when zoomed; the track is the zoom times the card's width. The room above
+   keeps the playhead's dot and a lifted bar inside the scrolling box. */
+.bl-port { position: relative; min-width: 0; }
+.bl-scroll { overflow-x: auto; overflow-y: hidden; padding-top: 8px; margin-top: -8px; overscroll-behavior-x: contain; scrollbar-width: thin; }
+.bl-track { position: relative; width: 100%; transition: none; } /* reduced motion gives every property a tiny transition: the zoom must land at once to keep its place */
+.bl-chev { position: absolute; z-index: 4; top: calc(50% - 14px); width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); border: 1px solid var(--ink); box-shadow: var(--sh-float); color: var(--ink); opacity: 0; pointer-events: none; transition: opacity var(--fast), transform .4s var(--spring); }
+.bl-chev[hidden] { display: none; }
+.bl-chev-l { left: 2px; }
+.bl-chev-r { right: 2px; }
+.bl-chev svg { width: 15px; height: 15px; }
+.bl-chev-l svg { transform: rotate(90deg); }
+.bl-chev-r svg { transform: rotate(-90deg); }
+.bl-chev:active { transform: scale(.9); }
+.bl-port:hover .bl-chev, .bl-port:focus-within .bl-chev { opacity: 1; pointer-events: auto; }
+@media (hover: none) { .bl-chev { opacity: 1; pointer-events: auto; } }
+@media (pointer: coarse) { .bl-chev { width: 36px; height: 36px; top: calc(50% - 18px); } }
+/* The hint on a bar, a wave or a day: the popover's card, shown at once, never animated (PL-550). */
+.bl-tip { position: fixed; z-index: var(--z-pop); width: max-content; max-width: min(300px, calc(100vw - 16px)); display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--paper); border: 1px solid var(--ink); border-radius: var(--r-l); box-shadow: var(--sh-pop); font-size: var(--fs-xs); line-height: 1.4; color: var(--t2); overflow-wrap: anywhere; pointer-events: none; animation: none; }
+.bl-tip[hidden] { display: none; }
+.bl-tip-h { margin-bottom: 1px; font-size: var(--fs-s); font-weight: 600; color: var(--ink); }
+.bl-tip ul { display: flex; flex-direction: column; gap: 1px; padding: 0; list-style: none; }
+.bl-tip li b { font: 500 var(--fs-2xs) var(--mono); color: var(--ink); }
 .bl-bars { position: relative; transition: height var(--glide-d) var(--glide); background-image: repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px var(--day)), repeating-linear-gradient(180deg, transparent 0 29px, var(--f1) 29px 30px); }
 .bl-saved { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; border-left: 1.5px solid var(--ink); background: repeating-linear-gradient(135deg, var(--f1) 0 5px, transparent 5px 10px); transition: left var(--glide-d) var(--glide), width var(--glide-d) var(--glide); overflow: hidden; }
 .bl-saved span { font: 500 var(--fs-2xs) var(--sans); color: var(--t2); background: var(--paper); padding: 2px 6px; border-radius: 5px; min-width: 0; text-align: center; overflow-wrap: anywhere; }
@@ -122,7 +149,9 @@
 .bl-wave span { position: relative; margin-top: 2px; padding: 0 4px; background: var(--paper); font: 500 9.5px/10px var(--mono); color: var(--t2); }
 .bl-wave:hover::before, .bl-wave:focus-visible::before { border-color: var(--ink); }
 .bl-axis { position: relative; height: 18px; border-top: 1px solid var(--hair); }
-.bl-axis span { position: absolute; top: 5px; transform: translateX(-50%); font: 500 var(--fs-2xs)/1 var(--mono); color: var(--t3); font-variant-numeric: tabular-nums; }
+.bl-day { position: absolute; top: 0; height: 100%; display: flex; justify-content: center; padding-top: 5px; font: 500 var(--fs-2xs)/1 var(--mono); color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bl-day[hidden] { display: none; }
+.bl-day:hover, .bl-day:focus-visible { color: var(--ink); }
 .bl-plan-note { margin-top: 7px; font-size: var(--fs-xs); color: var(--t3); line-height: 1.5; }
 .bl-plan-note b { color: var(--ink); font-weight: 500; }
 
@@ -253,7 +282,7 @@
   .bl-group > span { display: none; }
   .bl-plan { padding: 10px 10px 8px; }
   .bl-plan-sub { display: none; }
-  .bl-bar-t span { display: none; }
+  .bl-plan:not(.zoomed) .bl-bar-t span { display: none; } /* zoomed, there is room for the titles */
   .bl-banner-top { flex-wrap: wrap; }
   .bl-banner.end .bl-banner-t { flex-basis: 100%; }
   .bl-banner.end .bl-banner-t { padding-right: 34px; }

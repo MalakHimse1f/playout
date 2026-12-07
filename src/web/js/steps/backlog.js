@@ -130,6 +130,7 @@ export default {
       onSelect: (id) => open(id, { reveal: true }),
       onPreview: (states) => { preview = states; paint(); },
       onLimit: (n) => setInflight(actions, state.get(), n),
+      zoomKey: `playout.bl.zoom.${p}/${f}`,
     });
 
     // ---------- doing things ----------
