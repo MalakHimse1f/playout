@@ -221,6 +221,7 @@ Open work on the Playout web app.
 | [PL-173](work/PL-173/) | Some iOS wording still reaches web-only features | Moderate bugs | Bug | Queued |
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
+| [PL-560](work/PL-560/) | On Linux, findBrowser() finds no browser unless PLAYOUT_CHROME is set | Moderate bugs | Bug | Queued |
 | [PL-548](work/PL-548/) | A concept assumption that affects the whole product reaches the items | Enhancements | Enhancement | Queued |
 | [PL-549](work/PL-549/) | A held item's decision file offers the real alternatives instead of a generic Another answer | Enhancements | Enhancement | Queued |
 | [PL-527](work/PL-527/) | The server sends the list of stages each job ran, and the page uses it | Enhancements | Enhancement | Queued |
@@ -235,6 +236,9 @@ Open work on the Playout web app.
 | [PL-472](work/PL-472/) | Make a demo renders the same stored screens again on every repair | Enhancements | Enhancement | Queued |
 | [PL-260](work/PL-260/) | Slice labels share one wording helper | Enhancements | Enhancement | Queued |
 | [PL-220](work/PL-220/) | Every action and state in a slice traces to an acceptance example | Enhancements | Enhancement | Queued |
+| [PL-561](work/PL-561/) | CI runs the browser tests | Enhancements | Enhancement | Queued |
+| [PL-562](work/PL-562/) | ci.yml reads contents only and cancels a superseded run | Enhancements | Enhancement | Queued |
+| [PL-563](work/PL-563/) | The repository has SECURITY.md and CONTRIBUTING.md | Enhancements | Enhancement | Queued |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | New features | Enhancement | In progress |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | New features | Enhancement | Queued |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | New features | Enhancement | Queued |
@@ -390,3 +394,5 @@ Open work on the Playout web app.
 | [PL-160](work/PL-160/) | Headless Chrome runs can still hang or start slowly | Minor bugs | Bug | Queued |
 | [PL-040](work/PL-040/) | Verify the remaining agent connections with real runs | Minor bugs | Enhancement | Queued |
 | [PL-218](work/PL-218/) | Backlog folder edge cases: nested repos, other projects' folders, Windows names, partial moves and no folder picker | Minor bugs | Bug | Queued |
+| [PL-564](work/PL-564/) | The README's License section leaves out third-party notices and the changed-file rule | Minor bugs | Bug | Queued |
+| [PL-565](work/PL-565/) | The no-op write test compares file times to the exact millisecond and fails on Linux CI | Minor bugs | Bug | Queued |
