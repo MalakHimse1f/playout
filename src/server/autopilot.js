@@ -10,13 +10,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { AUTOPILOT_SHAPES, conceptSlug, conceptsProblems, distinctConcepts, drawProblems, joinSpecs, researchLine, runTools, screenBatches, screensFor, shipsToIos, toolsFor } from '../core/autopilot.js';
-import { agentRoute } from '../core/discovery.js';
+import { AUTOPILOT_SHAPES, conceptSlug, conceptsProblems, connectTools, credentialsFor, distinctConcepts, drawProblems, joinSpecs, researchLine, runTools, screenBatches, screensFor, shipsToIos, toolsFor } from '../core/autopilot.js';
+import { agentRoute, connectsMcp } from '../core/discovery.js';
 import { conceptOf } from '../core/concept.js';
 import { deviceById, featureTargetIds } from '../core/targets.js';
 import { DV } from '../../kits/devices/devices.js';
 import { drawnSizeProblems } from './page-size.js';
 import { block, guide, steering } from './prompt.js';
+import { readSecret as osSecret } from './secrets.js';
 import { askForShape, emit, lookupFor, now, recordRun, routeFor, summary, useCore } from './stage.js';
 import { StoreError, featureDir, processAlive, readJson, renamePath, writeFileAtomic, writeJson, writeTarget } from './store.js';
 
@@ -170,6 +171,16 @@ export function researchMarkdown({ field, reports, web }) {
   return `${(field?.markdown ?? '## Competitors\n\nThe competitors could not be researched in this run.').trim()}\n\n${lines.join('\n').trim()}\n\n## Sources\n\n${sources.join('\n') || '- None: written from what the agent knows, so every claim is assumed.'}\n`;
 }
 
+/** The keys stored under these names, as a Map of name to key; a name with no key (or a store that fails) is left out. */
+async function keysFor(names, readSecret) {
+  const keys = new Map();
+  for (const name of names) {
+    const key = await Promise.resolve().then(() => readSecret(name)).catch(() => null);
+    if (typeof key === 'string' && key.trim()) keys.set(name, key.trim());
+  }
+  return keys;
+}
+
 export async function runAutopilot(ctx) {
   const started = Date.now();
   const dir = autopilotDir(ctx.projectDir, ctx.featureId);
@@ -180,7 +191,12 @@ export async function runAutopilot(ctx) {
   const lookup = lookupFor(ctx, 'scout', researchRoute);
   // The toolbox as the project set it (PL-183): what is on, plus the person's own; App Store reviews only for iOS.
   const ios = shipsToIos(featureTargetIds(record, ctx.project.settings));
-  const tools = runTools({ web: lookup.mode === 'web', ios, choices: ctx.project.settings.autopilot });
+  const toolsOn = runTools({ web: lookup.mode === 'web', ios, choices: ctx.project.settings.autopilot });
+  // PL-200: a keyed tool that is on is connected to the research agent for this run, its key read from the OS
+  // credential store into memory only (`ctx.deps.readSecret` in tests). A provider Playout cannot connect is told to skip it.
+  const { tools, servers } = lookup.mode === 'web' && connectsMcp(researchRoute.provider)
+    ? connectTools(toolsOn, await keysFor(credentialsFor(toolsOn), ctx.deps?.readSecret ?? osSecret))
+    : { tools: toolsOn, servers: [] };
   const run = { state: 'running', started: now(), finished: null, tools: tools.map((t) => t.id), now: [], steps: [], assumptions: [] };
   const asks = [];
   const stopped = () => Boolean(ctx.signal?.aborted);
@@ -296,6 +312,7 @@ export async function runAutopilot(ctx) {
     const watched = { ...ctx, onEvent: (e) => { if (e.type === 'agent') { const line = researchLine(e.text, memo); if (line) say(id, line); } ctx.onEvent?.(e); } };
     const ask = (retry) => askForShape(watched, {
       label: source.stage, route: researchRoute, system: system(source.stage), shape: AUTOPILOT_SHAPES[source.shape], ...lookup.access,
+      ...(servers.length ? { mcp: servers } : {}),
       check: source.shape === 'complaints' ? (value) => complaintsProblems(value, web) : undefined,
       prompt: [brief, settings, block('tools', researchTools), block('mode', lookup.mode),
         retry ? block('retry', retry) : null, shapeOf(source.shape)].filter(Boolean).join('\n\n'),

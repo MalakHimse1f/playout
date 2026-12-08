@@ -28,8 +28,9 @@ export const AUTOPILOT_TOOLS = [
     what: 'Readable text from bulky pages. The page address goes to Jina.',
     how: 'When a page is too bulky to read, fetch https://r.jina.ai/<page url> for its text; cite the original page.' },
   { id: 'search-api', name: 'Brave Search, Tavily or Firecrawl', step: 'research', web: true, needs: 'key', default: false,
-    what: 'Search and page extraction when plain web search falls short.',
-    how: 'If BRAVE_API_KEY, TAVILY_API_KEY or FIRECRAWL_API_KEY is set where you run, use that service for search or extraction; otherwise skip it and say so.' },
+    what: 'Search and page extraction when plain web search falls short. Tavily is connected to Claude Code runs with its key saved as “Playout Tavily” in the system keychain.',
+    how: 'If BRAVE_API_KEY, TAVILY_API_KEY or FIRECRAWL_API_KEY is set where you run, use that service for search or extraction; otherwise skip it and say so.',
+    connects: [{ id: 'tavily', name: 'Tavily', credential: 'Playout Tavily', url: 'https://mcp.tavily.com/mcp/' }] },
   { id: 'frontend-design', name: 'Frontend design guidance', step: 'draw', default: true,
     what: 'An intentional visual direction for each concept.',
     how: 'Give each screen an intentional, specific look from the direction: real type hierarchy, spacing rhythm and color, no generic template look.' },
@@ -79,6 +80,26 @@ export function runTools({ web, ios = true, choices } = {}) {
   const own = (choices?.custom ?? []).filter((tool) => toolOn(choices, tool))
     .map((tool) => ({ id: tool.id, name: tool.name, step: 'any', custom: tool.kind, how: customHow(tool) }));
   return [...builtIn, ...own];
+}
+
+/** The OS credential store names the run's keyed tools read their keys from (PL-200). */
+export const credentialsFor = (tools) => [...new Set(tools.flatMap((t) => (t.connects ?? []).map((c) => c.credential)))];
+
+/**
+ * PL-200: the run's keyed tools connected to its agent. `keys` maps a credential name to its key, read from the OS
+ * credential store; a service with a key becomes an MCP server for the run only, and its tool tells the agent to use
+ * it. The key goes into `servers` alone, never into a tool's text.
+ */
+export function connectTools(tools, keys) {
+  const servers = [];
+  const connected = tools.map((tool) => {
+    const on = (tool.connects ?? []).filter((c) => keys.get(c.credential));
+    if (!on.length) return tool;
+    servers.push(...on.map((c) => ({ name: c.id, url: c.url, key: keys.get(c.credential) })));
+    const names = on.map((c) => `${c.name} (MCP server ${c.id})`).join(' and ');
+    return { ...tool, how: `${names} ${on.length > 1 ? 'are' : 'is'} connected for this run: use its tools for search and page extraction where plain web search falls short, and cite the pages they return.` };
+  });
+  return { tools: connected, servers };
 }
 
 /** A tool list for one step's prompt: its own tools and the person's. */

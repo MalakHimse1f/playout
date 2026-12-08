@@ -1,4 +1,5 @@
-// Claude Code CLI on the user's subscription login, kept lean: no MCP servers, plugins, skills or user settings.
+// Claude Code CLI on the user's subscription login, kept lean: no plugins, skills or user settings, and no MCP servers
+// but the ones Playout connects for one web run (PL-200).
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -41,16 +42,36 @@ export function editRule(dir) {
   return `Edit(/${posix}/**)`;
 }
 
-export function claudeArgs(opts, systemFile) {
+/**
+ * PL-200: the MCP servers connected for one run, as the config Claude Code reads with --mcp-config. Each key stays in
+ * an environment variable of the run, named in the config as ${NAME} (Claude Code expands it in a header), so no file
+ * and no argument holds it. Returns { config, env }.
+ */
+export function mcpConfig(servers = []) {
+  const env = {};
+  const mcpServers = {};
+  for (const server of servers) {
+    const variable = `PLAYOUT_MCP_${server.name.toUpperCase().replace(/[^A-Z0-9]/g, '_')}_KEY`;
+    env[variable] = server.key;
+    mcpServers[server.name] = { type: 'http', url: server.url, headers: { Authorization: `Bearer \${${variable}}` } };
+  }
+  return { config: { mcpServers }, env };
+}
+
+export function claudeArgs(opts, systemFile, mcpFile) {
   const writeDirs = opts.tools === 'write' ? opts.writeDirs ?? [] : [];
   return [
     '-p', '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--strict-mcp-config',
+    // The run's only MCP servers. A flag follows it, since --mcp-config takes a list.
+    ...(mcpFile ? ['--mcp-config', mcpFile] : []),
     '--setting-sources', 'project', '--disable-slash-commands', '--restricted',
     '--system-prompt-file', systemFile,
     ...(opts.model ? ['--model', opts.model] : []),
     ...(opts.effort ? ['--effort', opts.effort] : []),
     ...(opts.tools === 'read' || opts.tools === 'write' ? [...opts.addDirs, ...writeDirs].flatMap((directory) => ['--add-dir', directory]) : []),
     ...TOOL_ARGS[opts.tools],
+    // A connected server's tools, allowed by its name: they go on web's --allowedTools list (only a web run has servers).
+    ...(opts.tools === 'web' ? (opts.mcp ?? []).map((server) => `mcp__${server.name}`) : []),
     // The project's other folders: the agent may change them as it changes cwd, and nothing else outside cwd.
     ...writeDirs.map(editRule),
     // The project's own commands (its build and test scripts), allowed with and without arguments.
@@ -92,14 +113,17 @@ export async function claudeAdapter(opts, install, { signal, emit }) {
   return withTempDir(async (scratch) => {
     const systemFile = path.join(scratch, 'system.txt');
     await fs.promises.writeFile(systemFile, opts.system);
+    const mcp = mcpConfig(opts.mcp);
+    const mcpFile = opts.mcp?.length ? path.join(scratch, 'mcp.json') : null;
+    if (mcpFile) await fs.promises.writeFile(mcpFile, JSON.stringify(mcp.config));
     let model;
     let result;
     const done = await runProcess({
       command: install.command,
-      args: claudeArgs(opts, systemFile),
+      args: claudeArgs(opts, systemFile, mcpFile),
       cwd: opts.cwd,
       // A whole-app prototype or a batch of drawn screens is one long reply (PL-208): room for it unless set otherwise.
-      env: { CLAUDE_CODE_MAX_OUTPUT_TOKENS: '64000', ...withoutEnv(process.env, REMOVED_ENV), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+      env: { CLAUDE_CODE_MAX_OUTPUT_TOKENS: '64000', ...withoutEnv(process.env, REMOVED_ENV), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', ...mcp.env },
       input: opts.prompt,
       signal,
       maxLineBytes: install.maxLineBytes,

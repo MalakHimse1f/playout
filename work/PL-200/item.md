@@ -14,6 +14,8 @@ Since PL-183, a custom MCP server or a tool that needs a key (Brave, Tavily, Fir
 
 Playout connects a turned-on MCP server or keyed tool into the chosen provider's configuration for the autopilot run only, with keys in the OS keychain, shows each tool's last result (worked, empty, blocked, unavailable), and pins a git skill to a commit showing its license and scripts before it is turned on.
 
+Decided 2026-12-08 by the orchestrator for Lane (Lane may change it): Tavily connects through its hosted MCP server (https://mcp.tavily.com/mcp/), so Playout starts no local command for it. Its key is read from the OS credential store under "Playout Tavily", as Mobbin's is under "Playout Mobbin", and reaches Claude Code only as an environment variable of the run that the run-only MCP config names in its Authorization header. The "Brave Search, Tavily or Firecrawl" switch stays one switch, so existing playout.json tool ids keep working. Only Claude Code research runs are connected; with another provider the tool stays a note in the prompt. Brave, Firecrawl, Figma MCP, custom MCP servers, each tool's last result and git skill pinning are outside this definition of done and are left for later items.
+
 ## Definition of done
 
 ```gherkin

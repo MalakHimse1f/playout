@@ -23,7 +23,7 @@ const MAX_ERRORS_SENT = 40;
 const USAGE_KEYS = ['input', 'output', 'cache_read', 'cache_write', 'reasoning', 'total'];
 
 // ---------- the seam to every module written elsewhere ----------
-// `ctx.deps` may replace `runAgent`, `detectProviders`, `core` or `sheets`; tests pass fakes.
+// `ctx.deps` may replace `runAgent`, `detectProviders`, `core`, `sheets` or `readSecret`; tests pass fakes.
 
 export const useCore = async (ctx) => ctx.deps?.core ?? loadCore();
 export const useRunner = async (ctx) => ctx.deps?.runAgent ?? (await import('./runner/index.js')).runAgent;
@@ -323,7 +323,7 @@ function citedPages(report) {
  * Asks an agent for one shaped JSON reply. If validation fails, it can try a small edit and then a full repair.
  * `repairTools` and `repairContext: false` keep a repair from repeating work already done by the first call.
  */
-export async function askForShape(ctx, { label, route, system, prompt, shape, check, tools = 'none', cwd, addDirs, writeDirs, commands, repairTools = tools, repairContext = true }) {
+export async function askForShape(ctx, { label, route, system, prompt, shape, check, tools = 'none', cwd, addDirs, writeDirs, commands, mcp, repairTools = tools, repairContext = true }) {
   const core = await useCore(ctx);
   const runAgent = await useRunner(ctx);
   const scratch = path.join(playoutHome(), 'scratch');
@@ -342,6 +342,8 @@ export async function askForShape(ctx, { label, route, system, prompt, shape, ch
       // Folders a writing call may change besides cwd: the project's other folders.
       writeDirs: callTools === 'write' ? writeDirs : undefined,
       commands: callTools === 'write' ? commands : undefined,
+      // MCP servers connected for this run (PL-200): only to a call that may browse, never to a repair that searches nothing.
+      mcp: callTools === 'web' ? mcp : undefined,
       timeoutMs: route.timeout_ms ?? (tools === 'write' ? BUILD_TIMEOUT_MS : STAGE_TIMEOUT_MS),
       signal: ctx.signal,
       about: ctx.about,
