@@ -19,7 +19,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-601](work/PL-601/) | Facts-stage answers cite files but are not checked against them | Serious bugs | Bug | Queued |
 | [PL-529](work/PL-529/) | The Backlog step starts an agent proposal that costs tokens as soon as it opens, with no Propose items press | UI/UX | Bug | Queued |
 | [PL-530](work/PL-530/) | When the project counts agent time, the Backlog step's schedule strip labels minutes as days | UI/UX | Bug | Queued |
 | [PL-531](work/PL-531/) | At 360 px the Updated pill covers the page heading | UI/UX | Bug | Queued |
@@ -113,6 +112,7 @@ Open work on the Playout web app.
 | [PL-566](work/PL-566/) | The search tool tells the agent the Tavily key is in the "system keychain" on every platform, and nothing says how to save it | UI/UX | Bug | Queued |
 | [PL-578](work/PL-578/) | A merge refusal shows git's raw "not uptodate" text and advises setting changes aside when that does not help | UI/UX | Bug | Queued |
 | [PL-602](work/PL-602/) | The written spec calls demoted conventions and settled rules general practice and does not show why | UI/UX | Bug | Queued |
+| [PL-610](work/PL-610/) | A Facts answer its cited file does not support says "Nothing in the project says so" beside that file and never shows why | UI/UX | Bug | Queued |
 | [PL-532](work/PL-532/) | playout run --auto stops for good when a fact can only be answered by engineering | Moderate bugs | Bug | Queued |
 | [PL-533](work/PL-533/) | Scope's slice size and the Backlog step's total for the same slice disagree about threefold with nothing explaining it | Moderate bugs | Bug | Queued |
 | [PL-534](work/PL-534/) | A crash between the BACKLOG.md write and the proposal's "written" mark lets a retry write the items again | Moderate bugs | Bug | Queued |
@@ -434,3 +434,4 @@ Open work on the Playout web app.
 | [PL-607](work/PL-607/) | The shared stage-test fixture's stack line is itself unsupported by its PROJECT.md | Minor bugs | Bug | Queued |
 | [PL-608](work/PL-608/) | A web ref without https:// is read as a file and demotes its line | Minor bugs | Bug | Queued |
 | [PL-609](work/PL-609/) | On a case-sensitive file system a ref whose case differs from the file name demotes its line | Minor bugs | Bug | Queued |
+| [PL-611](work/PL-611/) | Accepting a demoted fact's assumption as the default is lost once an agent or the stand-in answers it | Minor bugs | Bug | Queued |
