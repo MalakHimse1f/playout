@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { missingForm, openDecisions, parseBacklog, statusRole } from '../core/backlog.js';
+import { missingForm, openDecisions, parseBacklog, patchCell, statusRole } from '../core/backlog.js';
 import { stageRoute } from '../core/discovery.js';
 import { commandsFor } from './build.js';
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
@@ -446,6 +446,41 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     return { ...done, build: view(run) };
   }
 
+  /**
+   * The status moves Playout's builds made in the folder's BACKLOG.md and nobody committed, as mergeSpace sets them aside
+   * for the merge and puts them back after it (PL-418): the latest build of each item there holds the status Playout
+   * last wrote. A cell is Playout's only while it still says what Playout wrote and the committed file says otherwise.
+   * One the merged branch changed itself, or a row it removed, is left as the branch has it.
+   */
+  function ownStatuses(run) {
+    const latest = new Map();
+    for (const r of [...runs.values()].sort((a, b) => String(a.started).localeCompare(String(b.started)))) {
+      if (r.projectDir === run.projectDir && r.repo === run.repo && r.status) latest.set(r.item, r.status);
+    }
+    const cell = (text, id) => parseBacklog(text).rows.find((r) => r.id === id)?.cells.Status;
+    const shift = (text, id, from, to) => { try { return patchCell(text, id, 'Status', from, to); } catch { return text; } };
+    let dir;
+    try { dir = backlogFolder(readProject(run.projectDir), run.repo).dir; } catch { return null; } // the folder is gone
+    let undone = [];
+    return {
+      dir,
+      file: 'BACKLOG.md',
+      undo(text, committed) {
+        undone = [];
+        let next = text;
+        for (const [id, status] of latest) {
+          const was = cell(committed, id);
+          if (!was || was === status) continue;
+          const back = shift(next, id, status, was);
+          if (back !== next) undone.push({ id, was, status });
+          next = back;
+        }
+        return next;
+      },
+      redo: (text) => undone.reduce((next, { id, was, status }) => shift(next, id, was, status), text),
+    };
+  }
+
   /** Merges a build back once it is ready and confirmed: the feature build's own merge, with its guards (PL-094). */
   async function merge(req, h) {
     if (req.person?.role !== 'owner') refuse(403, 'not-owner', 'Only the person running Playout can merge.');
@@ -457,7 +492,7 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     run.merging = true;
     let done;
     try {
-      done = await mergeSpace(readProject(run.projectDir), run.projectDir, runSpace(run.id), { seen: typeof req.body.seen === 'string' ? req.body.seen : null });
+      done = await mergeSpace(readProject(run.projectDir), run.projectDir, runSpace(run.id), { seen: typeof req.body.seen === 'string' ? req.body.seen : null, own: ownStatuses(run) });
     } catch (error) {
       if (error.status === 409) refuse(409, 'not-merged', error.message);
       throw error;
@@ -467,7 +502,7 @@ export function createBacklogBuildsPackage({ limit = MAX_RUNNING } = {}) {
     run.ready = false;
     run.merged = done.merged;
     const who = deviceOf(req);
-    run.note = `${run.note} Merged into ${done.merged.map((m) => `${m.target} at ${m.sha}`).join(' and ')} from ${who.name ?? who.address ?? 'a device'}.`;
+    run.note = `${run.note} Merged into ${done.merged.map((m) => `${m.target} at ${m.sha}`).join(' and ')} from ${who.name ?? who.address ?? 'a device'}.${done.ownLost ? ' The statuses Playout set in BACKLOG.md could not be put back after the merge: set them again.' : ''}`;
     save();
     tell(h, run);
     return { ...done, build: view(run) };

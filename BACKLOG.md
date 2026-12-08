@@ -19,7 +19,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
 | [PL-529](work/PL-529/) | The Backlog step starts an agent proposal that costs tokens as soon as it opens, with no Propose items press | UI/UX | Bug | Queued |
 | [PL-530](work/PL-530/) | When the project counts agent time, the Backlog step's schedule strip labels minutes as days | UI/UX | Bug | Queued |
@@ -227,6 +226,9 @@ Open work on the Playout web app.
 | [PL-580](work/PL-580/) | When main moved but the files could not follow and main could not be moved back, a retry does not bring the files up | Moderate bugs | Bug | Queued |
 | [PL-587](work/PL-587/) | Unlinking a view whose folder label the project no longer has leaves its question file marked as Playout's view | Moderate bugs | Bug | Queued |
 | [PL-588](work/PL-588/) | A question file that could not be given back after its link was dropped is never tried again | Moderate bugs | Bug | Queued |
+| [PL-592](work/PL-592/) | Merging a feature branch that edits BACKLOG.md is still refused because of the phone builds' uncommitted statuses | Moderate bugs | Bug | Queued |
+| [PL-593](work/PL-593/) | A status set on the desktop Backlog page, left uncommitted, still blocks merging a branch that edits BACKLOG.md | Moderate bugs | Bug | Queued |
+| [PL-594](work/PL-594/) | If Playout stops between setting aside its backlog statuses and putting them back, they are lost | Moderate bugs | Bug | Queued |
 | [PL-548](work/PL-548/) | A concept assumption that affects the whole product reaches the items | Enhancements | Enhancement | Queued |
 | [PL-549](work/PL-549/) | A held item's decision file offers the real alternatives instead of a generic Another answer | Enhancements | Enhancement | Queued |
 | [PL-527](work/PL-527/) | The server sends the list of stages each job ran, and the page uses it | Enhancements | Enhancement | Queued |
@@ -418,3 +420,9 @@ Open work on the Playout web app.
 | [PL-586](work/PL-586/) | A commit made in the owner's folder in the moment between moving main and writing its files records the build reversed | Minor bugs | Bug | Queued |
 | [PL-590](work/PL-590/) | On Windows the playout answer CLI tests look for the script at a C:\C:\ path | Minor bugs | Bug | Queued |
 | [PL-591](work/PL-591/) | After a redraft renames a linked decision, its question file is linked again only on the next redraft | Minor bugs | Bug | Queued |
+| [PL-595](work/PL-595/) | The check whether a merge leaves BACKLOG.md alone uses git diff, which can run the owner's diff drivers | Minor bugs | Bug | Queued |
+| [PL-596](work/PL-596/) | The activity-status and live-removed-field browser tests fail under full-suite load on Windows | Minor bugs | Bug | Queued |
+| [PL-597](work/PL-597/) | A phone build that ends while a merge back waits for the lock can make the merge refuse wrongly | Minor bugs | Bug | Queued |
+| [PL-598](work/PL-598/) | Putting set-aside statuses back into BACKLOG.md is not atomic | Minor bugs | Bug | Queued |
+| [PL-599](work/PL-599/) | A status the owner set by hand to the same value a build wrote is dropped without a word when the branch changes that cell | Minor bugs | Bug | Queued |
+| [PL-600](work/PL-600/) | The project write lock can go stale during a slow checkout under it | Minor bugs | Bug | Queued |

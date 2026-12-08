@@ -12,7 +12,7 @@ import path from 'node:path';
 
 import { CHECK_TIMEOUT_MS, runCommand } from './command.js';
 import { repoTop, unfinished } from './repo-guard.js';
-import { featureDir, foldersFound, localDir, localFeatureDir, projectId, readJson, readProject, readText, treesHome, writeJson } from './store.js';
+import { featureDir, foldersFound, localDir, localFeatureDir, projectId, readJson, readProject, readText, treesHome, withProjectLock, writeJson } from './store.js';
 
 export { treesHome };
 
@@ -513,17 +513,56 @@ function keepFiles(dir, onto, tip) {
 const isAncestor =(top, a, b) => tryGit(top, 'merge-base', '--is-ancestor', a, b) !== null;
 
 /**
+ * Playout's own uncommitted edit to `own.file` where the target is checked out (a phone build's status moves in
+ * BACKLOG.md), set aside so the move from `onto` to `tip` can bring in a branch that edits the file too (PL-418).
+ * `own.undo(text, committed)` is the file without Playout's edits: only when that is the committed file exactly, and
+ * the index holds the committed file, is it set aside, so the person's own changes to it still refuse the merge.
+ * Returns null when nothing is set aside, or `again()`, which puts Playout's edits back on the file the merge wrote,
+ * with `own.redo`.
+ */
+function setAside(dir, onto, tip, own) {
+  const at = path.join(dir, own.file);
+  let text;
+  let base;
+  let committed;
+  try {
+    if (tryGit(dir, 'diff', '--quiet', onto, tip, '--', own.file) !== null) return null; // the merge leaves it as it is
+    if (tryGit(dir, 'diff-index', '--quiet', '--cached', onto, '--', own.file) === null) return null; // staged: the person's
+    const bytes = fs.readFileSync(at);
+    text = bytes.toString('utf8');
+    if (!Buffer.from(text, 'utf8').equals(bytes)) return null;
+    committed = execFileSync('git', ['cat-file', 'blob', `${onto}:${own.file}`], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    base = own.undo(text, committed);
+    if (base === text) return null;
+    // As git would store it, line endings and filters included, so the person's own line endings count as unchanged.
+    const stored = execFileSync('git', ['hash-object', '--path', own.file, '--stdin'], { cwd: dir, input: base, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true }).trim();
+    if (stored !== git(dir, ['rev-parse', `${onto}:${own.file}`])) return null;
+  } catch {
+    return null;
+  }
+  fs.writeFileSync(at, base);
+  return {
+    again: () => {
+      const merged = fs.readFileSync(at, 'utf8');
+      const next = own.redo(merged, committed);
+      if (next !== merged) fs.writeFileSync(at, next);
+    },
+  };
+}
+
+/**
  * Merges the feature's branch back, then removes its work trees and branch. The target is brought into the work
  * tree first, so a conflict stays there and the target only ever moves forward. Where the target is checked out,
  * git moves it only when that leaves the person's uncommitted changes as they are; otherwise nothing is merged.
  * Every refusal is a 409 in words for the page: git failing in a way Playout does not expect says so plainly, without
- * git's own text or a local path (PL-152).
+ * git's own text or a local path (PL-152). `own` names an edit of Playout's own in a folder, set aside for the merge
+ * and put back after it (setAside, PL-418).
  * @returns {{ merged: Array<{ label: string, target: string, sha: string }> }} every part merged, earlier tries too
  */
-export async function mergeSpace(project, projectDir, featureId, { seen = null } = {}) {
+export async function mergeSpace(project, projectDir, featureId, { seen = null, own = null } = {}) {
   const doing = {}; // the part the merge is busy with before any target moves, to name it should git stop there
   try {
-    return await mergeParts(project, projectDir, featureId, seen, doing);
+    return await mergeParts(project, projectDir, featureId, seen, doing, own);
   } catch (caught) {
     const error = caught.status === 409 ? caught : refused(`Git stopped unexpectedly${doing.part ? ` in ${named(doing.part)}` : ''} before the merge started, so nothing was merged this time. Try again, or copy the instructions and merge with another harness.`);
     // After a part merged, in this try or an earlier one: say which, so "Nothing was merged" is not read as nothing at
@@ -537,7 +576,7 @@ export async function mergeSpace(project, projectDir, featureId, { seen = null }
   }
 }
 
-async function mergeParts(project, projectDir, featureId, seen, doing) {
+async function mergeParts(project, projectDir, featureId, seen, doing, own) {
   const space = readSpace(projectDir, featureId);
   if (!space) throw refused('There is no work tree to merge for this feature. Build it first.');
   assertIdle(projectDir, featureId, null, 'Nothing was merged.');
@@ -583,6 +622,7 @@ async function mergeParts(project, projectDir, featureId, seen, doing) {
   if (late.length) throw refused(`Changed during the merge: ${listOf(late)}. Nothing was merged. Look at it, then merge again.`);
   const record = (p) => space.parts.find((x) => x.tree === p.tree);
   let at = null;
+  let lost = false; // Playout's own edit, set aside for the merge, could not be put back (PL-418)
   try {
     for (const p of plans) {
       at = p;
@@ -613,44 +653,57 @@ async function mergeParts(project, projectDir, featureId, seen, doing) {
       const unmoved = (error) => refused(`${p.target} could not be moved in ${named(p)}: ${/\.lock': File exists/.test(String(error.stderr))
         ? `${p.target} is busy, another Git process is using it there. Nothing of yours was changed. Try again once it is done, or merge with another harness.`
         : `${why(error)} Nothing of yours was changed. Commit or set aside your changes there, or merge with another harness.`}`);
-      let kept = null;
-      try {
-        if (holder) kept = keepFiles(holder, onto, tip);
-      } catch (error) {
-        throw unmoved(error); // a file Playout cannot read now, git could not replace either
-      }
-      try {
-        // The branch moves first, and only then the files where it is checked out. Git's own fast-forward writes the
-        // files first, so a branch another git process holds left them changed while it stayed put (PL-343).
+      // Playout's own edit where the target is checked out is set aside and put back under the project's write lock,
+      // so no status write of Playout's lands between the two (PL-418).
+      const ours = Boolean(holder && own && real(holder) === real(own.dir));
+      const follow = () => {
+        let kept = null;
         try {
-          git(p.top, ['update-ref', '-m', `Playout: merged ${space.branch}`, ref, tip, onto]);
+          if (holder) kept = keepFiles(holder, onto, tip);
         } catch (error) {
-          throw unmoved(error);
+          throw unmoved(error); // a file Playout cannot read now, git could not replace either
         }
-        if (holder) {
-          tryGit(holder, 'update-index', '-q', '--refresh'); // file times only, as git status does
+        try {
+          // The branch moves first, and only then the files where it is checked out. Git's own fast-forward writes the
+          // files first, so a branch another git process holds left them changed while it stayed put (PL-343).
           try {
-            // The two-tree merge git's fast-forward makes: the person's uncommitted changes stay as they are, and one
-            // in the way refuses before any file is written. Nothing is set aside, so nothing comes back with conflicts.
-            git(holder, ['read-tree', '-m', '-u', onto, tip]);
+            git(p.top, ['update-ref', '-m', `Playout: merged ${space.branch}`, ref, tip, onto]);
           } catch (error) {
-            // Git checks every file before it writes one, but can still stop partway: the files it wrote are put back
-            // from Playout's copies, and the branch goes back, so both are as they were.
-            const left = kept.putBack();
-            const back = tryGit(p.top, 'update-ref', '-m', 'Playout: merge undone', ref, onto, tip) !== null;
-            const files = left.length > 3 ? `${left.slice(0, 3).join(', ')} and ${left.length - 3} more` : left.join(', ');
-            const changed = left.length ? ` Git changed ${files} there and Playout could not put ${left.length > 1 ? 'them' : 'it'} back as ${left.length > 1 ? 'they were' : 'it was'}; your other files are as they were.` : '';
-            if (!back) {
-              throw refused(`${p.target} moved in ${named(p)}, but the files there could not follow and it could not be moved back: ${why(error)}${changed || ' Your uncommitted changes are as they were.'} Bring the files up to ${p.target} with another harness.`);
-            }
-            if (left.length) throw refused(`${p.target} could not be moved in ${named(p)}: ${why(error)} It stayed where it was.${changed} Look at ${left.length > 1 ? 'them' : 'it'} before you commit, or merge with another harness.`);
             throw unmoved(error);
           }
-          tryGit(holder, 'hook', 'run', '--ignore-missing', 'post-merge', '--', '0'); // as git merge runs it
+          if (holder) {
+            let aside = null;
+            try {
+              aside = ours ? setAside(holder, onto, tip, own) : null;
+              tryGit(holder, 'update-index', '-q', '--refresh'); // file times only, as git status does
+              // The two-tree merge git's fast-forward makes: the person's uncommitted changes stay as they are, and one
+              // in the way refuses before any file is written. Nothing of theirs is set aside, so nothing comes back
+              // with conflicts; only Playout's own edit is, and Playout puts it back itself.
+              git(holder, ['read-tree', '-m', '-u', onto, tip]);
+            } catch (error) {
+              // Git checks every file before it writes one, but can still stop partway: the files it wrote are put back
+              // from Playout's copies, and the branch goes back, so both are as they were.
+              const left = kept.putBack();
+              const back = tryGit(p.top, 'update-ref', '-m', 'Playout: merge undone', ref, onto, tip) !== null;
+              const files = left.length > 3 ? `${left.slice(0, 3).join(', ')} and ${left.length - 3} more` : left.join(', ');
+              const changed = left.length ? ` Git changed ${files} there and Playout could not put ${left.length > 1 ? 'them' : 'it'} back as ${left.length > 1 ? 'they were' : 'it was'}; your other files are as they were.` : '';
+              if (!back) {
+                throw refused(`${p.target} moved in ${named(p)}, but the files there could not follow and it could not be moved back: ${why(error)}${changed || ' Your uncommitted changes are as they were.'} Bring the files up to ${p.target} with another harness.`);
+              }
+              if (left.length) throw refused(`${p.target} could not be moved in ${named(p)}: ${why(error)} It stayed where it was.${changed} Look at ${left.length > 1 ? 'them' : 'it'} before you commit, or merge with another harness.`);
+              throw unmoved(error);
+            }
+            // The merge went through: should Playout's edit not go back on, the merge still stands, and says so.
+            try { aside?.again(); } catch { lost = true; }
+          }
+        } finally {
+          kept?.drop();
         }
-      } finally {
-        kept?.drop();
-      }
+      };
+      if (ours) withProjectLock(project.dir, follow);
+      else follow();
+      // Outside the lock, so a hook that runs the playout command line does not wait on it.
+      if (holder) tryGit(holder, 'hook', 'run', '--ignore-missing', 'post-merge', '--', '0'); // as git merge runs it
       // Recorded at once: should a later part fail, the record and a retry know this one is in (PL-095).
       record(p).merged = { target: p.target, sha: tip };
       writeJson(spaceFile(projectDir, featureId), space);
@@ -675,7 +728,7 @@ async function mergeParts(project, projectDir, featureId, seen, doing) {
   }
   if (left.length) writeJson(spaceFile(projectDir, featureId), { ...space, parts: space.parts.filter((x) => left.some((p) => p.tree === x.tree)) });
   else fs.rmSync(spaceFile(projectDir, featureId), { force: true });
-  return { merged, ...(left.length ? { left: left.map((p) => ({ label: named(p), tree: p.tree })) } : {}) };
+  return { merged, ...(left.length ? { left: left.map((p) => ({ label: named(p), tree: p.tree })) } : {}), ...(lost ? { ownLost: true } : {}) };
 }
 
 // ---------- discarding a work tree (PL-093) ----------
