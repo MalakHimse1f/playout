@@ -9,7 +9,7 @@ import { workspace } from './folders.js';
 import { conceptOf } from '../core/concept.js';
 import { writeFailureWords } from '../core/legible.js';
 import { featureTargetStates } from '../core/targets.js';
-import { effectiveSteps, sliceNumber } from '../core/record.js';
+import { STAND_IN, effectiveSteps, sliceNumber } from '../core/record.js';
 import { modeFor, singleAutoStop } from '../core/single-slice.js';
 import { kitMetadata, kitReference, projectKitPins, resolveKit } from './component-kits.js';
 import { drawnKey, drawPictures, drawScreens, folders, wirePictures, writeScreensManifest } from './review.js';
@@ -36,7 +36,7 @@ export function unregisterExportHook(id) {
 
 // Which switch of `playbook.steps` turns a stage on. `ground` always runs: every later stage reads it.
 const STEP_OF = { research: 'research', facts: 'decide', decisions: 'decide', layout: 'layout', plan: 'backlog' };
-const standInActor = () => actor('auto', 'product');
+const standInActor = () => actor(STAND_IN, 'product');
 const MAX_CHOICES = 200;
 const MAX_CUT_ROUNDS = 20;
 

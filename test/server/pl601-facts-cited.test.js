@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
+import { runPipeline } from '../../src/server/pipeline.js';
 import { runStage } from '../../src/server/stage.js';
 import { makeFeature, outputs } from './helpers.js';
 
@@ -40,4 +41,16 @@ test('a Facts answer its cited PROJECT.md never mentions is stored as an assumpt
   assert.deepEqual(assumed.map((a) => a.text), ['How do people sign in? With email (cited evidence: PROJECT.md does not mention accounts sign email)']);
   ctx.record = R.confirmFact(ctx.record, 'sign-in', 'email', { by: 'Sam', seat: 'product', at: '2026-12-08T10:01:00Z' }).record;
   assert.deepEqual(R.assumptions(ctx.record).filter((a) => a.kind === 'fact'), []);
+});
+
+test('the stand-in of an unattended run is not a person: a Facts answer its file does not say stays an assumption', async (t) => {
+  const facts = { facts: [who, platforms, signIn], notes: [] };
+  const { ctx } = await makeFeature(t, { script: { facts } });
+  const result = await runPipeline(ctx, { auto: true, to: 'facts' });
+  assert.equal(result.ok, true, result.stopped?.why);
+
+  const entry = ctx.record.facts['sign-in'];
+  assert.deepEqual([entry?.by, entry?.state], ['auto', 'confirmed']);
+  const listed = R.assumptions(ctx.record).filter((a) => a.kind === 'fact');
+  assert.deepEqual(listed.map((a) => a.text), ['How do people sign in? With email (cited evidence: PROJECT.md does not mention accounts sign email)']);
 });
