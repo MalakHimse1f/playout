@@ -582,3 +582,45 @@ test('PL-418: a branch that also edits BACKLOG.md merges back over the statuses 
   assert.equal(git(dir, 'status', '--porcelain', '--', 'BACKLOG.md'), 'M BACKLOG.md');
   assert.match((await phone('GET', `/api/builds/${done.id}`)).json.note, /Merged into main at [0-9a-f]{7} from 127\.0\.0\.1\.$/);
 });
+
+/** Two phone builds, SS-001's and SS-006's, ended; only SS-006's branch edits BACKLOG.md (its title says how). */
+async function twoBuilt(t, title, { backlog = (text) => text, files = {} } = {}) {
+  const edited = backlog(BACKLOG.replace(`${row('SS-005', 'Another change', 'Queued')}\n`, `${row('SS-005', 'Another change', 'Queued')}\n${row('SS-006', title, 'Queued')}\n`));
+  const set = await setUp(t, { backlog: edited, files: { 'work/SS-006/item.md': BUG('SS-006', title), ...files } });
+  const { p, phone } = set;
+  await until(phone, (await phone('POST', `/api/projects/${p}/backlog/SS-001/build`, { confirm: true })).json.id, (b) => b.state !== 'running');
+  const done = await until(phone, (await phone('POST', `/api/projects/${p}/backlog/SS-006/build`, { confirm: true })).json.id, (b) => b.state !== 'running');
+  assert.equal(done.ready, true, done.note);
+  return { ...set, done, owner: (method, url, body) => call(set.server, method, url, { body }) };
+}
+
+test('PL-418: a merge that git refuses for another file of the owner\'s after the statuses were set aside puts them back', async (t) => {
+  const { dir, done, owner } = await twoBuilt(t, 'It files an item');
+  const before = fs.readFileSync(path.join(dir, 'BACKLOG.md'));
+  fs.writeFileSync(path.join(dir, 'SS-006.txt'), 'the owner\'s own file\n'); // in the way of the file the branch adds
+  const refused = await owner('POST', `/api/builds/${done.id}/merge`, { confirm: true });
+  assert.equal(refused.status, 409, refused.text);
+  assert.match(refused.json.error, /SS-006\.txt.*Nothing of yours was changed\./);
+  assert.deepEqual(fs.readFileSync(path.join(dir, 'BACKLOG.md')), before);
+  assert.equal(fs.readFileSync(path.join(dir, 'SS-006.txt'), 'utf8'), 'the owner\'s own file\n');
+  assert.equal(git(dir, 'log', '--format=%s', 'main'), 'start');
+});
+
+test('PL-418: the statuses put back keep the byte order mark and CRLF line endings of a BACKLOG.md git does not convert', async (t) => {
+  const { dir, done, owner } = await twoBuilt(t, 'It files an item', { backlog: (text) => `﻿${text.replace(/\n/g, '\r\n')}`, files: { '.gitattributes': 'BACKLOG.md -text\n' } });
+  const merged = await owner('POST', `/api/builds/${done.id}/merge`, { confirm: true });
+  assert.equal(merged.status, 200, merged.text);
+  const blob = execFileSync('git', ['cat-file', 'blob', 'main:BACKLOG.md'], { cwd: dir }).toString('utf8');
+  assert.ok(blob.startsWith('﻿') && blob.includes(`${row('SS-006', 'It files an item', 'Queued')}\r\n`), blob);
+  const expected = blob.replace(row('SS-001', 'Tiny change', 'Queued'), row('SS-001', 'Tiny change', 'Done')).replace(row('SS-006', 'It files an item', 'Queued'), row('SS-006', 'It files an item', 'Done'));
+  assert.equal(fs.readFileSync(path.join(dir, 'BACKLOG.md'), 'utf8'), expected);
+});
+
+test('PL-418: when the merged branch sets the status of an item a build moved, the branch\'s status stands', async (t) => {
+  const { dir, done, owner } = await twoBuilt(t, 'It files an item and sets a status');
+  assert.match(git(dir, 'show', `${done.branch}:BACKLOG.md`), /\| \[SS-001\]\(work\/SS-001\/\) \| Tiny change \| Bug \| Installed \|/);
+  const merged = await owner('POST', `/api/builds/${done.id}/merge`, { confirm: true });
+  assert.equal(merged.status, 200, merged.text);
+  assert.equal(statusIn(dir, 'SS-001'), 'Installed');
+  assert.equal(statusIn(dir, 'SS-006'), 'Done');
+});

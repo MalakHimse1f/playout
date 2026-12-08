@@ -26,6 +26,10 @@ if (/\bfiles an item\b/.test(prompt)) {
   lines.splice(last + 1, 0, '| [SS-009](work/SS-009/) | Filed by the stand-in | Bug | Queued |');
   fs.writeFileSync('BACKLOG.md', lines.join('\n'));
 }
+// One that "sets a status" also sets SS-001's Status cell on the branch.
+if (/\bsets a status\b/.test(prompt)) {
+  fs.writeFileSync('BACKLOG.md', fs.readFileSync('BACKLOG.md', 'utf8').replace(/(\| \[SS-001\]\(work\/SS-001\/\) \| [^|]+\| Bug \| )[^|]+\|/, '$1Installed |'));
+}
 git('add', '-A');
 git('commit', '-m', `${id}: stand-in change`);
 say(`Committed ${id}.txt`);
