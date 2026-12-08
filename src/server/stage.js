@@ -589,8 +589,8 @@ export async function runStage(ctx, stageName) {
             ...(grounded.fixed ? { fixed: { ...value.fixed, ...grounded.fixed } } : {}),
           };
         }
-        // A claim whose cited file does not say it becomes an assumption (PL-219, PL-439).
-        if (['ground', 'research', 'decisions'].includes(stageName)) output = holdUnsupportedClaims(output, citedReader(ctx));
+        // A claim whose cited file does not say it becomes an assumption (PL-219, PL-439, PL-601).
+        if (['ground', 'research', 'facts', 'decisions'].includes(stageName)) output = holdUnsupportedClaims(output, citedReader(ctx));
         const changed = core.applyStage(record, stageName, output, actor('agent', 'agent'), given);
         if (profile && !record.handoff && (stageName === 'ground' || record.profileRef)) {
           changed.record.profileRef = profileRefFor(profile, collectUsedProfileEntries(changed.record, profile).used);

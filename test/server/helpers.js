@@ -153,7 +153,7 @@ export const outputs = {
         proposed: 'self', why: 'The brief says so.',
       },
       {
-        id: 'platforms', kind: 'platforms', q: 'Where does it ship?', found: 'Two phones.', footing: 'stated', ref: 'playout.json',
+        id: 'platforms', kind: 'platforms', q: 'Where does it ship?', found: 'iPhone and Duo.', footing: 'stated', ref: 'playout.json',
         answers: [
           { id: 'phone', label: 'iPhone only', detail: 'Narrow.', needs_eng: false, effects: [{ t: 'targets', keep: ['iphone'] }] },
           { id: 'both', label: 'iPhone and Duo', detail: 'All.', needs_eng: false, effects: [] },

@@ -223,6 +223,7 @@ export const STAGES = {
       id: 'id',
       kind: ['enum', 'audience', 'outcome', 'data', 'platforms', 'constraint', 'dependency'],
       q: 'string', found: 'string', footing: FOOTING, 'ref?': 'string',
+      'unsupported?': 'string',   // why the file its ref cites does not say what was found (PL-601)
       answers: [{ id: 'id', label: 'string', detail: 'string', needs_eng: 'boolean', effects: [['ref', 'Effect']] }],
       proposed: 'id', why: 'string',
     }],

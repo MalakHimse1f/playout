@@ -5,10 +5,10 @@
 //
 // The claims checked: in ground, an existing screen (its name; any ref but a link is its file, and an unsupported one
 // changes the build), a stack line and a support or fixed line (the value), navigation (the pattern), a catalog entry
-// (what it is built with) and a convention (its text); in research and decisions, a settled line (its text). Those
-// other than a screen are checked when their ref names one file ("PROJECT.md", "src/db.ts:12"), and a settled line
-// when its source does ("PROJECT.md: data stays on the device"). A ref that is a person, a pinned scan or words
-// ("stated by Lane, 2026-12-01", "Package.swift, 1a2b3c4, 2026-12-01") is not a file to read.
+// (what it is built with) and a convention (its text); in research and decisions, a settled line (its text); in facts,
+// what a fact found (PL-601). Those other than a screen are checked when their ref names one file ("PROJECT.md",
+// "src/db.ts:12"), and a settled line when its source does ("PROJECT.md: data stays on the device"). A ref that is a
+// person, a pinned scan or words ("stated by Lane, 2026-12-01", "Package.swift, 1a2b3c4, 2026-12-01") is not a file.
 
 const STOP = new Set(['the', 'and', 'for', 'with', 'existing', 'screen', 'screens', 'page', 'view', 'current', 'app', 'main']);
 
@@ -93,5 +93,6 @@ export function holdUnsupportedClaims(output, read) {
   put('supports', lines(output.supports));
   put('fixed', lines(output.fixed));
   put('settled', rows(output.settled, (line) => held(line, line.text, sourceFiles(line.source), once)));
+  put('facts', rows(output.facts, (fact) => byRef(fact, fact.found)));
   return changed ? next : output;
 }

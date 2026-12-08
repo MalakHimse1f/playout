@@ -94,6 +94,9 @@ export function templateMissing(project) {
 // ---------- reading the record ----------
 
 export const allFacts = (record) => record.stage.facts?.facts ?? [];
+
+/** Who the stand-in product manager of an unattended run signs as (server/pipeline.js). It is not a person. */
+export const STAND_IN = 'auto';
 export const planOrders = (record) => correctedOrders(record.stage.plan?.orders ?? [], record.corrections);
 
 // A person's correction to a line of a work order. The plan as the agent wrote it stays as it was; a correction is a
@@ -1239,8 +1242,12 @@ export function assumptions(record) {
 
   for (const fact of allFacts(record)) {
     const entry = record.facts[fact.id];
-    if (entry?.state !== 'assumed') continue;
-    add('fact', fact.id, `${fact.q} ${fact.answers.find((a) => a.id === entry.answer).label}`);
+    // What the facts stage found that its cited file does not say (PL-601), until a person confirms an answer: the
+    // stand-in of an unattended run is not one, so the answer it took keeps the reason, as an agent's does.
+    const byPerson = entry?.state === 'confirmed' && entry.by !== STAND_IN;
+    const unsupported = fact.footing === 'assumed' && fact.unsupported && !byPerson;
+    if (entry?.state === 'assumed' || (unsupported && entry?.state === 'confirmed')) add('fact', fact.id, `${fact.q} ${fact.answers.find((a) => a.id === entry.answer).label}${why(unsupported && fact)}`);
+    else if (unsupported) add('fact', fact.id, `${fact.q} ${fact.found}${why(fact)}`);
   }
   for (const line of assumed(ground?.stack)) add('stack', line.k, `${line.k}: ${line.v}${why(line)}`);
   if (ground?.navigation.footing === 'assumed') add('navigation', 'navigation', `Navigation: ${ground.navigation.pattern}${why(ground.navigation)}`);
