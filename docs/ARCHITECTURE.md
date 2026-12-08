@@ -388,9 +388,10 @@ writeRevised(dir, file, base, text)                   // the precondition write 
 // branch, files and uncommitted changes are never touched. GET .../build/work-tree (owner) gives the work tree, its
 // target and instructions for another harness; POST .../build/merge { confirm: true } (owner, only once verdictState
 // is finished) commits what the fix rounds left, brings the target into the work tree (a conflict stays there and
-// merges nothing), then moves the target forward (git merge --ff-only where it is checked out, so git refuses
-// rather than overwrite the person's changes), and removes the work tree and its branch. The target is
-// "merge_target" in playout.json, else the branch the folder was on when the build started.
+// merges nothing), then moves the target forward (where it is checked out, the branch first and then the files by
+// git's two-tree merge, which refuses rather than overwrite the person's changes, the branch going back if the files
+// cannot follow and any file git wrote before it stopped put back from a copy made first, PL-343), and removes the
+// work tree and its branch. The target is "merge_target" in playout.json, else the branch the folder was on when the build started.
 // pipeline.js
 rebuildOutputs(dir)   // every feature's generated outputs written again from its record (screens.json included); the
                       // drawings (out/wires/ and wires.key) are drawn again when missing or drawn from something else;
