@@ -1,11 +1,14 @@
 // PL-439: every claim that cites a file is checked against it, not only an existing screen. One the file does not
 // say becomes an assumption.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { holdUnsupportedClaims } from '../../src/core/evidence.js';
-import { runStage } from '../../src/server/stage.js';
+import { citedReader, runStage } from '../../src/server/stage.js';
 import { makeFeature, outputs } from './helpers.js';
 
 test('a stack line that cites a PROJECT.md which does not mention SQLite is listed as an assumption', async (t) => {
@@ -86,4 +89,43 @@ test('a ref that names a person, a pinned scan or a page is not read as a file, 
     notes: [],
   };
   assert.equal(holdUnsupportedClaims(ground, read), ground);
+});
+
+test('a cited name found in two folders is checked against each: the team rules in .playout/AGENTS.md are not lost behind the repo AGENTS.md', async (t) => {
+  const ground = {
+    ...outputs.ground,
+    conventions: [
+      { id: 'confirm', text: 'Deletes are confirmed in an alert', footing: 'stated', ref: 'AGENTS.md' },
+      { id: 'undo', text: 'Deletes can be undone', footing: 'stated', ref: 'AGENTS.md' },
+    ],
+  };
+  const files = {
+    'AGENTS.md': '# Repo rules\n\nIndent with two spaces.\n',
+    '.playout/AGENTS.md': '# Team rules\n\nDeletes are confirmed in an alert.\n',
+  };
+  const { ctx } = await makeFeature(t, { files, script: { ground } });
+  const entry = await runStage(ctx, 'ground');
+  assert.equal(entry.ok, true, entry.errors.join('; '));
+  const [confirm, undo] = ctx.record.stage.ground.conventions;
+  assert.equal(confirm.footing, 'stated', 'the team rules say it, so it stays a fact');
+  assert.equal(undo.footing, 'assumed', 'neither file says it');
+  assert.match(undo.unsupported, /AGENTS\.md does not mention deletes can undone/);
+});
+
+test('a ref that is an absolute path inside the project is read, and one outside it is not', async (t) => {
+  const { ctx } = await makeFeature(t, { files: { 'Sources/Store.swift': 'import SwiftData\n\n@Model final class Habit {}\n' } });
+  const inside = path.join(ctx.projectDir, 'Sources', 'Store.swift');
+  const outside = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'pl439-outside-')), 'Store.swift');
+  t.after(() => fs.rmSync(path.dirname(outside), { recursive: true, force: true }));
+  fs.writeFileSync(outside, 'import SwiftData\n');
+  const read = citedReader(ctx);
+  const ground = holdUnsupportedClaims({
+    stack: [
+      { k: 'storage', v: 'SwiftData', footing: 'read', ref: `${inside}:1` },
+      { k: 'model', v: 'SwiftData', footing: 'read', ref: outside },
+    ],
+  }, read);
+  assert.equal(ground.stack[0].footing, 'read', 'the file is inside the project and says it');
+  assert.equal(ground.stack[1].footing, 'assumed', 'a file outside the project is never read');
+  assert.match(ground.stack[1].unsupported, /could not be read/);
 });

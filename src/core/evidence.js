@@ -44,8 +44,9 @@ export function supports(content, claim) {
 /** `row` as it stands when its cited `files` say `claim`, else as an assumption that says why. */
 function held(row, claim, files, read, extra = {}) {
   if (!row || row.footing === 'assumed' || !files.length) return row;
-  const texts = files.map((file) => (file ? read(file) : null)).filter((text) => typeof text === 'string');
-  if (supports(texts.join('\n'), claim)) return row;
+  // Each cited file's texts: more than one when the path is in several folders, and one of those has to say it.
+  const texts = files.flatMap((file) => [file ? read(file) : null].flat().filter((text) => typeof text === 'string'));
+  if (files.length === 1 ? texts.some((text) => supports(text, claim)) : supports(texts.join('\n'), claim)) return row;
   const named = files.map((file, i) => file || row.ref || `source ${i + 1}`).join(', ');
   const why = texts.length ? `${named} ${files.length > 1 ? 'do' : 'does'} not mention ${keyWords(claim).join(' ')}` : `${named} could not be read`;
   return { ...row, footing: 'assumed', ...extra, unsupported: `cited evidence: ${why}` };
@@ -53,7 +54,8 @@ function held(row, claim, files, read, extra = {}) {
 
 /**
  * A stage output with every claim whose cited file does not support it marked assumed (see the top of this file).
- * `read(file)` gives the file's text, or null when it cannot be read. Returns the same object when nothing changed.
+ * `read(file)` gives the file's text, a list of texts when the path names a file in several folders (one of them has
+ * to say the claim), or null when it cannot be read. Returns the same object when nothing changed.
  */
 export function holdUnsupportedClaims(output, read) {
   if (!output || typeof output !== 'object') return output;

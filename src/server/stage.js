@@ -496,30 +496,37 @@ function readHead(full) {
 }
 
 /**
- * Reads a file a stage cited, relative to the project's code folders, then the project folder and its `.playout`
- * folder (PL-219). Null when no such file is inside them. Only reads: a cited path never leaves those folders, not
- * through `..`, a drive or an absolute path, nor through a link or junction (its real path has to be inside too).
- * At most the first `CITED_CAP` bytes are read.
+ * Reads a file a stage cited, relative to the project's code folders, the project folder and its `.playout` folder
+ * (PL-219), or by an absolute path inside one of them (PL-439: the prompt gives the folders as absolute paths). Gives
+ * its text, a list of texts when the path names a file in more than one of them (PL-439: `AGENTS.md` is both the
+ * repository's rules and, in `.playout`, the team's), or null when no such file is inside them. Only reads: a cited
+ * path never leaves those folders, not through `..`, a drive or an absolute path outside them, nor through a link or
+ * junction (its real path has to be inside too), and nothing outside them is looked at. At most the first
+ * `CITED_CAP` bytes of a file are read.
  */
 export function citedReader(ctx) {
   let folders = [];
   try { folders = (workspace(ctx.project, { sources: false })?.folders ?? []).map((f) => f.dir); } catch { /* no code folders */ }
-  const bases = [...folders, ctx.projectDir, ctx.projectDir && path.join(ctx.projectDir, '.playout')]
-    .filter(Boolean).map((dir) => path.resolve(dir));
+  const bases = [...new Set([...folders, ctx.projectDir, ctx.projectDir && path.join(ctx.projectDir, '.playout')]
+    .filter(Boolean).map((dir) => path.resolve(dir)))];
   const real = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
+  // Before any file is touched: Windows paths match in any case. A path outside every folder, a share's included, is never looked up.
+  const within = process.platform === 'win32' ? (base, full) => inside(base.toLowerCase(), full.toLowerCase()) : inside;
   return (file) => {
-    if (typeof file !== 'string' || !file || path.isAbsolute(file) || /^[a-z]:/i.test(file) || file.includes('\0')) return null;
+    if (typeof file !== 'string' || !file || file.includes('\0') || (/^[a-z]:/i.test(file) && !path.isAbsolute(file))) return null;
+    const found = new Map();
     for (const base of bases) {
       const full = path.resolve(base, file);
-      if (!inside(base, full)) continue;
+      if (!within(base, full)) continue;
       const realBase = real(base);
       const realFull = real(full);
-      if (!realBase || !realFull || !inside(realBase, realFull)) continue;
+      if (!realBase || !realFull || !inside(realBase, realFull) || found.has(realFull)) continue;
       try {
-        if (fs.statSync(realFull).isFile()) return readHead(realFull);
+        if (fs.statSync(realFull).isFile()) found.set(realFull, readHead(realFull));
       } catch { /* not in this folder */ }
     }
-    return null;
+    const texts = [...found.values()];
+    return texts.length > 1 ? texts : texts[0] ?? null;
   };
 }
 
