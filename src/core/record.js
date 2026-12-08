@@ -1232,6 +1232,8 @@ export function assumptions(record) {
     found.push({ kind, id, text, key, changesBuild: Boolean(changesBuild), ...(calls[key] ? { call: calls[key] } : {}) });
   };
   const assumed = (list) => (list ?? []).filter((x) => x.footing === 'assumed');
+  // Why a claim whose cited file does not say it was made an assumption (PL-219, PL-439).
+  const why = (line) => (line?.unsupported ? ` (${line.unsupported})` : '');
 
   assumedNotes(record).forEach((text, i) => add('note', `note-${i + 1}`, text, BUILD_NOTE.test(text)));
 
@@ -1240,8 +1242,8 @@ export function assumptions(record) {
     if (entry?.state !== 'assumed') continue;
     add('fact', fact.id, `${fact.q} ${fact.answers.find((a) => a.id === entry.answer).label}`);
   }
-  for (const line of assumed(ground?.stack)) add('stack', line.k, `${line.k}: ${line.v}`);
-  if (ground?.navigation.footing === 'assumed') add('navigation', 'navigation', `Navigation: ${ground.navigation.pattern}`);
+  for (const line of assumed(ground?.stack)) add('stack', line.k, `${line.k}: ${line.v}${why(line)}`);
+  if (ground?.navigation.footing === 'assumed') add('navigation', 'navigation', `Navigation: ${ground.navigation.pattern}${why(ground.navigation)}`);
 
   const components = new Map();
   for (const part of assumed(layout?.parts)) {
@@ -1253,15 +1255,17 @@ export function assumptions(record) {
   for (const entry of assumed(ground?.catalog)) {
     if (nodes.has(entry.node) && !components.has(entry.built_with)) components.set(entry.built_with, [entry.name]);
   }
-  for (const [builtWith, names] of components) add('component', builtWith, `Components for: ${names.join(', ')}`);
-
-  for (const line of assumed(ground?.conventions)) add('convention', line.id, line.text);
-  for (const screen of assumed(ground?.existing_screens)) {
-    add('screen', screen.name, `${screen.name}: ${screen.layout}${screen.unsupported ? ` (${screen.unsupported})` : ''}`, screen.changes_build);
+  for (const [builtWith, names] of components) {
+    add('component', builtWith, `Components for: ${names.join(', ')}${why(assumed(ground?.catalog).find((entry) => entry.built_with === builtWith))}`);
   }
-  for (const [k, line] of Object.entries(ground?.supports ?? {})) if (line?.footing === 'assumed') add('support', k, `${k.replaceAll('_', ' ')}: ${line.v}`);
-  for (const [k, line] of Object.entries(ground?.fixed ?? {})) if (line?.footing === 'assumed') add('fixed', k, `${k.replaceAll('_', ' ')}: ${line.v}`);
-  for (const line of assumed([...(research?.settled ?? []), ...(decisions?.settled ?? [])])) add('settled', line.id, line.text, line.changes_build);
+
+  for (const line of assumed(ground?.conventions)) add('convention', line.id, `${line.text}${why(line)}`);
+  for (const screen of assumed(ground?.existing_screens)) {
+    add('screen', screen.name, `${screen.name}: ${screen.layout}${why(screen)}`, screen.changes_build);
+  }
+  for (const [k, line] of Object.entries(ground?.supports ?? {})) if (line?.footing === 'assumed') add('support', k, `${k.replaceAll('_', ' ')}: ${line.v}${why(line)}`);
+  for (const [k, line] of Object.entries(ground?.fixed ?? {})) if (line?.footing === 'assumed') add('fixed', k, `${k.replaceAll('_', ' ')}: ${line.v}${why(line)}`);
+  for (const line of assumed([...(research?.settled ?? []), ...(decisions?.settled ?? [])])) add('settled', line.id, `${line.text}${why(line)}`, line.changes_build);
   return found.filter((a, i) => found.findIndex((b) => b.text === a.text) === i);
 }
 
