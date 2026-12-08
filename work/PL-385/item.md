@@ -14,6 +14,8 @@ Found by the PL-172 run and review (2026-12-06). A redraft that drops a decision
 
 Every path that drops a record link gives the file back to its item (Open, Authority line removed), as an unlink does.
 
+Decided 2026-12-08 by the orchestrator for Lane (Lane may change it): every record save (saveRecord) compares the links Playout answered before the save with the ones it answers after, and gives back each file that lost its link, right after record.json is written and before the log line. That covers a redraft, a capability a redraft sweeps away, and an unlink or a move to another file, whichever path saved the record. A save made as a cross-file transaction (operations sent with a request ID) does not do it, since no such operation removes a decision or its link today. Unlinking a view whose folder label the project no longer has still leaves the file as it is: without the label Playout cannot tell which folder holds it.
+
 ## Definition of done
 
 ```gherkin

@@ -1076,7 +1076,8 @@ function followItemStatus(folder, id) {
 }
 
 /**
- * Gives a D-NN view back to its item when the decision Playout answered it from is unlinked (PL-172), under the
+ * Gives a D-NN view back to its item when the decision Playout answered it from is unlinked (PL-172), or its link
+ * goes any other way, such as a redraft that drops the decision (PL-385, releaseDropped), under the
  * project's write lock: the file stops saying `Authority: record` and is Open again, every other line as it was, so
  * it never claims to be a view nobody writes. Its item, moved on once the view was answered, waits on the decision
  * again (Needs decision). `link` is the decision's link ({ repo, item, decision }), `feature` and `decision` whose it
@@ -1103,6 +1104,23 @@ export function releaseView(dir, link, feature, decision) {
     if (backlog) changed.push(backlog);
   } catch { /* BACKLOG.md as it is: the backlog screen shows why */ }
   return changed;
+}
+
+/**
+ * Gives back to its item each D-NN view `before` answered that `after`, the record as just written, no longer
+ * answers (PL-385): a redraft that drops the decision, a capability one sweeps away, a link removed or moved. As an
+ * unlink does (releaseView), so no file stays marked as a view nobody writes. Runs under the project's write lock
+ * after record.json is written, so the links on disk are the new ones. A file releaseView leaves as it is, a folder
+ * this project has no label for, or one that cannot be written does not fail the save.
+ */
+function releaseDropped(dir, before, after) {
+  if (!before) return;
+  const key = (l) => `${l.decision}|${l.repo}|${l.item}|${l.file}`;
+  const kept = new Set(viewLinks(after).map(key));
+  for (const l of viewLinks({ ...before, id: after.id })) {
+    if (kept.has(key(l))) continue;
+    try { releaseView(dir, { repo: l.repo, item: l.item, decision: l.file }, after.id, l.decision); } catch { /* left as it is: shown where it is */ }
+  }
 }
 
 /**
@@ -1158,6 +1176,8 @@ export function saveRecord(dir, given, logEntry, { base = recordRevision(given) 
   const drafted = [logEntry].flat().find((e) => e?.op === 'stage' && e.args?.stage === 'decisions');
   withProjectLock(dir, () => {
     if (base !== undefined) assertRecordRevision(dir, record.id, base);
+    let before = null;
+    try { before = readJson(path.join(folder, 'record.json'), null); } catch { /* new or unreadable: no view to give back */ }
     if (drafted) {
       const { linked, dropped, ...rest } = linkDrafted(dir, record);
       record = rest.record;
@@ -1165,10 +1185,13 @@ export function saveRecord(dir, given, logEntry, { base = recordRevision(given) 
     }
     text = recordJson(record);
     writeFileAtomic(path.join(folder, 'record.json'), text);
+    const saved = JSON.parse(text);
+    // Before the log line: once record.json is written, a file it no longer links is the item's, whatever comes after.
+    releaseDropped(dir, before, saved);
     const lines = [logEntry].flat().filter(Boolean).map((entry) => `${JSON.stringify(clean(entry))}\n`);
     if (lines.length) appendChecked(path.join(folder, 'log.jsonl'), lines.join(''));
     // From the bytes written: the views' letters are kept there (withViewLetters).
-    writeDecisionViews(dir, JSON.parse(text));
+    writeDecisionViews(dir, saved);
   });
   return withRevision(withBacklogAnswers(dir, record), text);
 }
