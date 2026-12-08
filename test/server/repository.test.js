@@ -2036,3 +2036,58 @@ test('PL-172: linking a decision Playout answers to another question gives the f
   assert.match(read(dir, 'work/SS-040/decisions/D-06.md'), /^Authority: record\nStatus: Decided$/m);
   assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION, 'no file says it is a view nobody writes');
 });
+
+// PL-385: every path that drops a link Playout answers gives the question file back to its item, as an unlink does.
+test('PL-385: a redraft that drops a decision linked with authority record gives its D-NN back, Open and no longer marked', (t) => {
+  const { dir, draft } = drafting(t);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  const record = readRecord(dir, 'trail-notes');
+  saveRecord(dir, { ...record, choices: { ...record.choices, 'share-report': { option: 'report-link', by: 'Lane', at: '2026-12-08T10:00:00.000Z' } } });
+  const linked = linkDecision(dir, 'trail-notes', 'share-report', 'D-01', who, rev());
+  assert.equal(linked.stage.decisions.decisions.find((d) => d.id === 'share-report').link.authority, 'record');
+  assert.match(read(dir, 'work/SS-040/decisions/D-01.md'), /^Authority: record\nStatus: /m, 'Playout\'s view');
+  // Decide is drafted again, and the decision is no longer among them.
+  const output = structuredClone(readRecord(dir, 'trail-notes').stage.decisions);
+  const decisions = output.decisions.filter((d) => d.id !== 'share-report').map(({ link, ...d }) => d);
+  const redrafted = update({ projectDir: dir, featureId: 'trail-notes' }, (r) => applyStage(r, 'decisions', { ...output, decisions }, { by: 'agent', seat: 'agent', at: new Date().toISOString() }));
+  assert.equal(redrafted.stage.decisions.decisions.some((d) => d.id === 'share-report'), false);
+  assert.equal(read(dir, 'work/SS-040/decisions/D-01.md'), OPEN('01', 'Weekly first'), 'Open again, no longer marked, every other line as it was');
+  const shown = readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === 'D-01');
+  assert.deepEqual([shown.authority, shown.writable, shown.conflict, shown.links], ['backlog', true, null, []]);
+
+  // A capability a redraft sweeps away (a drafted decision under its id takes its place) gives its view back too.
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  assert.match(read(dir, 'work/SS-040/decisions/D-05.md'), /^Authority: record\nStatus: Decided$/m);
+  const swept = draft((d) => (d.id === 'empty-history' ? { ...d, id: CAPABILITY.id } : null));
+  assert.deepEqual(swept.extra.decisions, [], 'the capability is gone');
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION, 'its question file is the item\'s again');
+});
+
+// PL-385 review: a give-back is Playout's own write, as a view it writes is, so Decide never says the file changed outside.
+test('PL-385: a question file given back by a redraft or an unlink is Playout\'s own write, not a change made outside', (t) => {
+  const { dir, draft } = drafting(t);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  const shown = (id) => readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === id);
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  assert.equal(shown('D-05').own, true, 'the view Playout wrote');
+  // A redraft sweeps the capability away: D-05 is the item's again, and Playout wrote it.
+  draft((d) => (d.id === 'empty-history' ? { ...d, id: CAPABILITY.id } : null));
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION);
+  assert.equal(shown('D-05').own, true, 'given back by a redraft: Playout\'s write');
+
+  // An unlink by hand gives it back as Playout's write too.
+  const other = QUESTION.replace('D-05', 'D-06');
+  write(dir, { 'work/SS-040/decisions/D-06.md': other });
+  addCapability(dir);
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-06', who, rev());
+  assert.equal(shown('D-06').own, true, 'the view Playout wrote');
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, rev());
+  assert.equal(read(dir, 'work/SS-040/decisions/D-06.md'), other);
+  assert.equal(shown('D-06').own, true, 'given back by an unlink: Playout\'s write');
+});

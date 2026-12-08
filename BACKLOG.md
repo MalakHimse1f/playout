@@ -19,7 +19,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
 | [PL-529](work/PL-529/) | The Backlog step starts an agent proposal that costs tokens as soon as it opens, with no Propose items press | UI/UX | Bug | Queued |
@@ -226,6 +225,8 @@ Open work on the Playout web app.
 | [PL-568](work/PL-568/) | The research prompt says Tavily is connected even when its server rejects the key or cannot be reached | Moderate bugs | Bug | Queued |
 | [PL-579](work/PL-579/) | A merge back silently replaces an ignored file of the owner's at a path the build adds | Moderate bugs | Bug | Queued |
 | [PL-580](work/PL-580/) | When main moved but the files could not follow and main could not be moved back, a retry does not bring the files up | Moderate bugs | Bug | Queued |
+| [PL-587](work/PL-587/) | Unlinking a view whose folder label the project no longer has leaves its question file marked as Playout's view | Moderate bugs | Bug | Queued |
+| [PL-588](work/PL-588/) | A question file that could not be given back after its link was dropped is never tried again | Moderate bugs | Bug | Queued |
 | [PL-548](work/PL-548/) | A concept assumption that affects the whole product reaches the items | Enhancements | Enhancement | Queued |
 | [PL-549](work/PL-549/) | A held item's decision file offers the real alternatives instead of a generic Another answer | Enhancements | Enhancement | Queued |
 | [PL-527](work/PL-527/) | The server sends the list of stages each job ran, and the page uses it | Enhancements | Enhancement | Queued |
@@ -246,6 +247,7 @@ Open work on the Playout web app.
 | [PL-569](work/PL-569/) | Each autopilot tool shows its last result | Enhancements | Enhancement | Queued |
 | [PL-570](work/PL-570/) | A git skill is pinned to a commit and shows its license and scripts before it is turned on | Enhancements | Enhancement | Queued |
 | [PL-581](work/PL-581/) | The merge back copies only what it needs before moving main, so large builds do not double disk use | Enhancements | Enhancement | Queued |
+| [PL-589](work/PL-589/) | Saves made as transactions also give back question files whose link they drop | Enhancements | Enhancement | Queued |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | New features | Enhancement | In progress |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | New features | Enhancement | Queued |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | New features | Enhancement | Queued |
@@ -414,3 +416,5 @@ Open work on the Playout web app.
 | [PL-584](work/PL-584/) | A repository using git's reftable storage gets git's raw text instead of "main is busy" | Minor bugs | Bug | Queued |
 | [PL-585](work/PL-585/) | On git older than 2.36 the owner's post-merge hook is silently skipped | Minor bugs | Bug | Queued |
 | [PL-586](work/PL-586/) | A commit made in the owner's folder in the moment between moving main and writing its files records the build reversed | Minor bugs | Bug | Queued |
+| [PL-590](work/PL-590/) | On Windows the playout answer CLI tests look for the script at a C:\C:\ path | Minor bugs | Bug | Queued |
+| [PL-591](work/PL-591/) | After a redraft renames a linked decision, its question file is linked again only on the next redraft | Minor bugs | Bug | Queued |
