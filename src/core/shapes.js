@@ -18,7 +18,7 @@ export const FLAGS = ['enum', 'new-infrastructure', 'billing', 'data-model', 'na
 export const STATES = ['enum', 'empty', 'loading', 'error', 'offline'];
 
 const Source = { title: 'string', 'ref?': 'string' };
-const InfoLine = { v: 'string', footing: FOOTING, 'ref?': 'string' };
+const InfoLine = { v: 'string', footing: FOOTING, 'ref?': 'string', 'unsupported?': 'string' };
 
 // What choosing an answer or an option does elsewhere.
 const Effect = ['union', 't', {
@@ -164,6 +164,7 @@ const Settled = {
   'given?': 'string', 'when?': 'string', 'then?': 'string',
   'cost?': ['ref', 'Cost'], 'screen?': 'id',
   'changes_build?': 'boolean',   // an assumed line that changes what gets built holds the ready check (PL-219)
+  'unsupported?': 'string',      // why the file its source cites does not say it (PL-439)
 };
 
 const DecisionStart = { wire: ['ref', 'Screen'], 'action?': 'id' };
@@ -175,14 +176,15 @@ export const STAGES = {
   // What the project is built with, and how that is known.
   ground: {
     footing_line: 'string',
-    stack: [{ k: 'string', v: 'string', footing: FOOTING, 'ref?': 'string' }],
-    navigation: { pattern: 'string', places: ['string'], footing: FOOTING, 'ref?': 'string' },
+    // `unsupported` (PL-219, PL-439): why the file a line cites does not say it. Playout sets it with footing `assumed`.
+    stack: [{ k: 'string', v: 'string', footing: FOOTING, 'ref?': 'string', 'unsupported?': 'string' }],
+    navigation: { pattern: 'string', places: ['string'], footing: FOOTING, 'ref?': 'string', 'unsupported?': 'string' },
     catalog: [{
       node: 'string', name: 'string', built_with: 'string',
       kind: ['enum', 'sdk', 'design-system', 'custom'],
-      'limits?': 'string', footing: FOOTING, 'ref?': 'string',
+      'limits?': 'string', footing: FOOTING, 'ref?': 'string', 'unsupported?': 'string',
     }],
-    conventions: [{ id: 'id', text: 'string', footing: FOOTING, 'ref?': 'string' }],
+    conventions: [{ id: 'id', text: 'string', footing: FOOTING, 'ref?': 'string', 'unsupported?': 'string' }],
     'existing_screens?': [{ 'id?': 'id', name: 'string', layout: 'string', footing: FOOTING, 'ref?': 'string', 'poses?': ['string'], 'shell?': ['enum', ...EXISTING_SHELLS], 'changes_build?': 'boolean', 'unsupported?': 'string' }],
     'supports?': { 'text_size?': InfoLine, 'rtl?': InfoLine, 'longest_language?': InfoLine },
     'fixed?': { 'brand?': InfoLine, 'design_system?': InfoLine, 'accessibility?': InfoLine },
@@ -212,7 +214,7 @@ export const STAGES = {
   research: {
     summary: 'string',
     findings: [{ id: 'id', claim: 'string', detail: 'string', footing: FOOTING, sources: [Source] }],
-    settled: [{ id: 'id', text: 'string', source: 'string', footing: FOOTING, 'changes_build?': 'boolean' }],
+    settled: [{ id: 'id', text: 'string', source: 'string', footing: FOOTING, 'changes_build?': 'boolean', 'unsupported?': 'string' }],
     notes: ['string'],
   },
 

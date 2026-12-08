@@ -374,7 +374,9 @@ test('a done line that says how to build is sent back, and the exported order ke
   const ground = { ...outputs.ground, conventions: [{ id: 'storage', text: rule, footing: 'stated', ref: 'PROJECT.md' }] };
   const how = (done) => ({ ...outputs.plan, orders: outputs.plan.orders.map((o) => (o.id === 'form' ? { ...o, done } : o)) });
   const plans = [how(['Save stores the habit with SwiftData in Sources/Store.swift.']), how(['A saved habit is still listed after the app is opened again.'])];
-  const { ctx, agent, dir, id } = await makeFeature(t, { script: { ground, plan: plans }, routing: { plan: { repair: 'full' } } });
+  // The rule cites PROJECT.md, so PROJECT.md says it (PL-439: a convention its file does not say becomes an assumption).
+  const files = { '.playout/PROJECT.md': `# Habits\n\nA habit tracker for one person on their phone. ${rule}\n` };
+  const { ctx, agent, dir, id } = await makeFeature(t, { files, script: { ground, plan: plans }, routing: { plan: { repair: 'full' } } });
   const result = await runPipeline(ctx, { auto: true });
   assert.equal(result.ok, true, JSON.stringify(result.stopped));
 
