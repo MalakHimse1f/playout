@@ -19,7 +19,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-200](work/PL-200/) | Custom autopilot MCP servers and keyed tools are only suggested to the agent, never connected | Serious bugs | Bug | Queued |
 | [PL-343](work/PL-343/) | A fast-forward in the owner's folder can change files while the branch stays put | Serious bugs | Bug | Queued |
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
@@ -114,6 +113,7 @@ Open work on the Playout web app.
 | [PL-235](work/PL-235/) | Refactor board loose ends: unreadable captions at Fit, unexplained blank cells, raw research file and lost old findings | UI/UX | Bug | Queued |
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
+| [PL-566](work/PL-566/) | The search tool tells the agent the Tavily key is in the "system keychain" on every platform, and nothing says how to save it | UI/UX | Bug | Queued |
 | [PL-532](work/PL-532/) | playout run --auto stops for good when a fact can only be answered by engineering | Moderate bugs | Bug | Queued |
 | [PL-533](work/PL-533/) | Scope's slice size and the Backlog step's total for the same slice disagree about threefold with nothing explaining it | Moderate bugs | Bug | Queued |
 | [PL-534](work/PL-534/) | A crash between the BACKLOG.md write and the proposal's "written" mark lets a retry write the items again | Moderate bugs | Bug | Queued |
@@ -222,6 +222,8 @@ Open work on the Playout web app.
 | [PL-158](work/PL-158/) | The desktop Backlog section is display-only and misses folder changes | Moderate bugs | Bug | Queued |
 | [PL-214](work/PL-214/) | Refactor research picks off-topic examples and has loose ends in the Mobbin check, downloads and file names | Moderate bugs | Bug | Queued |
 | [PL-560](work/PL-560/) | On Linux, findBrowser() finds no browser unless PLAYOUT_CHROME is set | Moderate bugs | Bug | Queued |
+| [PL-567](work/PL-567/) | Claude Code web research is told to use Brave or Firecrawl if their key is set where it runs, but it has no shell to read a key | Moderate bugs | Bug | Queued |
+| [PL-568](work/PL-568/) | The research prompt says Tavily is connected even when its server rejects the key or cannot be reached | Moderate bugs | Bug | Queued |
 | [PL-548](work/PL-548/) | A concept assumption that affects the whole product reaches the items | Enhancements | Enhancement | Queued |
 | [PL-549](work/PL-549/) | A held item's decision file offers the real alternatives instead of a generic Another answer | Enhancements | Enhancement | Queued |
 | [PL-527](work/PL-527/) | The server sends the list of stages each job ran, and the page uses it | Enhancements | Enhancement | Queued |
@@ -239,6 +241,8 @@ Open work on the Playout web app.
 | [PL-561](work/PL-561/) | CI runs the browser tests | Enhancements | Enhancement | Queued |
 | [PL-562](work/PL-562/) | ci.yml reads contents only and cancels a superseded run | Enhancements | Enhancement | Queued |
 | [PL-563](work/PL-563/) | The repository has SECURITY.md and CONTRIBUTING.md | Enhancements | Enhancement | Queued |
+| [PL-569](work/PL-569/) | Each autopilot tool shows its last result | Enhancements | Enhancement | Queued |
+| [PL-570](work/PL-570/) | A git skill is pinned to a commit and shows its license and scripts before it is turned on | Enhancements | Enhancement | Queued |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | New features | Enhancement | In progress |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | New features | Enhancement | Queued |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | New features | Enhancement | Queued |
@@ -254,6 +258,10 @@ Open work on the Playout web app.
 | [PL-226](work/PL-226/) | One set of readiness fields rendered as PRD, pitch or RFC, plus an API-first start with no screens | New features | Enhancement | Queued |
 | [PL-227](work/PL-227/) | Team build policy: trunk or branches, tests first, cloud workers and a headless CI check | New features | Enhancement | Queued |
 | [PL-228](work/PL-228/) | Figma frames, design-system packages and existing code as pinned sources, with Compose and React Native examples | New features | Enhancement | Queued |
+| [PL-571](work/PL-571/) | Connect Brave Search and Firecrawl to Claude Code research runs | New features | Enhancement | Queued |
+| [PL-572](work/PL-572/) | Connect keyed tools to Codex research runs | New features | Enhancement | Queued |
+| [PL-573](work/PL-573/) | Connect the Figma MCP server for the draw step | New features | Enhancement | Queued |
+| [PL-574](work/PL-574/) | Connect MCP servers a person adds to autopilot, running only commands the owner configured | New features | Enhancement | Queued |
 | [PL-537](work/PL-537/) | Raw HTML in agent text still reaches a written item.md | Minor bugs | Bug | Queued |
 | [PL-540](work/PL-540/) | On a waiting run's Agent activity row the time wraps onto a line of its own | Minor bugs | Bug | Queued |
 | [PL-545](work/PL-545/) | An item's Needs decision line still reads as open after its decision file is answered | Minor bugs | Bug | Queued |
@@ -395,3 +403,6 @@ Open work on the Playout web app.
 | [PL-040](work/PL-040/) | Verify the remaining agent connections with real runs | Minor bugs | Enhancement | Queued |
 | [PL-218](work/PL-218/) | Backlog folder edge cases: nested repos, other projects' folders, Windows names, partial moves and no folder picker | Minor bugs | Bug | Queued |
 | [PL-564](work/PL-564/) | The README's License section leaves out third-party notices and the changed-file rule | Minor bugs | Bug | Queued |
+| [PL-575](work/PL-575/) | A saved Tavily key with a space in it fails the whole research step | Minor bugs | Bug | Queued |
+| [PL-576](work/PL-576/) | A research run's error output drops lines with "Bearer " but keeps a bare Tavily key | Minor bugs | Bug | Queued |
+| [PL-577](work/PL-577/) | Reading a saved key on Windows can delay a research run's first step by up to 8 seconds | Minor bugs | Bug | Queued |

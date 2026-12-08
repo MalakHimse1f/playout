@@ -19,6 +19,10 @@ if (argv.includes('-p')) {
     cwd: process.cwd(),
     apiKey: process.env.ANTHROPIC_API_KEY ?? null,
     nested: process.env.CLAUDECODE ?? null,
+    // PL-200: the MCP config the run was given, as written, and the variables its headers name.
+    mcpFile: argv.includes('--mcp-config') ? argv[argv.indexOf('--mcp-config') + 1] : null,
+    mcpConfig: argv.includes('--mcp-config') ? fs.readFileSync(argv[argv.indexOf('--mcp-config') + 1], 'utf8') : null,
+    mcpEnv: Object.fromEntries(Object.entries(process.env).filter(([name]) => name.startsWith('PLAYOUT_MCP_'))),
   };
 
   out({ type: 'system', subtype: 'init', model: 'claude-haiku-5-5' });

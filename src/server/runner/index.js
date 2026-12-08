@@ -220,7 +220,8 @@ const guarded = (entry) => (opts, install, context) => {
 /**
  * Runs one agent on one prompt. Never throws: failures come back with `ok: false` and `error`.
  * @param {{ provider: string, model?: string, effort?: string, system: string, prompt: string, cwd: string,
- *   tools: 'none'|'read'|'write'|'web', addDirs?: string[], writeDirs?: string[], commands?: string[], timeoutMs?: number, signal?: AbortSignal,
+ *   tools: 'none'|'read'|'write'|'web', addDirs?: string[], writeDirs?: string[], commands?: string[],
+ *   mcp?: Array<{ name: string, url: string, key: string }>, timeoutMs?: number, signal?: AbortSignal,
  *   onEvent?: (e: { type: 'text'|'tool'|'status', text: string }) => void }} opts
  * @returns {Promise<{ ok: boolean, text: string, error: string|null,
  *   usage: { input: number, output: number, cache_read: number, cache_write: number, reasoning: number, total: number },
@@ -236,6 +237,8 @@ export async function runAgent(opts) {
     else if (!entry.install) problem = `provider "${entry.id}" is not available: ${entry.note}`;
     // The other adapters would read 'web' as leave to read files.
     else if (opts.tools === 'web' && !['claude', 'codex'].includes(entry.kind)) problem = `provider "${entry.id}" has no web tool level`;
+    // Only Claude Code is given MCP servers for one run (PL-200); another agent would be told of tools it does not have.
+    else if (opts.mcp?.length && entry.kind !== 'claude') problem = `provider "${entry.id}" cannot connect MCP servers for a run`;
   } catch (error) {
     problem = `providers could not be read: ${error.message}`;
   }

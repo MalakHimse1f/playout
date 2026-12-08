@@ -5,6 +5,8 @@ export const MAX_DISCOVERY_WORKERS = 4;
 const READ_UNAVAILABLE = new Set(['cursor', 'muse', 'opencode', 'pi']);
 export const canReadCode = (provider) => !READ_UNAVAILABLE.has(provider);
 export const canBrowse = (provider) => provider === 'claude' || provider === 'codex';
+/** Whether Playout can connect an MCP server to this provider's web research for one run (PL-200). */
+export const connectsMcp = (provider) => provider === 'claude';
 
 export function webReference(value) {
   if (typeof value !== 'string' || !value.trim()) return null;
