@@ -23,3 +23,5 @@ Scenario: Facts answer not in its file
   When the Facts stage is applied
   Then the answer is stored as an assumption with the reason that PROJECT.md does not mention it
 ```
+
+Decided 2026-12-08 by the orchestrator for Lane (Lane may change it): a Facts answer its cited file does not say is listed with the feature's assumptions (with the reason, so the ready check's assumptions line counts it) only until a person confirms an answer to that fact. A person's confirmed answer takes the place of what the Facts stage found; an agent's assumed answer keeps the reason in its line.

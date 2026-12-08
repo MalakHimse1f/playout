@@ -1239,8 +1239,10 @@ export function assumptions(record) {
 
   for (const fact of allFacts(record)) {
     const entry = record.facts[fact.id];
-    if (entry?.state !== 'assumed') continue;
-    add('fact', fact.id, `${fact.q} ${fact.answers.find((a) => a.id === entry.answer).label}`);
+    // What the facts stage found that its cited file does not say (PL-601), until a person confirms an answer.
+    const unsupported = fact.footing === 'assumed' && fact.unsupported && entry?.state !== 'confirmed';
+    if (entry?.state === 'assumed') add('fact', fact.id, `${fact.q} ${fact.answers.find((a) => a.id === entry.answer).label}${why(unsupported && fact)}`);
+    else if (unsupported) add('fact', fact.id, `${fact.q} ${fact.found}${why(fact)}`);
   }
   for (const line of assumed(ground?.stack)) add('stack', line.k, `${line.k}: ${line.v}${why(line)}`);
   if (ground?.navigation.footing === 'assumed') add('navigation', 'navigation', `Navigation: ${ground.navigation.pattern}${why(ground.navigation)}`);
