@@ -1098,6 +1098,8 @@ export function releaseView(dir, link, feature, decision) {
   try { next = reopenDecision(next); } catch { /* a file that cannot be read as a decision keeps its words, no longer marked */ }
   writeFileAtomic(file, next);
   viewFailures.delete(path.resolve(file));
+  // Playout's own write, as a view it writes is: Decide does not tell it as a change made outside (PL-385).
+  ownRecords.set(path.resolve(file), digest(next));
   const changed = [{ file, text }];
   try {
     const backlog = waitAgain(folder, link.item);

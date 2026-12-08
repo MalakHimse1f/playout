@@ -2065,3 +2065,29 @@ test('PL-385: a redraft that drops a decision linked with authority record gives
   assert.deepEqual(swept.extra.decisions, [], 'the capability is gone');
   assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION, 'its question file is the item\'s again');
 });
+
+// PL-385 review: a give-back is Playout's own write, as a view it writes is, so Decide never says the file changed outside.
+test('PL-385: a question file given back by a redraft or an unlink is Playout\'s own write, not a change made outside', (t) => {
+  const { dir, draft } = drafting(t);
+  const who = { by: 'Lane', seat: 'product' };
+  const rev = () => ({ base: recordRevision(readRecord(dir, 'trail-notes')) });
+  const shown = (id) => readItem(dir, undefined, 'SS-040').decisions.find((x) => x.id === id);
+  write(dir, { 'work/SS-040/decisions/D-05.md': QUESTION });
+  addCapability(dir);
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-05', who, rev());
+  assert.equal(shown('D-05').own, true, 'the view Playout wrote');
+  // A redraft sweeps the capability away: D-05 is the item's again, and Playout wrote it.
+  draft((d) => (d.id === 'empty-history' ? { ...d, id: CAPABILITY.id } : null));
+  assert.equal(read(dir, 'work/SS-040/decisions/D-05.md'), QUESTION);
+  assert.equal(shown('D-05').own, true, 'given back by a redraft: Playout\'s write');
+
+  // An unlink by hand gives it back as Playout's write too.
+  const other = QUESTION.replace('D-05', 'D-06');
+  write(dir, { 'work/SS-040/decisions/D-06.md': other });
+  addCapability(dir);
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, 'D-06', who, rev());
+  assert.equal(shown('D-06').own, true, 'the view Playout wrote');
+  linkDecision(dir, 'trail-notes', CAPABILITY.id, null, who, rev());
+  assert.equal(read(dir, 'work/SS-040/decisions/D-06.md'), other);
+  assert.equal(shown('D-06').own, true, 'given back by an unlink: Playout\'s write');
+});
