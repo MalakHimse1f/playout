@@ -15,7 +15,7 @@ const BRANCH = 'playout/f-001-20261205000000';
 const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.invalid', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false', ...args], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 /** One repository with main checked out in the owner's folder, the owner's own uncommitted work there, and a build. */
-function world(t) {
+function world(t, { start = () => {}, build = () => {} } = {}) {
   useHome(t);
   const projectDir = tempDir(t);
   const top = path.join(tempDir(t), 'app');
@@ -24,6 +24,7 @@ function world(t) {
   git(top, 'config', 'core.autocrlf', 'false'); // Playout's own git calls read the repository's config, not the test's
   fs.writeFileSync(path.join(top, 'shared.txt'), 'start\n');
   fs.writeFileSync(path.join(top, 'notes.txt'), 'notes\n');
+  start(top);
   git(top, 'add', '-A');
   git(top, 'commit', '-q', '-m', 'start');
   const base = git(top, 'rev-parse', 'HEAD');
@@ -31,6 +32,7 @@ function world(t) {
   git(top, 'worktree', 'add', '-q', '-b', BRANCH, tree, base);
   fs.writeFileSync(path.join(tree, 'shared.txt'), 'built\n');
   fs.writeFileSync(path.join(tree, 'added.txt'), 'added by the build\n');
+  build(tree);
   git(tree, 'add', '-A');
   git(tree, 'commit', '-q', '-m', 'build');
   t.after(() => { try { git(top, 'worktree', 'remove', '--force', tree); } catch { /* gone */ } });
@@ -43,8 +45,8 @@ function world(t) {
   return { projectDir, top, base, project: { dir: projectDir, settings: {} } };
 }
 
-const owner = (top) => ({
-  files: Object.fromEntries(['shared.txt', 'notes.txt', 'draft.txt', 'added.txt'].map((f) => [f, fs.existsSync(path.join(top, f)) ? fs.readFileSync(path.join(top, f), 'utf8') : null])),
+const owner = (top, more = []) => ({
+  files: Object.fromEntries(['shared.txt', 'notes.txt', 'draft.txt', 'added.txt', ...more].map((f) => [f, fs.existsSync(path.join(top, f)) ? fs.readFileSync(path.join(top, f), 'utf8') : null])),
   status: git(top, 'status', '--porcelain'),
 });
 
@@ -82,4 +84,34 @@ test('when the owner\'s files cannot follow, main goes back and nothing of their
   assert.deepEqual(owner(w.top), before, 'the owner\'s files are as they were');
   assert.equal(error.status, 409, error.message);
   assert.match(error.message, /^main could not be moved in app: .*Nothing of yours was changed\. Commit or set aside your changes there/);
+});
+
+test('when git stops partway through writing the owner\'s files, the ones it wrote are put back and main stays', async (t) => {
+  // A required filter that fails (as Git LFS does when it cannot fetch a file) stops git after it removed and wrote
+  // the files before it; a file another program holds open on Windows stops it the same way.
+  const w = world(t, {
+    start: (top) => {
+      fs.writeFileSync(path.join(top, '.gitattributes'), 'zz.txt filter=broken\n');
+      fs.writeFileSync(path.join(top, 'gone.txt'), 'removed by the build\n');
+      fs.writeFileSync(path.join(top, 'zz.txt'), 'start\n');
+    },
+    build: (tree) => {
+      fs.rmSync(path.join(tree, 'gone.txt'));
+      fs.mkdirSync(path.join(tree, 'dir'));
+      fs.writeFileSync(path.join(tree, 'dir', 'new.txt'), 'new\n');
+      fs.writeFileSync(path.join(tree, 'zz.txt'), 'built\n');
+    },
+  });
+  git(w.top, 'config', 'filter.broken.clean', 'cat');
+  git(w.top, 'config', 'filter.broken.smudge', 'false');
+  git(w.top, 'config', 'filter.broken.required', 'true');
+  const more = ['gone.txt', 'zz.txt', 'dir/new.txt'];
+  const before = owner(w.top, more);
+
+  const error = await mergeSpace(w.project, w.projectDir, 'f-001').then(() => assert.fail('merged'), (e) => e);
+  assert.equal(git(w.top, 'rev-parse', 'main'), w.base, 'main was moved back');
+  assert.deepEqual(owner(w.top, more), before, 'the files git wrote are as they were');
+  assert.equal(fs.existsSync(path.join(w.top, 'dir')), false, 'the folder git made for the build is gone');
+  assert.equal(error.status, 409, error.message);
+  assert.match(error.message, /^main could not be moved in app: .*Nothing of yours was changed\./);
 });

@@ -449,7 +449,68 @@ function holderOf(top, branch) {
   return null;
 }
 
-const isAncestor = (top, a, b) => tryGit(top, 'merge-base', '--is-ancestor', a, b) !== null;
+/**
+ * A copy of every file the move from `onto` to `tip` changes in the work tree at `dir`, as it is now, so the ones git
+ * wrote before it stopped partway can be put back (PL-343). Git checks every file before it writes one, but a filter
+ * that fails (Git LFS that cannot fetch) or a file another program holds open stops it after it removed and wrote the
+ * files before. `putBack` returns the names it could not put back as they were; `drop` removes the copies.
+ */
+function keepFiles(dir, onto, tip) {
+  const names = git(dir, ['diff-tree', '-r', '-z', '--no-renames', '--name-only', onto, tip]).split('\0').filter(Boolean);
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'playout-merge-'));
+  const stat = (at) => { try { return fs.lstatSync(at); } catch { return null; } };
+  const was = new Map();
+  const made = new Set(); // folders git may make for a new file, which were not there
+  try {
+    names.forEach((name, i) => {
+      const at = path.join(dir, name);
+      const st = stat(at);
+      if (!st) {
+        was.set(name, { kind: 'none' });
+        for (let d = path.dirname(at); d !== dir && within(d, dir) && !stat(d); d = path.dirname(d)) made.add(d);
+      } else if (st.isSymbolicLink()) was.set(name, { kind: 'link', target: fs.readlinkSync(at) });
+      else if (st.isFile()) {
+        const copy = path.join(store, String(i));
+        fs.copyFileSync(at, copy);
+        was.set(name, { kind: 'file', copy });
+      } // a folder git leaves be unless only ignored files are in it, and is not put back
+    });
+  } catch (error) {
+    fs.rmSync(store, { recursive: true, force: true });
+    throw error;
+  }
+  const clear = (at) => { const st = stat(at); if (st?.isDirectory()) fs.rmdirSync(at); else if (st) fs.unlinkSync(at); };
+  const putBack = () => {
+    const left = [];
+    // What was not there goes first, so a file the build turned into a folder can come back.
+    for (const [name, w] of was) if (w.kind === 'none') try { clear(path.join(dir, name)); } catch { left.push(name); }
+    for (const d of [...made].sort((a, b) => b.length - a.length)) try { fs.rmdirSync(d); } catch { /* gone, or not empty */ }
+    for (const [name, w] of was) {
+      if (w.kind === 'none') continue;
+      const at = path.join(dir, name);
+      const st = stat(at);
+      try {
+        if (w.kind === 'file') {
+          if (st?.isFile() && fs.readFileSync(at).equals(fs.readFileSync(w.copy))) continue; // untouched
+          if (st) clear(at);
+          fs.mkdirSync(path.dirname(at), { recursive: true });
+          fs.copyFileSync(w.copy, at);
+        } else {
+          if (st?.isSymbolicLink() && fs.readlinkSync(at) === w.target) continue;
+          if (st) clear(at);
+          fs.mkdirSync(path.dirname(at), { recursive: true });
+          fs.symlinkSync(w.target, at);
+        }
+      } catch {
+        left.push(name);
+      }
+    }
+    return left;
+  };
+  return { putBack, drop: () => fs.rmSync(store, { recursive: true, force: true }) };
+}
+
+const isAncestor =(top, a, b) => tryGit(top, 'merge-base', '--is-ancestor', a, b) !== null;
 
 /**
  * Merges the feature's branch back, then removes its work trees and branch. The target is brought into the work
@@ -552,27 +613,43 @@ async function mergeParts(project, projectDir, featureId, seen, doing) {
       const unmoved = (error) => refused(`${p.target} could not be moved in ${named(p)}: ${/\.lock': File exists/.test(String(error.stderr))
         ? `${p.target} is busy, another Git process is using it there. Nothing of yours was changed. Try again once it is done, or merge with another harness.`
         : `${why(error)} Nothing of yours was changed. Commit or set aside your changes there, or merge with another harness.`}`);
-      // The branch moves first, and only then the files where it is checked out. Git's own fast-forward writes the
-      // files first, so a branch another git process holds left them changed while it stayed put (PL-343).
+      let kept = null;
       try {
-        git(p.top, ['update-ref', '-m', `Playout: merged ${space.branch}`, ref, tip, onto]);
+        if (holder) kept = keepFiles(holder, onto, tip);
       } catch (error) {
-        throw unmoved(error);
+        throw unmoved(error); // a file Playout cannot read now, git could not replace either
       }
-      if (holder) {
-        tryGit(holder, 'update-index', '-q', '--refresh'); // file times only, as git status does
+      try {
+        // The branch moves first, and only then the files where it is checked out. Git's own fast-forward writes the
+        // files first, so a branch another git process holds left them changed while it stayed put (PL-343).
         try {
-          // The two-tree merge git's fast-forward makes: the person's uncommitted changes stay as they are, and one in
-          // the way refuses before any file is written. Nothing is set aside, so nothing comes back with conflicts.
-          git(holder, ['read-tree', '-m', '-u', onto, tip]);
+          git(p.top, ['update-ref', '-m', `Playout: merged ${space.branch}`, ref, tip, onto]);
         } catch (error) {
-          // The files stayed, so the branch goes back: both are as they were.
-          if (tryGit(p.top, 'update-ref', '-m', 'Playout: merge undone', ref, onto, tip) === null) {
-            throw refused(`${p.target} moved in ${named(p)}, but the files there could not follow and it could not be moved back: ${why(error)} Your uncommitted changes are as they were. Bring the files up to ${p.target} with another harness.`);
-          }
           throw unmoved(error);
         }
-        tryGit(holder, 'hook', 'run', '--ignore-missing', 'post-merge', '--', '0'); // as git merge runs it
+        if (holder) {
+          tryGit(holder, 'update-index', '-q', '--refresh'); // file times only, as git status does
+          try {
+            // The two-tree merge git's fast-forward makes: the person's uncommitted changes stay as they are, and one
+            // in the way refuses before any file is written. Nothing is set aside, so nothing comes back with conflicts.
+            git(holder, ['read-tree', '-m', '-u', onto, tip]);
+          } catch (error) {
+            // Git checks every file before it writes one, but can still stop partway: the files it wrote are put back
+            // from Playout's copies, and the branch goes back, so both are as they were.
+            const left = kept.putBack();
+            const back = tryGit(p.top, 'update-ref', '-m', 'Playout: merge undone', ref, onto, tip) !== null;
+            const files = left.length > 3 ? `${left.slice(0, 3).join(', ')} and ${left.length - 3} more` : left.join(', ');
+            const changed = left.length ? ` Git changed ${files} there and Playout could not put ${left.length > 1 ? 'them' : 'it'} back as ${left.length > 1 ? 'they were' : 'it was'}; your other files are as they were.` : '';
+            if (!back) {
+              throw refused(`${p.target} moved in ${named(p)}, but the files there could not follow and it could not be moved back: ${why(error)}${changed || ' Your uncommitted changes are as they were.'} Bring the files up to ${p.target} with another harness.`);
+            }
+            if (left.length) throw refused(`${p.target} could not be moved in ${named(p)}: ${why(error)} It stayed where it was.${changed} Look at ${left.length > 1 ? 'them' : 'it'} before you commit, or merge with another harness.`);
+            throw unmoved(error);
+          }
+          tryGit(holder, 'hook', 'run', '--ignore-missing', 'post-merge', '--', '0'); // as git merge runs it
+        }
+      } finally {
+        kept?.drop();
       }
       // Recorded at once: should a later part fail, the record and a retry know this one is in (PL-095).
       record(p).merged = { target: p.target, sha: tip };
