@@ -19,7 +19,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-343](work/PL-343/) | A fast-forward in the owner's folder can change files while the branch stays put | Serious bugs | Bug | Queued |
 | [PL-385](work/PL-385/) | A question file can stay marked as Playout's view after its link is gone | Serious bugs | Bug | Queued |
 | [PL-418](work/PL-418/) | Playout's own status edits to BACKLOG.md make the merge refuse a branch that also edits it | Serious bugs | Bug | Queued |
 | [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
@@ -114,6 +113,7 @@ Open work on the Playout web app.
 | [PL-052](work/PL-052/) | Decide on a phone | UI/UX | UI refactor | Queued |
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
 | [PL-566](work/PL-566/) | The search tool tells the agent the Tavily key is in the "system keychain" on every platform, and nothing says how to save it | UI/UX | Bug | Queued |
+| [PL-578](work/PL-578/) | A merge refusal shows git's raw "not uptodate" text and advises setting changes aside when that does not help | UI/UX | Bug | Queued |
 | [PL-532](work/PL-532/) | playout run --auto stops for good when a fact can only be answered by engineering | Moderate bugs | Bug | Queued |
 | [PL-533](work/PL-533/) | Scope's slice size and the Backlog step's total for the same slice disagree about threefold with nothing explaining it | Moderate bugs | Bug | Queued |
 | [PL-534](work/PL-534/) | A crash between the BACKLOG.md write and the proposal's "written" mark lets a retry write the items again | Moderate bugs | Bug | Queued |
@@ -224,6 +224,8 @@ Open work on the Playout web app.
 | [PL-560](work/PL-560/) | On Linux, findBrowser() finds no browser unless PLAYOUT_CHROME is set | Moderate bugs | Bug | Queued |
 | [PL-567](work/PL-567/) | Claude Code web research is told to use Brave or Firecrawl if their key is set where it runs, but it has no shell to read a key | Moderate bugs | Bug | Queued |
 | [PL-568](work/PL-568/) | The research prompt says Tavily is connected even when its server rejects the key or cannot be reached | Moderate bugs | Bug | Queued |
+| [PL-579](work/PL-579/) | A merge back silently replaces an ignored file of the owner's at a path the build adds | Moderate bugs | Bug | Queued |
+| [PL-580](work/PL-580/) | When main moved but the files could not follow and main could not be moved back, a retry does not bring the files up | Moderate bugs | Bug | Queued |
 | [PL-548](work/PL-548/) | A concept assumption that affects the whole product reaches the items | Enhancements | Enhancement | Queued |
 | [PL-549](work/PL-549/) | A held item's decision file offers the real alternatives instead of a generic Another answer | Enhancements | Enhancement | Queued |
 | [PL-527](work/PL-527/) | The server sends the list of stages each job ran, and the page uses it | Enhancements | Enhancement | Queued |
@@ -243,6 +245,7 @@ Open work on the Playout web app.
 | [PL-563](work/PL-563/) | The repository has SECURITY.md and CONTRIBUTING.md | Enhancements | Enhancement | Queued |
 | [PL-569](work/PL-569/) | Each autopilot tool shows its last result | Enhancements | Enhancement | Queued |
 | [PL-570](work/PL-570/) | A git skill is pinned to a commit and shows its license and scripts before it is turned on | Enhancements | Enhancement | Queued |
+| [PL-581](work/PL-581/) | The merge back copies only what it needs before moving main, so large builds do not double disk use | Enhancements | Enhancement | Queued |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | New features | Enhancement | In progress |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | New features | Enhancement | Queued |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | New features | Enhancement | Queued |
@@ -406,3 +409,8 @@ Open work on the Playout web app.
 | [PL-575](work/PL-575/) | A saved Tavily key with a space in it fails the whole research step | Minor bugs | Bug | Queued |
 | [PL-576](work/PL-576/) | A research run's error output drops lines with "Bearer " but keeps a bare Tavily key | Minor bugs | Bug | Queued |
 | [PL-577](work/PL-577/) | Reading a saved key on Windows can delay a research run's first step by up to 8 seconds | Minor bugs | Bug | Queued |
+| [PL-582](work/PL-582/) | Two merge tests in test/http/work-trees.test.js fail on a machine with global core.autocrlf on | Minor bugs | Bug | Queued |
+| [PL-583](work/PL-583/) | A held index.lock in the owner's folder is reported as "main is busy" | Minor bugs | Bug | Queued |
+| [PL-584](work/PL-584/) | A repository using git's reftable storage gets git's raw text instead of "main is busy" | Minor bugs | Bug | Queued |
+| [PL-585](work/PL-585/) | On git older than 2.36 the owner's post-merge hook is silently skipped | Minor bugs | Bug | Queued |
+| [PL-586](work/PL-586/) | A commit made in the owner's folder in the moment between moving main and writing its files records the build reversed | Minor bugs | Bug | Queued |
