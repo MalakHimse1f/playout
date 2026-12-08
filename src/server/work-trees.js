@@ -548,12 +548,31 @@ async function mergeParts(project, projectDir, featureId, seen, doing) {
       // The target only moves forward: every commit it had is in what it moves to.
       if (!isAncestor(p.tree, onto, tip)) throw refused(`${p.target} would lose commits in ${named(p)}. Nothing was merged there.`);
       const holder = holderOf(p.top, p.target);
+      const ref = `refs/heads/${p.target}`;
+      const unmoved = (error) => refused(`${p.target} could not be moved in ${named(p)}: ${/\.lock': File exists/.test(String(error.stderr))
+        ? `${p.target} is busy, another Git process is using it there. Nothing of yours was changed. Try again once it is done, or merge with another harness.`
+        : `${why(error)} Nothing of yours was changed. Commit or set aside your changes there, or merge with another harness.`}`);
+      // The branch moves first, and only then the files where it is checked out. Git's own fast-forward writes the
+      // files first, so a branch another git process holds left them changed while it stayed put (PL-343).
       try {
-        // No autostash: git must refuse rather than set the person's changes aside and put them back with conflicts.
-        if (holder) git(holder, ['-c', 'merge.autoStash=false', 'merge', '-q', '--ff-only', '--no-autostash', tip]);
-        else git(p.top, ['update-ref', `refs/heads/${p.target}`, tip, onto]);
+        git(p.top, ['update-ref', '-m', `Playout: merged ${space.branch}`, ref, tip, onto]);
       } catch (error) {
-        throw refused(`${p.target} could not be moved in ${named(p)}: ${why(error)} Nothing of yours was changed. Commit or set aside your changes there, or merge with another harness.`);
+        throw unmoved(error);
+      }
+      if (holder) {
+        tryGit(holder, 'update-index', '-q', '--refresh'); // file times only, as git status does
+        try {
+          // The two-tree merge git's fast-forward makes: the person's uncommitted changes stay as they are, and one in
+          // the way refuses before any file is written. Nothing is set aside, so nothing comes back with conflicts.
+          git(holder, ['read-tree', '-m', '-u', onto, tip]);
+        } catch (error) {
+          // The files stayed, so the branch goes back: both are as they were.
+          if (tryGit(p.top, 'update-ref', '-m', 'Playout: merge undone', ref, onto, tip) === null) {
+            throw refused(`${p.target} moved in ${named(p)}, but the files there could not follow and it could not be moved back: ${why(error)} Your uncommitted changes are as they were. Bring the files up to ${p.target} with another harness.`);
+          }
+          throw unmoved(error);
+        }
+        tryGit(holder, 'hook', 'run', '--ignore-missing', 'post-merge', '--', '0'); // as git merge runs it
       }
       // Recorded at once: should a later part fail, the record and a retry know this one is in (PL-095).
       record(p).merged = { target: p.target, sha: tip };
