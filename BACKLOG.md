@@ -19,7 +19,7 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-439](work/PL-439/) | Only existing-screen claims are checked against the file they cite | Serious bugs | Bug | Queued |
+| [PL-601](work/PL-601/) | Facts-stage answers cite files but are not checked against them | Serious bugs | Bug | Queued |
 | [PL-529](work/PL-529/) | The Backlog step starts an agent proposal that costs tokens as soon as it opens, with no Propose items press | UI/UX | Bug | Queued |
 | [PL-530](work/PL-530/) | When the project counts agent time, the Backlog step's schedule strip labels minutes as days | UI/UX | Bug | Queued |
 | [PL-531](work/PL-531/) | At 360 px the Updated pill covers the page heading | UI/UX | Bug | Queued |
@@ -112,6 +112,7 @@ Open work on the Playout web app.
 | [PL-053](work/PL-053/) | Layout on a phone | UI/UX | UI refactor | Queued |
 | [PL-566](work/PL-566/) | The search tool tells the agent the Tavily key is in the "system keychain" on every platform, and nothing says how to save it | UI/UX | Bug | Queued |
 | [PL-578](work/PL-578/) | A merge refusal shows git's raw "not uptodate" text and advises setting changes aside when that does not help | UI/UX | Bug | Queued |
+| [PL-602](work/PL-602/) | The written spec calls demoted conventions and settled rules general practice and does not show why | UI/UX | Bug | Queued |
 | [PL-532](work/PL-532/) | playout run --auto stops for good when a fact can only be answered by engineering | Moderate bugs | Bug | Queued |
 | [PL-533](work/PL-533/) | Scope's slice size and the Backlog step's total for the same slice disagree about threefold with nothing explaining it | Moderate bugs | Bug | Queued |
 | [PL-534](work/PL-534/) | A crash between the BACKLOG.md write and the proposal's "written" mark lets a retry write the items again | Moderate bugs | Bug | Queued |
@@ -229,6 +230,9 @@ Open work on the Playout web app.
 | [PL-592](work/PL-592/) | Merging a feature branch that edits BACKLOG.md is still refused because of the phone builds' uncommitted statuses | Moderate bugs | Bug | Queued |
 | [PL-593](work/PL-593/) | A status set on the desktop Backlog page, left uncommitted, still blocks merging a branch that edits BACKLOG.md | Moderate bugs | Bug | Queued |
 | [PL-594](work/PL-594/) | If Playout stops between setting aside its backlog statuses and putting them back, they are lost | Moderate bugs | Bug | Queued |
+| [PL-603](work/PL-603/) | A stated rule demoted by the evidence check disappears from every work order's Project rules | Moderate bugs | Bug | Queued |
+| [PL-604](work/PL-604/) | The cited-claim check needs every exact word, so true claims backed by code or paraphrased are demoted | Moderate bugs | Bug | Queued |
+| [PL-605](work/PL-605/) | Pinned profile lines are never checked against the file they cite | Moderate bugs | Bug | Queued |
 | [PL-548](work/PL-548/) | A concept assumption that affects the whole product reaches the items | Enhancements | Enhancement | Queued |
 | [PL-549](work/PL-549/) | A held item's decision file offers the real alternatives instead of a generic Another answer | Enhancements | Enhancement | Queued |
 | [PL-527](work/PL-527/) | The server sends the list of stages each job ran, and the page uses it | Enhancements | Enhancement | Queued |
@@ -250,6 +254,7 @@ Open work on the Playout web app.
 | [PL-570](work/PL-570/) | A git skill is pinned to a commit and shows its license and scripts before it is turned on | Enhancements | Enhancement | Queued |
 | [PL-581](work/PL-581/) | The merge back copies only what it needs before moving main, so large builds do not double disk use | Enhancements | Enhancement | Queued |
 | [PL-589](work/PL-589/) | Saves made as transactions also give back question files whose link they drop | Enhancements | Enhancement | Queued |
+| [PL-606](work/PL-606/) | The evidence check also reads refs with two files, a path followed by words, or a file with no extension | Enhancements | Enhancement | Queued |
 | [PL-049](work/PL-049/) | Agree one repository format shared with ShapeShiftr2 | New features | Enhancement | In progress |
 | [PL-213](work/PL-213/) | Connect Mobbin from inside Playout | New features | Enhancement | Queued |
 | [PL-199](work/PL-199/) | Turn an accepted refactor into backlog items | New features | Enhancement | Queued |
@@ -426,3 +431,6 @@ Open work on the Playout web app.
 | [PL-598](work/PL-598/) | Putting set-aside statuses back into BACKLOG.md is not atomic | Minor bugs | Bug | Queued |
 | [PL-599](work/PL-599/) | A status the owner set by hand to the same value a build wrote is dropped without a word when the branch changes that cell | Minor bugs | Bug | Queued |
 | [PL-600](work/PL-600/) | The project write lock can go stale during a slow checkout under it | Minor bugs | Bug | Queued |
+| [PL-607](work/PL-607/) | The shared stage-test fixture's stack line is itself unsupported by its PROJECT.md | Minor bugs | Bug | Queued |
+| [PL-608](work/PL-608/) | A web ref without https:// is read as a file and demotes its line | Minor bugs | Bug | Queued |
+| [PL-609](work/PL-609/) | On a case-sensitive file system a ref whose case differs from the file name demotes its line | Minor bugs | Bug | Queued |
