@@ -19,6 +19,13 @@ const rules = fs.existsSync('CLAUDE.md') ? fs.readFileSync('CLAUDE.md', 'utf8').
 say(`Read the rules: ${rules}`);
 say(`Allowed: ${process.argv.filter((a) => a.startsWith('Bash(')).join(' ')}`);
 fs.writeFileSync(`${id}.txt`, `${id} built by the stand-in\n`);
+// An item that "files an item" makes the build edit BACKLOG.md too: a new row after the table's last (PL-418).
+if (/\bfiles an item\b/.test(prompt)) {
+  const lines = fs.readFileSync('BACKLOG.md', 'utf8').split('\n');
+  const last = lines.findLastIndex((l) => l.startsWith('| ['));
+  lines.splice(last + 1, 0, '| [SS-009](work/SS-009/) | Filed by the stand-in | Bug | Queued |');
+  fs.writeFileSync('BACKLOG.md', lines.join('\n'));
+}
 git('add', '-A');
 git('commit', '-m', `${id}: stand-in change`);
 say(`Committed ${id}.txt`);
