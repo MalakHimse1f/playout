@@ -169,17 +169,17 @@ export function decisionCanvas(env, decision, { canvas, height = 360, avail = 0,
     const isChosen = !draft && chosen === o.id;
     const btnLabel = ruled ? 'Ruled out' : isChosen ? 'Chosen' : mode.kind === 'propose' ? `Propose ${j + 1}` : mode.kind === 'locked' ? 'Locked' : `Choose ${j + 1}`;
     const foot = h('div.dc-opt-f',
-      draft ? h('button.btn.sm.dc-pick', { type: 'button', onclick: (e) => { e.stopPropagation(); env.openThread(thread.id); } }, 'Open version') : h('button.btn.sm.dc-pick', {
+      h('button.btn.sm.dc-pick', {
         type: 'button',
         disabled: Boolean(ruled) || mode.kind === 'locked' || !onPath,
         class: { pri: !ruled && !isChosen && env.ui.sel === key, on: isChosen },
-        onclick: (e) => { e.stopPropagation(); env.choose(decision.id, o.id); },
+        onclick: (e) => { e.stopPropagation(); env.choose(decision.id, key); },
       }, isChosen ? icon('ok') : null, btnLabel, !ruled && !isChosen && mode.kind !== 'locked' ? h('kbd', 'Enter') : null),
       // A note goes with a choice: offered on the card, it opens the option's note field, in view and focused. A note
       // begun and not sent yet (kept over a reload too) says so here.
       !draft && !ruled && onPath && mode.kind === 'choose' ? h('button.btn.sm.dc-note-go', { type: 'button', title: 'Add a note that goes with this choice', attrs: { 'aria-label': `${noteDraft(key) ? 'Your unsent note on' : 'Add a note to'} ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.openNote(key); } },
         noteDraft(key) ? 'Note draft' : 'Note') : null,
-      draft ? null : h('button.icon-btn.dc-cmt', { type: 'button', title: 'Comment on this option', attrs: { 'aria-label': `Comment on ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.commentOn({ kind: 'option', ref: `${decision.id}/${o.id}` }, `${decision.title}: ${o.name}`); } }, icon('plus')));
+      draft ? h('button.btn.sm.quiet.dc-open-v', { type: 'button', onclick: (e) => { e.stopPropagation(); env.openThread(thread.id); } }, 'Open version') : h('button.icon-btn.dc-cmt', { type: 'button', title: 'Comment on this option', attrs: { 'aria-label': `Comment on ${o.name}` }, onclick: (e) => { e.stopPropagation(); env.commentOn({ kind: 'option', ref: `${decision.id}/${o.id}` }, `${decision.title}: ${o.name}`); } }, icon('plus')));
 
     const card = h('article.dc-opt', {
       data: { o: key, i: j, draft: draft ? '' : null },

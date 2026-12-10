@@ -14,3 +14,46 @@ export function settledDraft(record, decisionId, optionId) {
   }
   return null;
 }
+
+const BACKERS = ['product', 'engineering'];
+
+/**
+ * Picks a version on a comment from this seat. For product and engineering, picking is backing it: one press, no
+ * reason asked. Once both seats back it, it is settled, so it is the choice. Other seats only propose. Resolves to
+ * { record, backed, settled }, or null when an operation was refused (applyOp has said why).
+ */
+export async function pickVersion(actions, { record, seat }, commentId, versionId) {
+  let rec = record();
+  if (!BACKERS.includes(seat)) return { record: rec, backed: false, settled: false };
+  if (rec.comments.find((c) => c.id === commentId)?.backing[seat] !== versionId) {
+    rec = await actions.applyOp('back', commentId, versionId);
+    if (!rec) return null;
+  }
+  const thread = rec.comments.find((c) => c.id === commentId);
+  if (thread?.state !== 'open' || !BACKERS.every((k) => thread.backing[k] === versionId)) return { record: rec, backed: true, settled: false };
+  const settled = await actions.applyOp('settle', commentId);
+  return { record: settled ?? rec, backed: true, settled: Boolean(settled) };
+}
+
+/**
+ * Picks an option of a decision that only a version can change: it goes in as a version on the decision's open
+ * comment (`openId`; one is opened, naming the pick, when there is none) and is picked there. Nothing asks why.
+ * Resolves to { commentId, record, backed, settled }, or null when an operation was refused.
+ */
+export async function proposePick(actions, { record, seat }, decision, option, openId) {
+  let commentId = openId;
+  if (!commentId) {
+    const rec = await actions.applyOp('comment', { on: { kind: 'decision', ref: decision.id }, kind: 'requirement', text: `Choose “${option.name}” for “${decision.title}”.` });
+    commentId = rec?.comments.at(-1)?.id;
+    if (!commentId) return null;
+  }
+  const thread = record().comments.find((c) => c.id === commentId);
+  let versionId = thread?.versions.find((v) => v.kind === 'other-option' && v.pick === option.id)?.id;
+  if (!versionId) {
+    const rec = await actions.applyOp('addVersion', commentId, { name: option.name, kind: 'other-option', pick: option.id, decision: decision.id, why: `Picked from the ${seat} seat.` });
+    versionId = rec?.comments.find((c) => c.id === commentId)?.versions.at(-1)?.id;
+    if (!versionId) return null;
+  }
+  const picked = await pickVersion(actions, { record, seat }, commentId, versionId);
+  return picked && { commentId, ...picked };
+}

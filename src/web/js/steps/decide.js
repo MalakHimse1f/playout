@@ -16,6 +16,7 @@ import { allowanceFrom } from '../settings/rules.js';
 import { openDetail } from '../scope/words.js';
 import { effectLine, long, range, short, STATE_NAME, HOW_NAME, todaySection } from '../decide/words.js';
 import { askDraft, badge, compose, draftingOn, openOnes, stateWord, subjectLine, threadSections, threadsOfDecision, threadsOn } from '../decide/threads.js';
+import { draftOptions, pickVersion, proposePick } from '../decide/versions.js';
 import { changed, dropDraft, keepDraft, readDraft, settleDraft } from '../decide/own.js';
 import { cardBadge, createPins } from '../comments/pins.js';
 import { decideDrawings } from '../comments/steps.js';
@@ -652,13 +653,17 @@ export default {
       ];
     }
 
-    function draftInspector(d, { option, thread, version }) {
+    function draftInspector(d, { key, option, thread, version }) {
       const cost = safe(() => R.optionView(record(), d, option).cost, option.cost);
+      const how = chooseMode(env, d);
+      const j = current?.entries.findIndex((entry) => entry.key === key) ?? -1;
       return [h('div.sec',
         h('div.sec-k', h('span', `Drafted by ${version.author === 'agent' ? 'an agent' : version.author}`), h('button.lk', { type: 'button', onclick: clearSelection }, 'Back')),
         h('h3', option.name), h('pre.gkb.dc-gwt', h('b', 'Then '), option.then), h('p', option.tradeoff),
         h('p', h('b', long(cost.n, settings().unit ?? 'days')), ' for this option.'), version.why ? h('p', version.why) : null),
-      h('div.sec-act', h('button.btn.pri.wide', { type: 'button', onclick: () => openThread(thread.id) }, 'Open version', h('kbd', 'Enter')))];
+      h('div.sec-act',
+        h('button.btn.pri.wide', { type: 'button', disabled: how.kind === 'locked', onclick: () => choose(d.id, key) }, `${how.kind === 'propose' ? 'Propose' : 'Choose'} option ${j + 1}`, h('kbd', 'Enter')),
+        h('button.lk', { type: 'button', onclick: () => openThread(thread.id) }, 'Open version'))];
     }
 
     function optionInspector(d, o) {
@@ -994,8 +999,7 @@ export default {
     }
     function commitOption(key) {
       const entry = current?.entries.find((item) => item.key === key);
-      if (entry?.thread) openThread(entry.thread.id);
-      else if (entry?.own && (ownOpen(ui.decisionId) || !entry.option)) editOwn(ui.decisionId);
+      if (entry?.own && (ownOpen(ui.decisionId) || !entry.option)) editOwn(ui.decisionId);
       else if (entry) choose(ui.decisionId, entry.key);
     }
     function applySel() {
@@ -1016,10 +1020,11 @@ export default {
     async function choose(did, oid, { seen: knowing, noteWas: knowingNote } = {}) {
       if (settling) { skipPlayback(); return; }
       const d = decisionById(did);
-      const o = d?.options.find((x) => x.id === oid);
+      const drafted = d ? draftOptions(record(), d).find((x) => x.key === oid) : null;
+      const o = drafted?.option ?? d?.options.find((x) => x.id === oid);
       if (!d || !o || !view().path.some((item) => item.id === did)) return;
-      const ov = view().options.get(did)?.find((x) => x.option.id === oid);
-      const engExclusion = E.optionExcludedByEngineering(record(), did, oid);
+      const ov = drafted ? safe(() => R.optionView(record(), d, o), {}) : view().options.get(did)?.find((x) => x.option.id === oid);
+      const engExclusion = E.optionExcludedByEngineering(record(), did, o.id);
       const ruledOut = ov?.ruledOut || (engExclusion ? `Excluded by engineering decision (${engExclusion.ref.link}): ${engExclusion.why}` : null);
       const card = current?.cards.find((c) => c.dataset.o === oid);
       if (ruledOut) {
@@ -1029,6 +1034,7 @@ export default {
       }
       const m = chooseMode(env, d);
       if (m.kind === 'locked') { toast(m.why, { quiet: true }); return; }
+      if (drafted) { current?.player.play(oid); await pickDraft(drafted); return; }
       if (m.kind === 'propose') { current?.player.play(oid); await propose(d, o); return; }
       if (!(await confirmLinked(d))) return;
       const before = record();
@@ -1095,18 +1101,31 @@ export default {
       } else paint();
     }
 
+    /** A pick that only a version can make: it goes in as a version and this seat backs it. Nothing asks why. */
     async function propose(d, o) {
-      const rec = record();
-      const open = threadsOfDecision(rec, d.id).find((c) => c.state === 'open');
-      let cid = open?.id;
-      if (!cid) {
-        cid = await compose(actions, { on: { kind: 'decision', ref: d.id }, about: `Propose “${o.name}” for “${d.title}”. Say why. The pick goes in as a version for both seats to back.`, kind: 'requirement', placeholder: 'Why this option?' });
-        if (!cid) return;
-      }
-      const thread = record().comments.find((c) => c.id === cid);
-      if (thread?.versions.some((v) => v.kind === 'other-option' && v.pick === o.id)) { openThread(cid); toast('That option is already proposed on this comment.', { quiet: true }); return; }
-      const ok = await actions.applyOp('addVersion', cid, { name: o.name, kind: 'other-option', pick: o.id, decision: d.id, why: `Proposed from the ${seatName(seat()).toLowerCase()} seat.` });
-      if (ok) { openThread(cid); toast('Proposed as a version. It becomes the choice when both seats back it.'); }
+      const open = threadsOfDecision(record(), d.id).find((c) => c.state === 'open');
+      const picked = await proposePick(actions, { record, seat: seat() }, d, o, open?.id);
+      if (picked) pickedToast(picked, o.name, o.id);
+    }
+
+    /** An agent's draft, the answer in own words built out among them, is picked like any option. */
+    async function pickDraft(drafted) {
+      const picked = await pickVersion(actions, { record, seat: seat() }, drafted.thread.id, drafted.version.id);
+      if (picked) pickedToast({ ...picked, commentId: drafted.thread.id }, drafted.option.name, drafted.key);
+    }
+
+    function pickedToast({ commentId, settled, backed }, name, key) {
+      if (disposed) return;
+      if (!settled) openThread(commentId);
+      // The repaint the pick brings replaces the button that was pressed: focus goes back to the picked card.
+      requestAnimationFrame(() => {
+        const lost = !document.activeElement || document.activeElement === document.body;
+        if (!disposed && lost) current?.cards.find((c) => c.dataset.o === key)?.focus({ preventScroll: true });
+      });
+      const other = seat() === 'product' ? 'engineering' : 'product';
+      toast(settled ? `“${name}” is the choice. Both seats back it.`
+        : backed ? `You back “${name}”. It becomes the choice when ${other} backs it too.`
+        : `“${name}” is proposed as a version. It becomes the choice when both seats back it.`);
     }
 
     // ---------- the answer in own words ----------
