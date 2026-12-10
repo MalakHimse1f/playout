@@ -19,7 +19,6 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
-| [PL-612](work/PL-612/) | Alone in the engineering seat, a person’s Decide picks can never become the choice | Serious bugs | Bug | Queued |
 | [PL-529](work/PL-529/) | The Backlog step starts an agent proposal that costs tokens as soon as it opens, with no Propose items press | UI/UX | Bug | Queued |
 | [PL-530](work/PL-530/) | When the project counts agent time, the Backlog step's schedule strip labels minutes as days | UI/UX | Bug | Queued |
 | [PL-531](work/PL-531/) | At 360 px the Updated pill covers the page heading | UI/UX | Bug | Queued |
@@ -114,6 +113,7 @@ Open work on the Playout web app.
 | [PL-578](work/PL-578/) | A merge refusal shows git's raw "not uptodate" text and advises setting changes aside when that does not help | UI/UX | Bug | Queued |
 | [PL-602](work/PL-602/) | The written spec calls demoted conventions and settled rules general practice and does not show why | UI/UX | Bug | Queued |
 | [PL-610](work/PL-610/) | A Facts answer its cited file does not support says "Nothing in the project says so" beside that file and never shows why | UI/UX | Bug | Queued |
+| [PL-613](work/PL-613/) | In the Owner seat, comment threads still say a comment closes once both seats back it | UI/UX | Bug | Queued |
 | [PL-532](work/PL-532/) | playout run --auto stops for good when a fact can only be answered by engineering | Moderate bugs | Bug | Queued |
 | [PL-533](work/PL-533/) | Scope's slice size and the Backlog step's total for the same slice disagree about threefold with nothing explaining it | Moderate bugs | Bug | Queued |
 | [PL-534](work/PL-534/) | A crash between the BACKLOG.md write and the proposal's "written" mark lets a retry write the items again | Moderate bugs | Bug | Queued |
@@ -234,6 +234,7 @@ Open work on the Playout web app.
 | [PL-603](work/PL-603/) | A stated rule demoted by the evidence check disappears from every work order's Project rules | Moderate bugs | Bug | Queued |
 | [PL-604](work/PL-604/) | The cited-claim check needs every exact word, so true claims backed by code or paraphrased are demoted | Moderate bugs | Bug | Queued |
 | [PL-605](work/PL-605/) | Pinned profile lines are never checked against the file they cite | Moderate bugs | Bug | Queued |
+| [PL-614](work/PL-614/) | The Owner's backing and departure approvals overwrite a teammate's, and custom backing roles can still show as missing after the Owner settles | Moderate bugs | Bug | Queued |
 | [PL-548](work/PL-548/) | A concept assumption that affects the whole product reaches the items | Enhancements | Enhancement | Queued |
 | [PL-549](work/PL-549/) | A held item's decision file offers the real alternatives instead of a generic Another answer | Enhancements | Enhancement | Queued |
 | [PL-527](work/PL-527/) | The server sends the list of stages each job ran, and the page uses it | Enhancements | Enhancement | Queued |
@@ -436,3 +437,7 @@ Open work on the Playout web app.
 | [PL-608](work/PL-608/) | A web ref without https:// is read as a file and demotes its line | Minor bugs | Bug | Queued |
 | [PL-609](work/PL-609/) | On a case-sensitive file system a ref whose case differs from the file name demotes its line | Minor bugs | Bug | Queued |
 | [PL-611](work/PL-611/) | Accepting a demoted fact's assumption as the default is lost once an agent or the stand-in answers it | Minor bugs | Bug | Queued |
+| [PL-615](work/PL-615/) | Scope's suggested cut skips decisions the Owner settled, so it can tell the Owner no cut is enough | Minor bugs | Bug | Queued |
+| [PL-616](work/PL-616/) | In the Owner seat, "Choose this" on a thread leaves a double backing when the settle is refused, and stays pressable while it is sent | Minor bugs | Bug | Queued |
+| [PL-617](work/PL-617/) | The Owner seat passes checks meant only for agents | Minor bugs | Bug | Queued |
+| [PL-618](work/PL-618/) | Applying a kit preset trusts approvals sent in the request, so one approval marked owner passes from any seat | Minor bugs | Bug | Queued |
