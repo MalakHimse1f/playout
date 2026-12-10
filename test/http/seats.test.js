@@ -157,3 +157,22 @@ test('a damaged file of seats does not stop the server', async (t) => {
   assert.deepEqual(await who(server, cookie), ['Pia', 'product']);
   assert.equal(seatsIn(home).owner[hashOf(cookie)].name, 'Pia');
 });
+
+test('the Owner seat is kept for the owner\'s browser, and a visitor\'s entry that names it is dropped on restart (PL-612)', async (t) => {
+  const home = useHome(t);
+  const first = await serve(t, { share: true });
+  const { cookie: mine } = await call(first, 'GET', '/api/me');
+  await call(first, 'POST', '/api/me', { cookie: mine, body: { name: 'Sole', seat: 'owner' } });
+  const visitor = await join(first, { name: 'Vera', seat: 'product' });
+  await first.close();
+  const seats = seatsIn(home);
+  seats.visitors[hashOf(visitor)].seat = 'owner';
+  fs.writeFileSync(path.join(home, 'seats.json'), JSON.stringify(seats));
+
+  const second = await serve(t, { share: true });
+  assert.deepEqual(await who(second, mine), ['Sole', 'owner']);
+  assert.deepEqual(seatsIn(home).visitors, {});
+  const back = await call(second, 'GET', `/api/me?key=${keyOf(second)}`, { remote, cookie: visitor });
+  assert.notEqual(back.json.seat, 'owner');
+  assert.equal(back.json.owner, false);
+});
