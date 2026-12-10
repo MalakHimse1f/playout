@@ -2,6 +2,7 @@
 // option and cost) and one per scenario by convention (those never move). Over the allowance, the smallest
 // cut that fits is proposed, never applied silently. Engineering corrects prices, signs off, grants exceptions.
 
+import { holds } from '../../../core/seats.js';
 import * as H from '/core/history.js';
 import * as R from '/core/record.js';
 import { formatMinutes, formatMinutesRange, formatOptionSize, formatTokenRange, isAgentTime } from '/core/sizing.js';
@@ -48,7 +49,7 @@ export default {
     const sn = () => R.sliceNumber(record() ?? {});
     const settings = () => S().project?.settings ?? {};
     const seat = () => S().me?.seat ?? 'lead';
-    const isEng = () => ['engineering', 'lead'].includes(seat());
+    const isEng = () => holds(seat(), ['engineering', 'lead']);
     const decisionById = (id) => view()?.decisions.find((d) => d.id === id) ?? null;
     const look = () => ({ decision: decisionById, unit: settings().unit ?? 'days', kits: S().kits, settled: (id) => (record()?.stage.decisions?.settled ?? []).find((l) => l.id === id) });
     const tctx = { ...ctx, repaint: () => paint() };
@@ -409,7 +410,7 @@ export default {
     // ---------- operations ----------
     function locked(d) {
       if (seat() === 'engineering') return 'Only product moves a card directly.';
-      const why = R.locked(record(), d.id);
+      const why = R.locked(record(), d.id, seat());
       return why ? `It cannot move directly: ${why}.` : null;
     }
 

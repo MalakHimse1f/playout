@@ -134,12 +134,19 @@ export function threadSections(ctx, comment, look, { onClose, onWithdraw = onClo
   const total = (r) => { try { return R.totals(r, settings); } catch { return null; } };
   const now = total(record);
   const backers = (outcome) => ['product', 'engineering'].filter((k) => comment.backing[k] === outcome).map((k) => `${comment.backedBy[k] ?? seatName(k)} (${seatName(k).toLowerCase()})`);
-  const backBtn = (outcome, label) => open ? h('button.btn.sm', {
-    type: 'button',
-    onclick: () => ctx.actions.applyOp('back', comment.id, outcome),
-    attrs: { 'aria-pressed': String(comment.backing[seat] === outcome) },
-    class: { on: comment.backing[seat] === outcome },
-  }, comment.backing[seat] === outcome ? 'You back this' : label) : null;
+  // The Owner backs for both seats and settles in the same press (PL-612): there is nobody to wait for.
+  const owner = seat === 'owner';
+  const ownerSettles = async (outcome) => {
+    if (await ctx.actions.applyOp('back', comment.id, outcome)) await ctx.actions.applyOp('settle', comment.id);
+  };
+  const backBtn = (outcome, label) => open ? (owner
+    ? h('button.btn.sm', { type: 'button', onclick: () => ownerSettles(outcome) }, outcome === 'keep' ? 'Keep it and settle' : 'Choose this')
+    : h('button.btn.sm', {
+      type: 'button',
+      onclick: () => ctx.actions.applyOp('back', comment.id, outcome),
+      attrs: { 'aria-pressed': String(comment.backing[seat] === outcome) },
+      class: { on: comment.backing[seat] === outcome },
+    }, comment.backing[seat] === outcome ? 'You back this' : label)) : null;
   const outcomeRow = (outcome, title, line, extra) => {
     const who = backers(outcome);
     return h(`div.dc-ver${comment.outcome === outcome ? '.won' : ''}`,
@@ -185,8 +192,10 @@ export function threadSections(ctx, comment, look, { onClose, onWithdraw = onClo
     h('ul.lr.dc-lanes', lane('product'), lane('engineering')),
     seat === 'lead' ? h('p.dc-note', 'Backing counts for one seat. Switch your seat to product or engineering to back an outcome.') : null,
     both ? h('button.btn.pri.wide', { type: 'button', onclick: () => ctx.actions.applyOp('settle', comment.id), style: { marginTop: '10px' } }, 'Settle it')
-      : h('p.dc-note', 'It settles once both seats back the same outcome.'))
-    : h('div.sec', { style: { '--d': 3 } }, h('h4', 'Settled'), h('p', `Both seats backed ${comment.outcome === 'keep' ? 'keeping it as it is' : `“${versionName(comment, comment.outcome)}”`}.`));
+      : h('p.dc-note', owner ? 'As owner you settle it alone: choose an outcome above.' : 'It settles once both seats back the same outcome.'))
+    : h('div.sec', { style: { '--d': 3 } }, h('h4', 'Settled'), h('p', comment.closed?.seat === 'owner'
+      ? `${comment.closed.by} settled it in the Owner seat${comment.outcome ? `: ${comment.outcome === 'keep' ? 'kept as it is' : `“${versionName(comment, comment.outcome)}”`}` : ', by choosing on the decision'}.`
+      : `Both seats backed ${comment.outcome === 'keep' ? 'keeping it as it is' : `“${versionName(comment, comment.outcome)}”`}.`));
 
   return [head, replies, ways, settle];
 }

@@ -3,6 +3,7 @@
 // feature operations (departures, slot answers, role backing, playbook pin),
 // settings validators (schema, guarantees, ownership), and mapped output export hook.
 
+import { holds } from '../core/seats.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -658,7 +659,7 @@ export function createPlaybookPackage() {
 
           const outcome = body.outcome === 'reject' ? 'reject' : 'approve';
           const seat = person.seat;
-          if (!['product', 'engineering', 'lead'].includes(seat)) {
+          if (!holds(seat, ['product', 'engineering', 'lead'])) {
             throw new helpers.HttpError(403, 'Pick product, engineering, or lead seat to review this proposal.');
           }
           const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) : '';

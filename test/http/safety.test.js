@@ -177,6 +177,7 @@ test('a visitor joins with the key, a name and a seat', async (t) => {
   assert.equal((await attempt({ key: `${key.slice(0, -1)}!`, name: 'V', seat: 'product' })).status, 401);
   assert.equal((await attempt({ key, name: '', seat: 'product' })).status, 400);
   assert.equal((await attempt({ key, name: 'V', seat: 'lead' })).status, 400);
+  assert.equal((await attempt({ key, name: 'V', seat: 'owner' })).status, 400, 'a shared link cannot take the Owner seat (PL-612)');
   const joined = await attempt({ key, name: 'Vera', seat: 'engineering' });
   assert.equal(joined.status, 200);
   assert.deepEqual([joined.json.name, joined.json.seat, joined.json.owner], ['Vera', 'engineering', false]);
@@ -185,6 +186,7 @@ test('a visitor joins with the key, a name and a seat', async (t) => {
   assert.equal((await call(server, 'GET', '/api/projects', { remote, cookie: joined.cookie })).status, 200);
   assert.doesNotMatch(JSON.stringify((await call(server, 'GET', '/api/me', { remote, cookie: joined.cookie })).json), new RegExp(key));
   assert.equal((await call(server, 'POST', '/api/me', { remote, cookie: joined.cookie, body: { name: 'Vera', seat: 'lead' } })).status, 400);
+  assert.equal((await call(server, 'POST', '/api/me', { remote, cookie: joined.cookie, body: { name: 'Vera', seat: 'owner' } })).status, 400);
 });
 
 test('a visitor reads, comments, backs, chooses, asks and drafts, in their seat', async (t) => {

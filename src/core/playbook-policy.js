@@ -4,6 +4,7 @@
 
 import * as R from './record.js';
 import { slotAnswerKey } from './record.js';
+import { OWNER, holds } from './seats.js';
 import { renderBacklog, renderSpec } from './render.js';
 
 export const PLAYBOOK_SCHEMA_VERSION = 1;
@@ -560,9 +561,9 @@ export function changedPlaybookParts(beforeSettings = {}, afterSettings = {}, te
  * Joint parts (steps, template, checklists) require BOTH product and engineering approvals from distinct human identities.
  */
 export function checkPartOwnership({ parts, person, approvals = [] }) {
-  if (!parts.length) return { ok: true, missing: [], reason: null };
-
+  // The Owner holds every part's seat, the joint ones included (PL-612): acting, or approving.
   const validApprovals = approvals.filter((a) => a && a.outcome === 'approve' && a.identity && a.seat);
+  if (!parts.length || person?.seat === OWNER || validApprovals.some((a) => a.seat === OWNER)) return { ok: true, missing: [], reason: null };
   const bySeat = new Map();
   for (const a of validApprovals) {
     if (!bySeat.has(a.seat)) bySeat.set(a.seat, a);
@@ -867,7 +868,7 @@ export function validateSlotAnswer(record, slot, scopeId, answer) {
 /** Sets a detail profile slot answer on a feature record. */
 export function setSlotAnswer(record, input, who, project = {}) {
   if (record.handoff) throw new R.Refused('Slot answers are locked once the slice is handed off.');
-  if (!['product', 'engineering', 'lead'].includes(who.seat)) {
+  if (!holds(who.seat, ['product', 'engineering', 'lead'])) {
     throw new R.Refused('Only product, engineering, or lead can answer a detail slot.');
   }
   const playbook = R.effectivePlaybook(record, project);
@@ -917,7 +918,7 @@ const GUARANTEED_RULES = {
 /** Requests a per-feature playbook departure. Rejects anything that weakens a fixed guarantee. */
 export function requestDeparture(record, input, who, project = {}) {
   if (record.handoff) throw new R.Refused('Departures cannot be requested after hand-off.');
-  if (!['product', 'engineering', 'lead'].includes(who.seat)) {
+  if (!holds(who.seat, ['product', 'engineering', 'lead'])) {
     throw new R.Refused('Only product, engineering, or lead can request a departure.');
   }
   const step = isNonEmpty(input?.step) ? input.step.trim() : undefined;
@@ -974,6 +975,23 @@ export function approveDeparture(record, departureId, decision = 'approved', who
   }
 
   const required = current.requiredRoles?.length ? current.requiredRoles : ['product', 'engineering'];
+  // The Owner approves, or rejects, for every required role at once (PL-612).
+  if (who.seat === OWNER) {
+    return runOp(record, who, 'approve-departure', { id: departureId, role: OWNER, decision }, (next) => {
+      const target = next.departures.find((d) => d.id === departureId);
+      const before = structuredClone(target);
+      if (decision === 'rejected') {
+        target.status = 'rejected';
+        target.rejected = { by: who.by, seat: who.seat, role: OWNER, at: who.at };
+        return before;
+      }
+      const approval = { by: who.by, seat: who.seat, ...(who.identity ? { identity: who.identity } : {}), at: who.at };
+      target.approvals = { ...(target.approvals ?? {}), ...Object.fromEntries(required.map((r) => [r, { ...approval, role: r }])) };
+      target.status = 'approved';
+      target.approved = { by: `${who.by} (owner)`, at: who.at };
+      return before;
+    });
+  }
   const role = required.includes(who.role) ? who.role
     : required.includes(who.seat) ? who.seat
     : assignedRoles.find((r) => required.includes(r)) ?? null;
@@ -1029,14 +1047,15 @@ export function backRole(record, commentId, role, outcome, who, project = {}, as
     throw new R.Refused(`Role "${role}" is not required on this thread. Required: ${required.join(', ')}.`);
   }
   const isCore = role === 'product' || role === 'engineering';
-  if (isCore && who.seat !== role) {
+  const owner = who.seat === OWNER; // holds every role, and is not waiting for anyone (PL-612)
+  if (isCore && !owner && who.seat !== role) {
     throw new R.Refused(`Switch to the ${role} seat to back as ${role}.`);
   }
-  if (!isCore && !assignedRoles.includes(role)) {
+  if (!isCore && !owner && !assignedRoles.includes(role)) {
     throw new R.Refused(`Only a person assigned the "${role}" backing role can back as ${role}.`);
   }
 
-  if (who.identity) {
+  if (who.identity && !owner) {
     for (const [seat, id] of Object.entries(target.backedIdentity ?? {})) {
       if (seat !== role && id === who.identity && target.backing?.[seat]) {
         throw new R.Refused(`You already backed this as ${seat}. Waiting for a second person to back ${role}.`);

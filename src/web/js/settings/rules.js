@@ -1,11 +1,12 @@
 // What holds for the allowance wherever it is read or changed. Nothing here touches the page.
 
+import { holds } from '../../../core/seats.js';
 import { formatMinutes, isAgentTime } from '/core/sizing.js';
 
 /** Whose the allowance is, as it reads in "allowance 10 days, …": 'the default', 'set by Lane', or ''. */
 export const allowanceFrom = (allowance) => (allowance?.default ? 'the default' : allowance?.by ? `set by ${allowance.by}` : '');
 
-export const canChangeAllowance = (me) => Boolean(me?.owner && ['engineering', 'lead'].includes(me.seat));
+export const canChangeAllowance = (me) => Boolean(me?.owner && holds(me.seat, ['engineering', 'lead']));
 
 /** Why the draft needs a new basis. The server refuses the same. */
 export function basisProblem(base, draft) {

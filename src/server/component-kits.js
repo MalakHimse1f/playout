@@ -1,3 +1,4 @@
+import { holds } from '../core/seats.js';
 import { components, kits as libraryKits } from '../core/library.js';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -36,7 +37,7 @@ const stable = (value) => Array.isArray(value) ? value.map(stable) : value !== n
   ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stable(value[key])])) : value;
 const hash = (value) => createHash('sha256').update(JSON.stringify(stable(value))).digest('hex');
 const fail = (status, message) => { throw new HttpError(status, message); };
-export const kitOwner = (person) => person?.role === 'owner' && ['engineering', 'lead'].includes(person.seat);
+export const kitOwner = (person) => person?.role === 'owner' && holds(person.seat, ['engineering', 'lead']);
 export const shippedKit = (id) => Object.hasOwn(libraryKits, id) || available(shipped).includes(id);
 
 export const libraryKitOptions = Object.entries(libraryKits).map(([id, kit]) => ({ id, name: kit.name }));
@@ -818,7 +819,7 @@ export function applyKitOverlay(project, kind, id, digest, person, { restore = f
     const { parts } = changedPlaybookParts(before, resolved);
     const ownership = checkPartOwnership({ parts, person, approvals });
     if (!ownership.ok) fail(403, ownership.reason || 'Additional part owner approval is required to apply this preset.');
-    if (!['engineering', 'lead'].includes(person.seat)) {
+    if (!holds(person.seat, ['engineering', 'lead'])) {
       fail(403, 'Only the local engineering or lead seat can change allowance terms through a preset.');
     }
     after.unit = resolved.unit;

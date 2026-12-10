@@ -37,8 +37,8 @@ test('a seat the owner chose in a browser survives a restart, and the file holds
 
   const second = await serve(t);
   assert.deepEqual(await who(second, one), ['Pia', 'product']);
-  assert.equal((await who(second, two))[1], 'lead');
-  assert.equal((await who(second, `playout_owner=${hashOf(one)}`))[1], 'lead', 'what the file holds takes no seat');
+  assert.equal((await who(second, two))[1], 'owner');
+  assert.equal((await who(second, `playout_owner=${hashOf(one)}`))[1], 'owner', 'what the file holds takes no seat');
 });
 
 test('a restart signs a visitor out, the new link gives their seat back, and neither key nor cookie is written', async (t) => {
@@ -118,7 +118,7 @@ test('a seat not seen for 30 days is forgotten, and one in use stays', async (t)
   const second = await serve(t, { share: true });
   assert.deepEqual(Object.keys(seatsIn(home).owner), [hashOf(owners[1])]);
   assert.deepEqual(Object.keys(seatsIn(home).visitors), [hashOf(visitors[1])]);
-  assert.equal((await who(second, owners[0]))[1], 'lead');
+  assert.equal((await who(second, owners[0]))[1], 'owner');
   assert.deepEqual(await who(second, owners[1]), ['New', 'product']);
   const withKey = (cookie) => call(second, 'GET', `/api/me?key=${keyOf(second)}`, { remote, cookie });
   assert.equal((await withKey(visitors[0])).json.name, null, 'a forgotten seat does not come back with the key');
@@ -156,4 +156,23 @@ test('a damaged file of seats does not stop the server', async (t) => {
   assert.equal((await call(server, 'POST', '/api/me', { cookie, body: { name: 'Pia', seat: 'product' } })).status, 200);
   assert.deepEqual(await who(server, cookie), ['Pia', 'product']);
   assert.equal(seatsIn(home).owner[hashOf(cookie)].name, 'Pia');
+});
+
+test('the Owner seat is kept for the owner\'s browser, and a visitor\'s entry that names it is dropped on restart (PL-612)', async (t) => {
+  const home = useHome(t);
+  const first = await serve(t, { share: true });
+  const { cookie: mine } = await call(first, 'GET', '/api/me');
+  await call(first, 'POST', '/api/me', { cookie: mine, body: { name: 'Sole', seat: 'owner' } });
+  const visitor = await join(first, { name: 'Vera', seat: 'product' });
+  await first.close();
+  const seats = seatsIn(home);
+  seats.visitors[hashOf(visitor)].seat = 'owner';
+  fs.writeFileSync(path.join(home, 'seats.json'), JSON.stringify(seats));
+
+  const second = await serve(t, { share: true });
+  assert.deepEqual(await who(second, mine), ['Sole', 'owner']);
+  assert.deepEqual(seatsIn(home).visitors, {});
+  const back = await call(second, 'GET', `/api/me?key=${keyOf(second)}`, { remote, cookie: visitor });
+  assert.notEqual(back.json.seat, 'owner');
+  assert.equal(back.json.owner, false);
 });

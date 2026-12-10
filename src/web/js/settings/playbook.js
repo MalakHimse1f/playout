@@ -1,6 +1,7 @@
 // The playbook (spec 8.5, design Section D): how this team gets to a decision, how it is written down,
 // how changes are tried on past slices, owned by part, backed by distinct people, and shared as portable bundles.
 
+import { holds } from '../../../core/seats.js';
 import * as R from '/core/record.js';
 import {
   BACKING_WHEN,
@@ -936,7 +937,7 @@ export function playbookSection(ctx) {
   function paintBackers() {
     const dis = ctx.readOnly();
     const me = ctx.me();
-    const isLead = !dis && me?.seat === 'lead';
+    const isLead = !dis && holds(me?.seat, ['lead']);
     const p = pb();
     const who = p.backers ?? ['product', 'engineering'];
     const rules = Array.isArray(p.backingRules) ? p.backingRules : [];
@@ -1116,11 +1117,13 @@ export function playbookSection(ctx) {
       h('div.sx-sub', 'Open playbook proposals'),
       open.map((prop) => {
         const approvers = (prop.approvals ?? []).filter((a) => a.outcome === 'approve');
-        const missing = prop.missingApprovals ?? [];
+        // The Owner holds every part's seat and applies alone (PL-612): nothing is missing and nobody is waited for.
+        const owner = me?.seat === 'owner';
+        const missing = owner ? [] : prop.missingApprovals ?? [];
         const canApprove = missing.some((item) => item.needs.includes(me?.seat));
         const needsSecond = missing.some((item) => item.needs.includes('second-person')
           || (item.needs.length === 1 && prop.parts?.some((part) => part.id === item.part && part.joint)));
-        const canApply = !ctx.readOnly() && prop.readyToApply;
+        const canApply = !ctx.readOnly() && (prop.readyToApply || owner);
         const shareUrl = me?.share?.url;
         return h('div.pb-prop', { data: { proposal: prop.id } },
           h('div.pb-prop-h',

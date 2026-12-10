@@ -1,6 +1,7 @@
 // Brief: the brief as written, its size, the project's footing once ground has run,
 // and the one action that starts the run (ground, research, facts). The stages draw themselves beside it.
 
+import { holds } from '../../../core/seats.js';
 import { conceptOf } from '/core/concept.js';
 import { featureTargets } from '/core/targets.js';
 import { discoveryBlock, discoveryControls, discoveryDescription, discoveryLabel } from '../discovery.js';
@@ -274,12 +275,12 @@ export default {
       by.textContent = [first?.by, first?.by ? seatName(first.seat).toLowerCase() : '', record.created ? relTime(record.created) : ''].filter(Boolean).join(', ');
       const picker = briefTargetPicker({ record, settings: s.project?.settings ?? {}, actions, seat: s.me?.seat });
       const concept = conceptOf(record);
-      clear(targetsSlot, picker, concept && s.me?.owner !== false && (!s.me?.seat || ['lead', 'product'].includes(s.me.seat)) ? h('div.acts.bf-concept-btn',
+      clear(targetsSlot, picker, concept && s.me?.owner !== false && (!s.me?.seat || holds(s.me.seat, ['lead', 'product'])) ? h('div.acts.bf-concept-btn',
         h('button.btn.sm', { type: 'button', onclick: editConcept }, 'Concept settings'),
         h('button.btn.sm', { type: 'button', onclick: startVariant }, 'Start a variant'),
         record.stage.decisions ? h('button.btn.sm', { type: 'button', disabled: s.job?.state === 'running', onclick: redrawDecisions }, 'Redraw decisions') : null) : null);
       const canEdit = s.me?.owner !== false && s.me?.seat !== 'leadership';
-      const product = concept && s.me?.owner !== false && (!s.me?.seat || ['lead', 'product'].includes(s.me.seat));
+      const product = concept && s.me?.owner !== false && (!s.me?.seat || holds(s.me.seat, ['lead', 'product']));
       modeSlot.hidden = !product;
       if (product) {
         clear(modeSlot, h('span.lbl', 'How should this run?'),

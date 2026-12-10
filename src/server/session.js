@@ -1,6 +1,7 @@
 // Who is asking: the owner at this machine, or a visitor on a shared server. The seats people chose are kept
 // in the home folder; the access key and who has only opened the link live in memory. A restart signs every
 // visitor out: the new link gives each their seat back.
+import { OWNER, holds } from '../core/seats.js';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,7 +70,7 @@ export function requireOwner(person, message = 'Only the person running Playout 
 
 /** Enforces seat membership inside package handlers. */
 export function requireSeat(person, seats, message) {
-  if (!seats.includes(person?.seat)) throw new HttpError(403, message ?? `Only ${seats.join(' or ')} can do that.`);
+  if (!holds(person?.seat, seats)) throw new HttpError(403, message ?? `Only ${seats.join(' or ')} can do that.`);
 }
 
 const FORBIDDEN_PATH_PARAMS = new Set(['path', 'file', 'filepath', 'dir', 'directory', 'root', 'fspath', 'folder']);
@@ -87,7 +88,8 @@ export function assertSafeReadQuery(query) {
   }
 }
 
-const OWNER_SEATS = ['product', 'engineering', 'lead'];
+// Owner (PL-612) is only ever the machine owner's: a shared link cannot pick it.
+const OWNER_SEATS = ['product', 'engineering', 'lead', OWNER];
 const VISITOR_SEATS = ['product', 'engineering'];
 const COOKIE = 'playout_session';
 const OWNER_COOKIE = 'playout_owner'; // which of the owner's browsers is asking
@@ -181,8 +183,9 @@ export function createSessions({ share }) {
   // The seats visitors had before this server started. The key is new on every start, so a cookie from before
   // opens nothing alone: with the current key it gives its holder their name, seat and id back.
   const waiting = new Map(Object.entries(saved.visitors));
-  // One owner, who may sit differently in each browser. A browser that never chose sits as the system's user, in lead.
-  const owner = { role: 'owner', id: 'owner', name: systemName(), seat: 'lead' };
+  // One owner, who may sit differently in each browser. A browser that never chose sits as the system's user, in the
+  // Owner seat, so one person alone never waits for a second (PL-612).
+  const owner = { role: 'owner', id: 'owner', name: systemName(), seat: OWNER };
   const chosen = new Map(Object.entries(saved.owner)); // hash of an owner's browser → { name, seat, seen }
   const ownerIn = (browser) => {
     const { name, seat } = chosen.get(browser) ?? owner;

@@ -2,6 +2,7 @@
 // ask engineering for what only engineering gives (a sign-off, an exception to the slice limit). Each returns
 // { record, log } like the operations of record.js, and refuses with the same Refused.
 
+import { holds } from './seats.js';
 import {
   OWN, Refused, allDecisions, ownId, exceptionFor, locked, sliceExceptions, sliceNumber, optionView, path, settingsForSlice, sliceOf, specVersion,
   standsOn, thinOption, totals,
@@ -9,7 +10,7 @@ import {
 
 const refuse = (message) => { throw new Refused(message); };
 const entry = (who, op, args, before) => ({ at: who.at, by: who.by, seat: who.seat, op, args, ...(before === undefined ? {} : { before }) });
-const requireProduct = (who, message) => { if (who.seat !== 'product') refuse(message); };
+const requireProduct = (who, message) => { if (!holds(who.seat, ['product'])) refuse(message); };
 
 // ---------- the log ----------
 
@@ -151,8 +152,8 @@ const LOCKED = {
   'product and engineering settled it': (title) => `“${title}” was settled with engineering. Restore would undo it`,
 };
 
-/** Why the choices and cuts cannot go back to how they stood after line `index`, or null. */
-export function restoreWhy(record, log, index) {
+/** Why the choices and cuts cannot go back to how they stood after line `index`, or null. Given `seat`, for that seat. */
+export function restoreWhy(record, log, index, seat) {
   if (record.handoff) return 'Handed off already. Propose a change on the step instead';
   if (!Number.isInteger(index) || index < 0 || index >= log.length) return 'There is no such point in the log.';
   // A slice before the last round was built and signed off: its cuts no longer stand for anything.
@@ -161,7 +162,7 @@ export function restoreWhy(record, log, index) {
   const changed = changedBy(record, standingWith(record, log, index));
   if (!changed.length) return 'The choices and cuts already stand as they did then';
   for (const d of changed) {
-    const why = locked(record, d.id);
+    const why = locked(record, d.id, seat);
     if (why) return LOCKED[why]?.(d.title) ?? `“${d.title}” cannot change: ${why}`;
   }
   return null;
@@ -175,7 +176,7 @@ export function restoreWhy(record, log, index) {
  */
 export function restore(record, log, index, who) {
   requireProduct(who, 'Only product restores an earlier point');
-  const why = restoreWhy(record, log, index);
+  const why = restoreWhy(record, log, index, who.seat);
   if (why) refuse(why);
   const to = standingWith(record, log, index);
   const changed = changedBy(record, to).map((d) => d.id);

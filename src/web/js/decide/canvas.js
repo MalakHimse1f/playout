@@ -24,7 +24,7 @@ export function chooseMode(env, decision) {
   const record = env.record();
   const seat = env.seat();
   if (record.handoff) return { kind: 'locked', why: 'The slice is handed off.' };
-  const why = R.locked(record, decision.id);
+  const why = R.locked(record, decision.id, seat);
   if (seat === 'engineering' || seat === 'agent') return { kind: 'propose', why: 'Only product changes a decision directly.' };
   if (why) return { kind: 'propose', why: `It cannot change directly: ${why}.` };
   return { kind: 'choose' };

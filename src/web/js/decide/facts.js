@@ -272,7 +272,7 @@ function seatHint(env, answer) {
   const seat = env.seat();
   if (!answer.needs_eng) return null;
   if (seat === 'product') return '. This answer is engineering’s to price.';
-  if (seat === 'engineering') return '. You price it by confirming.';
+  if (seat === 'engineering' || seat === 'owner') return '. You price it by confirming.';
   return null;
 }
 

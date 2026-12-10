@@ -2,6 +2,7 @@
 // every effective target, added to slice 1 as one ordinary product decision, with the permission outcomes,
 // absent targets and surface frames it makes required. Pure ESM: runs in the server and in the browser.
 
+import { holds } from './seats.js';
 import { surfaceBounds, surfaceFact } from '../../kits/surfaces/render.js';
 import {
   Refused, allDecisions, askProposals, effects, readyCheck, registerReadyCheck, slicePath, sliceOf,
@@ -44,7 +45,7 @@ function hash(text) {
   return h.toString(16).padStart(8, '0');
 }
 
-const requireSeat = (who, seats, message) => { if (!seats.includes(who?.seat)) refuse(message); };
+const requireSeat = (who, seats, message) => { if (!holds(who?.seat, seats)) refuse(message); };
 const noSecrets = (text, where) => { if (SECRET.test(text)) refuse(`${where} looks like it holds a credential. Nothing was saved.`); return text; };
 
 /** Human words for a capability key: "workout-read" → "Workout read". */

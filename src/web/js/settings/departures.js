@@ -18,7 +18,8 @@ export function departureState(d, { seat, name } = {}) {
   const pending = d.status === 'pending';
   const what = d.step ? `Skip ${STEP_NAME[d.step] ?? d.step}` : `Set aside ${d.rule}`;
   const mine = Object.values(approvals).find((a) => a.by === name && a.seat === seat);
-  const canAct = pending && required.includes(seat) && !approvals[seat];
+  // The Owner approves for every required role at once (PL-612).
+  const canAct = pending && (seat === 'owner' || (required.includes(seat) && !approvals[seat]));
   const status = !pending ? (d.status === 'approved' ? 'approved' : 'turned down')
     : `waiting for ${waiting.length === 1 ? 'one approval' : `${waiting.length} approvals`}`;
   const lower = (r) => roleName(r).toLowerCase();

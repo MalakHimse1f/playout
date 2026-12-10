@@ -1,6 +1,7 @@
 // Engineering decisions UI in Decide (DESIGN.md section C, AGENT-HELP.md Pattern A + plain form).
 // No disclosure triangles (uses disclosure()), no plain selects (uses picker()/formPicker()), no left borders.
 
+import { holds } from '../../../core/seats.js';
 import * as E from '/core/engineering-refs.js';
 import * as R from '/core/record.js';
 import { api, newRequestId, registerApi } from '../api.js';
@@ -518,7 +519,7 @@ function renderRefCard(env, ref, { isHeld = false } = {}) {
   const record = env.record();
   const unit = env.settings().unit ?? 'days';
   const seat = env.seat();
-  const isEng = seat === 'engineering' || seat === 'lead';
+  const isEng = holds(seat, ['engineering', 'lead']);
   const isOpen = ref.status === 'open';
   const isSuperseded = ref.status === 'superseded';
 
@@ -572,7 +573,7 @@ export function optionEngineeringSection(env, decision, option, delay = 6) {
   const record = env.record();
   const settings = env.settings();
   const seat = env.seat();
-  const canFlag = !record.handoff && ['product', 'engineering', 'lead'].includes(seat);
+  const canFlag = !record.handoff && holds(seat, ['product', 'engineering', 'lead']);
   const refs = E.engineeringRefsForOption(record, decision.id, option.id, { includeSuperseded: true });
   const openHolds = new Set(R.openEngineeringHolds(record, settings).map((r) => r.id));
   const exclusion = E.optionExcludedByEngineering(record, decision.id, option.id);

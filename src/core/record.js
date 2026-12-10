@@ -3,6 +3,7 @@
 // Nothing here mutates its input or reads a clock: dates arrive as `who.at`.
 
 import { Refused } from './refused.js';
+import { OWNER, holds } from './seats.js';
 import { libraryComponent, screenComponents } from './library.js';
 import { optionExcludedByEngineering } from './engineering-refs.js';
 import { DV } from '../../kits/devices/devices.js';
@@ -25,7 +26,7 @@ import { signoffOf, verdictState } from './verdicts.js';
 import { conceptOf, conceptStates, CONCEPT_DEPTHS } from './concept.js';
 import { featureBuildSummary, featureTargets, featureTargetStates, projectTargets, requestTargetOp, setTargetsOp } from './targets.js';
 
-/** @typedef {{ by: string, seat: 'product'|'engineering'|'lead'|'agent', at: string }} Who */
+/** @typedef {{ by: string, seat: 'product'|'engineering'|'lead'|'owner'|'agent', at: string }} Who */
 
 /** An operation the rules do not allow. The message says why and what to do instead. */
 export { Refused };
@@ -1385,12 +1386,16 @@ export function versionTarget(record, comment, named) {
   return { why: id ? `There is no decision "${id}".` : 'This comment is not about a decision, so no version can be put on it.' };
 }
 
-/** Why a decision can only change through a version both seats back, or null. */
-export function locked(record, decisionId) {
+/**
+ * Why a decision can only change through a version both seats back, or null. Given `seat`, for that seat: comments
+ * hold nothing for the Owner, who settles them by choosing (PL-612); a hand-off still holds.
+ */
+export function locked(record, decisionId, seat) {
   if (record.handoff) return 'the slice is handed off';
+  if (seat === OWNER) return null;
   const about = record.comments.filter((c) => commentDecisions(record, c).includes(decisionId));
   if (about.some((c) => c.state === 'open')) return 'it has an open comment';
-  if (about.some((c) => c.state === 'settled')) return 'product and engineering settled it';
+  if (about.some((c) => c.state === 'settled')) return about.some((c) => c.state === 'settled' && c.closed?.seat === OWNER) ? 'the owner settled it' : 'product and engineering settled it';
   return null;
 }
 
@@ -1676,7 +1681,7 @@ const entry = (who, op, args, before) => ({ at: who.at, by: who.by, seat: who.se
 // A comment that ends without being settled: withdrawn by its author, or its step left the path.
 function close(record, comment, state, who) {
   comment.state = state;
-  comment.closed = { by: who.by, at: who.at };
+  comment.closed = { by: who.by, at: who.at, ...(who.seat === OWNER ? { seat: OWNER } : {}) };
   const { kind, ref } = comment.on;
   // The comment that holds a work order's question takes the question with it.
   if (kind === 'order' && record.orders[ref]?.state === 'question' && record.orders[ref].question === comment.text) {
@@ -1716,7 +1721,7 @@ function operate(record, who, op, args, change) {
 }
 
 const requireSeat = (who, seats, message) => {
-  if (!seats.includes(who.seat)) refuse(message);
+  if (!holds(who.seat, seats)) refuse(message);
 };
 const requireText = (text, what) => {
   if (!text?.trim()) refuse(`${what} cannot be empty.`);
@@ -1828,10 +1833,10 @@ function prune(record) {
 }
 
 // Nobody undoes an agreed decision as a side effect of changing something else.
-function pruneUnlocked(next, previous) {
+function pruneUnlocked(next, previous, seat) {
   const undone = prune(next);
   for (const id of undone) {
-    const why = locked(previous, id);
+    const why = locked(previous, id, seat);
     if (why) refuse(`This would undo "${findDecision(previous, id).title}", and ${why}. Propose it as a version.`);
   }
   return undone;
@@ -1981,7 +1986,7 @@ function setFact(record, who, op, factId, answerId, state) {
   return operate(record, who, op, args, (next) => {
     const before = next.facts[factId];
     next.facts[factId] = { answer: answer.id, by: who.by, at: who.at, state };
-    args.undone = pruneUnlocked(next, record);
+    args.undone = pruneUnlocked(next, record, who.seat);
     invalidateLayoutForFactChange(next, record);
     return before;
   });
@@ -2014,7 +2019,7 @@ export function deferFact(record, factId, who) {
   return operate(record, who, 'defer-fact', args, (next) => {
     const before = next.facts[factId];
     next.facts[factId] = { answer: fallback.id, by: who.by, at: who.at, state: 'assumed', origin: 'deferred', proposed: fallback.id === fact.proposed };
-    args.undone = pruneUnlocked(next, record);
+    args.undone = pruneUnlocked(next, record, who.seat);
     invalidateLayoutForFactChange(next, record);
     return before;
   });
@@ -2028,8 +2033,8 @@ export const requestTarget = (record, targetId, who, project) => requestTargetOp
 const DIRECT = ['product', 'agent'];
 const PROPOSE = 'Only product changes a decision directly. Propose it as a version.';
 
-function requireUnlocked(record, decisionId) {
-  const why = locked(record, decisionId);
+function requireUnlocked(record, decisionId, seat) {
+  const why = locked(record, decisionId, seat);
   if (why) refuse(`"${findDecision(record, decisionId).title}" cannot change directly: ${why}. Propose it as a version.`);
 }
 
@@ -2039,17 +2044,32 @@ function requireUnlocked(record, decisionId) {
  */
 export function requireLinkable(record, decisionId, who) {
   requireSeat(who, DIRECT, PROPOSE);
-  requireUnlocked(record, decisionId);
+  requireUnlocked(record, decisionId, who.seat);
 }
 
 // What choosing anything on a decision needs: the facts answered, the decision on the path, and nothing holding it.
-function requireChoosable(record, decisionId) {
+function requireChoosable(record, decisionId, seat) {
   const waiting = allFacts(record).filter((f) => !isAnswered(record.facts[f.id]));
   if (waiting.length) refuse(`Confirm the facts before choosing. Waiting: ${quoted(waiting.map((f) => f.q))}.`);
   const decision = findDecision(record, decisionId);
   if (![...path(record), ...slicePath(record, 1)].some((d) => d.id === decisionId)) refuse(`"${decision.title}" is not on the path of these choices.`);
-  requireUnlocked(record, decisionId);
+  requireUnlocked(record, decisionId, seat);
   return decision;
+}
+
+/**
+ * The Owner chose `optionId` for a decision that open comments held (PL-612): each is settled in the Owner's name,
+ * at the version that picks that option when it has one, and stays readable. Returns the ids it settled.
+ */
+function ownerSettles(next, decisionId, optionId, who) {
+  if (who.seat !== OWNER) return [];
+  const held = next.comments.filter((c) => c.state === 'open' && commentDecisions(next, c).includes(decisionId));
+  for (const c of held) {
+    close(next, c, 'settled', who);
+    const won = c.versions.find((v) => v.decision === decisionId && v.kind === 'other-option' && v.pick === optionId);
+    if (won) c.outcome = won.id;
+  }
+  return held.map((c) => c.id);
 }
 
 /**
@@ -2059,7 +2079,7 @@ function requireChoosable(record, decisionId) {
  */
 export function choose(record, decisionId, optionId, who, note, seen, noteWas) {
   requireSeat(who, DIRECT, PROPOSE);
-  const decision = requireChoosable(record, decisionId);
+  const decision = requireChoosable(record, decisionId, who.seat);
   const option = findOption(decision, optionId);
   const why = optionView(record, decision, option).ruledOut;
   if (why) refuse(`"${option.name}" is ruled out: ${why}`);
@@ -2080,7 +2100,9 @@ export function choose(record, decisionId, optionId, who, note, seen, noteWas) {
     if (before?.option !== optionId) delete next.thin[decisionId];
     const kept = said !== undefined ? said : before?.option === optionId ? before.note : undefined;
     next.choices[decisionId] = { option: optionId, by: who.by, at: who.at, ...(kept ? { note: kept } : {}) };
-    args.undone = pruneUnlocked(next, record);
+    const settled = ownerSettles(next, decisionId, optionId, who);
+    if (settled.length) args.settled = settled;
+    args.undone = pruneUnlocked(next, record, who.seat);
     return before;
   });
 }
@@ -2102,7 +2124,7 @@ const noteChanged = (choice, was) => `${tidyWords(was) ? `The note on this choic
  */
 export function writeOwn(record, decisionId, text, was, who, seen) {
   requireSeat(who, DIRECT, 'Only product answers a decision directly. Propose your answer in a comment.');
-  const decision = requireChoosable(record, decisionId);
+  const decision = requireChoosable(record, decisionId, who.seat);
   const words = keptWords(text, OWN_MAX, 'An answer');
   const before = ownEntry(record, decisionId);
   if (typeof was === 'string' && before && tidyWords(was) !== before.text) {
@@ -2132,7 +2154,9 @@ export function writeOwn(record, decisionId, text, was, who, seen) {
     }
     if (choice?.option !== OWN) delete next.thin[decisionId];
     next.choices[decisionId] = { option: OWN, by: who.by, at: who.at };
-    args.undone = pruneUnlocked(next, record);
+    const settled = ownerSettles(next, decisionId, OWN, who);
+    if (settled.length) args.settled = settled;
+    args.undone = pruneUnlocked(next, record, who.seat);
     return { own: before, choice };
   });
 }
@@ -2149,7 +2173,7 @@ export function clearOwn(record, decisionId, who, was) {
     refuse(`${entry.by === who.by ? 'This answer was changed in another window' : `${entry.by} changed this answer`} since you looked. Nothing was removed: read the new answer first.`);
   }
   const chosen = record.choices[decisionId]?.option === OWN;
-  if (chosen) requireUnlocked(record, decisionId);
+  if (chosen) requireUnlocked(record, decisionId, who.seat);
   const args = { decision: decisionId, text: entry.text, chosen };
   return operate(record, who, 'clear-own', args, (next) => {
     const before = { own: entry, choice: next.choices[decisionId] ?? null };
@@ -2178,7 +2202,7 @@ export function noteChoice(record, decisionId, note, who, option, was) {
     : `Choose an answer to "${decision.title}" before adding a note to it.`);
   // A choice a linked backlog file answers is that file's (docs/REPOSITORY-FORMAT.md section 8): its note is written there.
   if (choice.from) refuse(`"${decision.title}" is answered in ${choice.from.item} ${choice.from.decision}. Change its note there.`);
-  requireUnlocked(record, decisionId);
+  requireUnlocked(record, decisionId, who.seat);
   if (typeof option === 'string' && option !== choice.option) {
     refuse(`${choiceChanged(decision, choice, who)} while you were writing your note. Your note is kept: read the new choice, then add it again.`);
   }
@@ -2309,7 +2333,7 @@ export function setSlice(record, decisionId, slice, who) {
   findDecision(record, decisionId);
   if (slice === 2) requireCanWait(record, decisionId);
   const dependents = dependentsOf(record, decisionId);
-  [decisionId, ...dependents].forEach((id) => requireUnlocked(record, id));
+  [decisionId, ...dependents].forEach((id) => requireUnlocked(record, id, who.seat));
   if (slice === 1) {
     const held = parentsOf(record, decisionId).find((p) => sliceOf(record, p) === 2);
     if (held) refuse(`It depends on "${findDecision(record, held).title}", which is in slice ${sliceNumber(record) + 1}. Move that one first.`);
@@ -2328,7 +2352,7 @@ export function setSlice(record, decisionId, slice, who) {
 export function setThin(record, decisionId, thin, who) {
   requireSeat(who, DIRECT, PROPOSE);
   const decision = findDecision(record, decisionId);
-  requireUnlocked(record, decisionId);
+  requireUnlocked(record, decisionId, who.seat);
   if (thin) {
     if (sliceOf(record, decisionId) === 2) refuse(`"${decision.title}" is already in slice ${sliceNumber(record) + 1}.`);
     const why = whyNotThin(record, decision);
@@ -2513,12 +2537,27 @@ export function addVersion(record, commentId, version, who) {
   });
 }
 
-/** One seat says which outcome it wants: 'keep' or a version id. Agents cannot back. */
+/**
+ * One seat says which outcome it wants: 'keep' or a version id. Agents cannot back. The Owner backs for both product
+ * and engineering at once (PL-612): the two-person rule is between two seats, and the Owner holds both.
+ */
 export function back(record, commentId, outcome, who, project) {
   requireSeat(who, ['product', 'engineering'], 'Backing is an act of a person in product or engineering.');
   requireOpen(record, commentId);
   const target = findComment(record, commentId);
   if (outcome !== 'keep' && !target.versions.some((v) => v.id === outcome)) refuse(`There is no version "${outcome}" to back.`);
+  if (who.seat === OWNER) {
+    return operate(record, who, 'back', { comment: commentId, outcome }, (next) => {
+      const c = findComment(next, commentId);
+      const before = { ...c.backing };
+      for (const seat of ['product', 'engineering']) {
+        c.backing[seat] = outcome;
+        c.backedBy[seat] = who.by;
+        if (who.identity) (c.backedIdentity ??= {})[seat] = who.identity;
+      }
+      return before;
+    });
+  }
   for (const adapter of POLICY_ADAPTERS.values()) {
     if (typeof adapter.checkBacking === 'function') {
       const why = adapter.checkBacking(record, target, outcome, who, project);
@@ -2568,7 +2607,8 @@ export function settle(record, commentId, who, project) {
   const target = findComment(record, commentId);
   const { backing, backedBy } = target;
   if (!backing.product || backing.product !== backing.engineering) refuse('Product and engineering have not backed the same outcome.');
-  for (const adapter of POLICY_ADAPTERS.values()) {
+  // The Owner decides alone: no rule waits for a second person or another role (PL-612).
+  for (const adapter of who.seat === OWNER ? [] : POLICY_ADAPTERS.values()) {
     if (typeof adapter.checkSettle === 'function') {
       const why = adapter.checkSettle(record, target, who, project);
       if (why) refuse(why);
@@ -2580,11 +2620,12 @@ export function settle(record, commentId, who, project) {
     const c = findComment(next, commentId);
     const before = { choices: record.choices, slice: record.slice, thin: record.thin };
     if (outcome !== 'keep') {
-      applyVersion(next, c.versions.find((v) => v.id === outcome), `${backedBy.product} and ${backedBy.engineering}`, who.at);
+      applyVersion(next, c.versions.find((v) => v.id === outcome), backedBy.product === backedBy.engineering ? backedBy.product : `${backedBy.product} and ${backedBy.engineering}`, who.at);
       prune(next);
     }
     c.state = 'settled';
     c.outcome = outcome;
+    if (who.seat === OWNER) c.closed = { by: who.by, at: who.at, seat: OWNER };
     if (c.on.kind === 'order' && next.orders[c.on.ref]?.state === 'question') next.orders[c.on.ref] = { state: 'waiting' };
     if (next.handoff && specVersion(next) !== specVersion(record)) takeBack(next, args);
     else requeue(next);

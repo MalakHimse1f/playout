@@ -2,6 +2,7 @@
 // A feature starts with every target the project ships to and can leave any out, down to one.
 // Adding a target the app does not ship to is new work for engineering to price.
 
+import { holds } from './seats.js';
 import { DV } from '../../kits/devices/devices.js';
 import { BUILD_GROUPS, DUO_SIX_CONFIGS, buildOfTarget, buildsAndConfigurations } from './sizing.js';
 
@@ -131,7 +132,7 @@ export function groupedFeatureTargets(record, project, effectsFn) {
  * brief as the feature is made, by whoever may start one.
  */
 export function setTargetsOp(record, targetIds, who, project, { effectsFn, refuse, starting = false }) {
-  if (!starting && !['product', 'engineering', 'agent'].includes(who.seat)) refuse('Leadership reads along and does not change targets.');
+  if (!starting && !holds(who.seat, ['product', 'engineering', 'agent'])) refuse('Leadership reads along and does not change targets.');
   if (record.handoff) refuse('Targets are locked once the slice is handed off.');
   const shipped = projectTargets(project);
   const shippedIds = shipped.map((t) => t.id);
@@ -159,7 +160,7 @@ export function setTargetsOp(record, targetIds, who, project, { effectsFn, refus
 
 /** Records a request for engineering to price adding a target the app does not ship to. */
 export function requestTargetOp(record, targetId, who, project, { refuse }) {
-  if (!['product', 'engineering'].includes(who.seat)) refuse('Leadership reads along and does not request targets.');
+  if (!holds(who.seat, ['product', 'engineering'])) refuse('Leadership reads along and does not request targets.');
   if (record.handoff) refuse('Targets are locked once the slice is handed off.');
   if (typeof targetId !== 'string' || !ID.test(targetId)) refuse(`"${targetId}" is not a valid target id.`);
   const shippedIds = projectTargets(project).map((t) => t.id);

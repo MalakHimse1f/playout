@@ -461,3 +461,19 @@ test('a playbook proposal, an import proposal, an apply and a role change with n
   assert.equal(JSON.parse(files()[0]).playbook?.inflight, JSON.parse(before[0]).playbook?.inflight);
   assert.equal(files()[2], before[2], 'no role written');
 });
+
+test('the Owner seat applies a playbook proposal alone, with nobody else approving (PL-612)', async (t) => {
+  mountCore(t);
+  const { server, p, dir } = await world(t, { deps: { packages: [createPlaybookPackage()] } });
+  const product = await post(server, '/api/me', { name: 'Sole', seat: 'product' });
+  const made = await post(server, `/api/projects/${p}/playbook/proposals`, { title: 'Fewer in flight', reason: 'One person.', playbook: { inflight: 3 } });
+  assert.equal(made.status, 200, made.text);
+  const id = made.json.proposal.id;
+  const listed = (await get(server, `/api/projects/${p}/playbook/proposals`)).json.proposals.find((x) => x.id === id);
+  assert.equal(listed.readyToApply, false, 'for any other seat an approval is still missing');
+  const body = (requestId) => ({ proposalDigest: made.json.proposal.digest, requestId });
+  assert.equal((await post(server, `/api/projects/${p}/playbook/proposals/${id}/apply`, body('apply-product'), { cookie: product.cookie })).status, 403);
+  const applied = await post(server, `/api/projects/${p}/playbook/proposals/${id}/apply`, body('apply-owner'));
+  assert.equal(applied.status, 200, applied.text);
+  assert.equal(readProject(dir).settings.playbook.inflight, 3);
+});

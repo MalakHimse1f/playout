@@ -6,6 +6,7 @@
 // one decision or one scenario by convention, no second branch, no later slice, one scenario work order and
 // no enabling order. Anything bigger is offered the full feature path, never cut or converted silently.
 
+import { holds } from './seats.js';
 import {
   Refused, allDecisions, briefMode, briefOrigin, conventionLines, optionSizing, optionView, path, planOrders,
   registerReadyCheck, scenarios, specVersion, totals, unregisterReadyCheck,
@@ -177,7 +178,7 @@ export function singleAutoStop(record, project = {}) {
 export function useFullPath(record, who, why = '') {
   if (!isSingle(record)) throw new Refused('This is already on the full feature path.');
   if (record.handoff) throw new Refused('This one-scenario change is already handed off. Open a new feature for the extra work.');
-  if (!['product', 'lead'].includes(who?.seat)) throw new Refused('Product moves a change to the full feature path.');
+  if (!holds(who?.seat, ['product', 'lead'])) throw new Refused('Product moves a change to the full feature path.');
   const next = structuredClone(record);
   next.brief.mode = 'standard';
   next.brief.converted = { from: 'single', by: who.by, at: who.at, ...(why?.trim() ? { why: why.trim() } : {}) };

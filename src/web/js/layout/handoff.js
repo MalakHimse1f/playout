@@ -1,6 +1,7 @@
 // The right pane of the Spec: the ready check first and always, then the hand-off for the seat you are in,
 // then the files. The check itself comes from record.js; nothing here decides whether a line passes.
 
+import { holds } from '../../../core/seats.js';
 import { asSentence } from '/core/legible.js';
 import { conceptLayoutCurrent, heldAssumptions, settingsForSlice, sliceNumber, templateMissing } from '/core/record.js';
 import { renderBrief, renderFeature } from '/core/render.js';
@@ -57,8 +58,8 @@ export const dayOf = (at) => {
 
 export const allPass = (view) => view.ready.every((l) => l.pass);
 export const released = (handoff) => Boolean(handoff && (handoff.accepted || handoff.released));
-const engineers = (seat) => seat === 'engineering' || seat === 'lead';
-const products = (seat) => seat === 'product' || seat === 'lead';
+const engineers = (seat) => holds(seat, ['engineering', 'lead']);
+const products = (seat) => holds(seat, ['product', 'lead']);
 
 /** Puts text on the clipboard. Where the browser will not (a shared link without https), shows it to be copied. */
 export async function copy(text, what) {
@@ -141,7 +142,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
         } }],
       });
     };
-    const person = ['product', 'engineering', 'lead'].includes(seat);
+    const person = holds(seat, ['product', 'engineering', 'lead']);
     return h('li.sp-check.fail', { data: { check: l.id } },
       h('i.sp-mark', { attrs: { role: 'img', 'aria-label': 'Does not pass' } }),
       h('div',
@@ -227,7 +228,7 @@ export function createSide({ ctx, el, onComment, onSendBack, onExport, acts }) {
         h('p', `${record.profilePendingCorrection.by} proposed a correction. Owner engineering can review it in Project profile.`),
         h('a.lk', { href: `/p/${encodeURIComponent(ctx.frame.projectId)}/settings/profile` }, 'Open Project profile'));
     }
-    if (!handoff && ['product', 'engineering', 'lead'].includes(seat)) {
+    if (!handoff && holds(seat, ['product', 'engineering', 'lead'])) {
       parts.push(...departureRequests(ctx, record, seat));
       parts.push(h('button.btn.sm', { type: 'button', onclick: () => departureDialog(ctx) }, 'Request to skip a step'));
     }

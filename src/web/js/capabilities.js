@@ -2,6 +2,7 @@
 // surface frames and the ready-check jumps. Registers through the Wave 1 seams; `registerCapabilitiesWeb()`
 // runs once, at the first use (the Ask button calls it), so no shared boot file has to change.
 
+import { holds } from '../../core/seats.js';
 import * as C from '/core/capabilities.js';
 import * as R from '/core/record.js';
 import { isAgentTime } from '/core/sizing.js';
@@ -67,8 +68,8 @@ const record = () => getState().feature?.record ?? null;
 const settings = () => getState().project?.settings ?? {};
 const seat = () => getState().me?.seat ?? null;
 const isOwner = () => getState().me?.owner !== false;
-const canAdd = () => ['product', 'lead'].includes(seat());
-const isEngineering = () => ['engineering', 'lead'].includes(seat());
+const canAdd = () => holds(seat(), ['product', 'lead']);
+const isEngineering = () => holds(seat(), ['engineering', 'lead']);
 
 export const SUPPORT_WORDS = { available: 'Supported', conditional: 'With conditions', none: 'No equivalent', unknown: 'Not known yet' };
 

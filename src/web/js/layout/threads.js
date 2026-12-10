@@ -1,6 +1,7 @@
 // Comments in the Spec: the way one decision is sent back, and the thread under the scenario it is about.
 // Every change goes through the record operations; a refused one shows the server's sentence.
 
+import { holds } from '../../../core/seats.js';
 import * as R from '/core/record.js';
 import { formPicker } from '../controls.js';
 import { stateWord } from '../decide/threads.js';
@@ -84,7 +85,7 @@ export function threadCard(ctx, comment) {
   const keep = correction ? 'The correction is resolved' : 'Keep it as it is';
   const outcomeName = (id) => (id === 'keep' ? keep : comment.versions.find((v) => v.id === id)?.name ?? id);
   const said = (m, text) => h('div.sp-msg', h('p', text), h('small', `${m.author}, ${seatName(m.seat).toLowerCase()}, ${relTime(m.at)}`));
-  const canBack = seat === 'product' || seat === 'engineering';
+  const canBack = holds(seat, ['product', 'engineering']);
   const both = comment.backing.product && comment.backing.product === comment.backing.engineering;
 
   const outcome = (id, why) => {

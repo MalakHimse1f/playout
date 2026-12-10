@@ -12,12 +12,12 @@ import { VISITOR_ADDRESS, call, finished, join, serve, world } from './helpers.t
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const logOf = (dir, f) => fs.readFileSync(path.join(dir, '.playout', 'features', f, 'log.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 
-test('the owner is named after the system user, sits in lead, and can change both', async (t) => {
+test('the owner is named after the system user, sits in the Owner seat, and can change both', async (t) => {
   const { server } = await world(t);
   const me = await call(server, 'GET', '/api/me');
   assert.equal(me.status, 200);
   assert.equal(me.json.owner, true);
-  assert.equal(me.json.seat, 'lead');
+  assert.equal(me.json.seat, 'owner');
   assert.ok(me.json.name);
   assert.deepEqual(me.json.share, { on: false });
   assert.match(me.json.version, /^\d+\.\d+\.\d+/);
@@ -48,7 +48,7 @@ test('each of the owner\'s browsers keeps its own seat', async (t) => {
   };
   assert.deepEqual(await who(one), ['Pia', 'product', true]);
   assert.deepEqual(await who(two), ['Eng', 'engineering', true]);
-  assert.deepEqual(await who(undefined), [first.json.name, 'lead', true]);
+  assert.deepEqual(await who(undefined), [first.json.name, 'owner', true]);
 
   for (const [cookie, text] of [[one, 'From product.'], [two, 'From engineering.']]) {
     await call(server, 'POST', `${base}/op`, { cookie, body: { op: 'comment', args: [{ on: { kind: 'decision', ref: 'frequency' }, kind: 'scope', text }] } });

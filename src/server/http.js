@@ -1,5 +1,6 @@
 // The web app and its API on one port (docs/ARCHITECTURE.md, section 10). Node built-ins only.
 // Who may do what is the PERMISSIONS table in session.js; every route below names its line in it.
+import { holds } from '../core/seats.js';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -283,7 +284,7 @@ function checkSettings(dir, text, proposed = [], person) {
   const review = settings.review ?? {};
   for (const key of ['after_build', 'agent']) if (review[key] !== undefined && typeof review[key] !== 'boolean') throw refuse(`"review.${key}" must be true or false`);
   if (review.rounds !== undefined && !(Number.isInteger(review.rounds) && review.rounds >= 0 && review.rounds <= MAX_ROUNDS)) throw refuse(`"review.rounds" must be a whole number from 0 to ${MAX_ROUNDS}`);
-  if (person && !['engineering', 'lead'].includes(person.seat) && allowanceChanged(projectOf(dir).settings, settings)) {
+  if (person && !holds(person.seat, ['engineering', 'lead']) && allowanceChanged(projectOf(dir).settings, settings)) {
     throw new HttpError(403, 'Only the local engineering or lead seat can change allowance terms.');
   }
   const unfounded = allowanceProblem(dir, settings);
@@ -1621,7 +1622,7 @@ function createApp({ share, deps }) {
       const revision = settingsRevision(dir);
       let review;
       if (body.review === true) {
-        if (!['engineering', 'lead'].includes(person.seat)) throw new HttpError(403, 'Only the local engineering or lead seat can review the allowance.');
+        if (!holds(person.seat, ['engineering', 'lead'])) throw new HttpError(403, 'Only the local engineering or lead seat can review the allowance.');
         review = readSettingsHistory(dir).review;
         if (!review) throw conflict('An allowance review is not due.');
         const prior = jobs.get(allowanceReviews.get(params.p)?.id);

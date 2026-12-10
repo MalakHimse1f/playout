@@ -3,6 +3,7 @@
 // Pattern B inline correction under one entry, Pattern C inline diff/impact review.
 // Zero native <details> or <select> elements; uses disclosure() and picker() from controls.js.
 
+import { holds } from '../../../core/seats.js';
 import { sliceNumber } from '/core/record.js';
 import {
   INTERVIEW_QUESTIONS,
@@ -66,7 +67,7 @@ export function registerProfileSelectors() {
   }));
 }
 
-const canOwnerEngineering = (me) => Boolean(me && me.owner !== false && ['engineering', 'lead'].includes(me.seat));
+const canOwnerEngineering = (me) => Boolean(me && me.owner !== false && holds(me.seat, ['engineering', 'lead']));
 const COMPONENT_SOURCE = { sdk: 'From the platform', 'design-system': 'From the design system', custom: 'Custom' };
 const isOwner = (me) => Boolean(me && me.owner !== false);
 

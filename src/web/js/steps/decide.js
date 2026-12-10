@@ -2,6 +2,7 @@
 // Left: the path (facts, decisions, settled by convention) and the running total. Center: the canvas.
 // Right: the inspector for what is selected: a fact, an option, a line settled by convention, or a thread.
 
+import { holds } from '../../../core/seats.js';
 import * as E from '/core/engineering-refs.js';
 import * as H from '/core/history.js';
 import * as R from '/core/record.js';
@@ -685,7 +686,7 @@ export default {
       const engExclusion = E.optionExcludedByEngineering(rec, d.id, o.id);
       const ruledOut = ov.ruledOut || (engExclusion ? `Excluded by engineering decision (${engExclusion.ref.link}): ${engExclusion.why}` : null);
       const how = chooseMode(env, d);
-      const isEng = seat() === 'engineering' || seat() === 'lead';
+      const isEng = holds(seat(), ['engineering', 'lead']);
       const chosen = rec.choices[d.id]?.option === o.id;
       const lk = look();
       // what choosing it would do to slice 1, asked of core on the record as it would be
@@ -1124,7 +1125,7 @@ export default {
         if (!disposed && lost) current?.cards.find((c) => c.dataset.o === key)?.focus({ preventScroll: true });
       });
       const other = seat() === 'product' ? 'engineering' : 'product';
-      toast(settled ? `“${name}” is the choice. Both seats back it.`
+      toast(settled ? `“${name}” is the choice.${seat() === 'owner' ? '' : ' Both seats back it.'}`
         : backed ? `You back “${name}”. It becomes the choice when ${other} backs it too.`
         // The lead seat backs nothing (a backing counts for one seat): say so, rather than claim a pick it did not make.
         : `“${name}” is proposed as a version. A backing counts for one seat: switch to product or engineering to back it.`);
