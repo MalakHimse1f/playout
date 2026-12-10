@@ -1117,11 +1117,13 @@ export function playbookSection(ctx) {
       h('div.sx-sub', 'Open playbook proposals'),
       open.map((prop) => {
         const approvers = (prop.approvals ?? []).filter((a) => a.outcome === 'approve');
-        const missing = prop.missingApprovals ?? [];
+        // The Owner holds every part's seat and applies alone (PL-612): nothing is missing and nobody is waited for.
+        const owner = me?.seat === 'owner';
+        const missing = owner ? [] : prop.missingApprovals ?? [];
         const canApprove = missing.some((item) => item.needs.includes(me?.seat));
         const needsSecond = missing.some((item) => item.needs.includes('second-person')
           || (item.needs.length === 1 && prop.parts?.some((part) => part.id === item.part && part.joint)));
-        const canApply = !ctx.readOnly() && prop.readyToApply;
+        const canApply = !ctx.readOnly() && (prop.readyToApply || owner);
         const shareUrl = me?.share?.url;
         return h('div.pb-prop', { data: { proposal: prop.id } },
           h('div.pb-prop-h',

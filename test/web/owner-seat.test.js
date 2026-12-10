@@ -147,6 +147,12 @@ test('the seat picker offers Owner, with its plain description, to the person ru
   assert.match(ui, /owner: \{ name: 'Owner', short: 'O', does: 'Decides alone\. Picks become the choice\.' \}/);
 });
 
+test('a playbook proposal offers the Owner Apply, and never says it waits for a second person', () => {
+  const playbook = readFileSync(new URL('../../src/web/js/settings/playbook.js', import.meta.url), 'utf8');
+  assert.match(playbook, /const missing = owner \? \[\] : prop\.missingApprovals \?\? \[\];/);
+  assert.match(playbook, /const canApply = !ctx\.readOnly\(\) && \(prop\.readyToApply \|\| owner\);/);
+});
+
 test('a decision the Owner chose over a comment does not hold the Owner: note, move, restore; product is still held', (t) => {
   withPolicy(t);
   const { record } = held();
