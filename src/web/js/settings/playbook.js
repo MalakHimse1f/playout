@@ -1,6 +1,7 @@
 // The playbook (spec 8.5, design Section D): how this team gets to a decision, how it is written down,
 // how changes are tried on past slices, owned by part, backed by distinct people, and shared as portable bundles.
 
+import { holds } from '../../../core/seats.js';
 import * as R from '/core/record.js';
 import {
   BACKING_WHEN,
@@ -936,7 +937,7 @@ export function playbookSection(ctx) {
   function paintBackers() {
     const dis = ctx.readOnly();
     const me = ctx.me();
-    const isLead = !dis && me?.seat === 'lead';
+    const isLead = !dis && holds(me?.seat, ['lead']);
     const p = pb();
     const who = p.backers ?? ['product', 'engineering'];
     const rules = Array.isArray(p.backingRules) ? p.backingRules : [];

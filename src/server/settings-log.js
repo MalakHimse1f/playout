@@ -1,4 +1,5 @@
 // One pending transaction per project. The server's synchronous writes serialize commits and recovery.
+import { holds } from '../core/seats.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -71,7 +72,7 @@ function stamp(before, after, who) {
     else delete after.allowance;
     return;
   }
-  if (!who || !['engineering', 'lead'].includes(who.seat)) fail(403, 'Only the local engineering or lead seat can change allowance terms.');
+  if (!who || !holds(who.seat, ['engineering', 'lead'])) fail(403, 'Only the local engineering or lead seat can change allowance terms.');
   const problem = allowanceProblem(before, after);
   if (problem) fail(400, `playout.json was not saved: ${problem}.`);
   after.allowance = { ...after.allowance, by: who.by, on: who.at.slice(0, 10) };
@@ -511,7 +512,7 @@ export function inverseSettings(state, id, basis, preview) {
 }
 
 const DAY = 86_400_000;
-const named = (event) => event.by && ['engineering', 'lead'].includes(event.seat);
+const named = (event) => event.by && holds(event.seat, ['engineering', 'lead']);
 
 function outcomes(dir, periods, events, { now = Date.now(), currentScale = null } = {}) {
   const folder = target(dir, 'features');

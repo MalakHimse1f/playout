@@ -19,13 +19,15 @@ const BACKERS = ['product', 'engineering'];
 
 /**
  * Picks a version on a comment from this seat. For product and engineering, picking is backing it: one press, no
- * reason asked. Once both seats back it, it is settled, so it is the choice. Other seats only propose. Resolves to
- * { record, backed, settled }, or null when an operation was refused (applyOp has said why).
+ * reason asked. Once both seats back it, it is settled, so it is the choice. The Owner backs for both seats at once,
+ * so their pick settles straight away (PL-612). Other seats only propose. Resolves to { record, backed, settled }, or
+ * null when an operation was refused (applyOp has said why).
  */
 export async function pickVersion(actions, { record, seat }, commentId, versionId) {
   let rec = record();
-  if (!BACKERS.includes(seat)) return { record: rec, backed: false, settled: false };
-  if (rec.comments.find((c) => c.id === commentId)?.backing[seat] !== versionId) {
+  if (!BACKERS.includes(seat) && seat !== 'owner') return { record: rec, backed: false, settled: false };
+  const now = rec.comments.find((c) => c.id === commentId);
+  if (seat === 'owner' ? !BACKERS.every((k) => now?.backing[k] === versionId) : now?.backing[seat] !== versionId) {
     rec = await actions.applyOp('back', commentId, versionId);
     if (!rec) return null;
   }

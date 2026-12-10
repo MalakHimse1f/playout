@@ -82,7 +82,8 @@ function themePicker() {
 function openSeat(anchor) {
   popover(anchor, (close) => {
     const me = getState().me ?? { name: '', seat: 'product', owner: true };
-    const seats = me.owner === false ? ['product', 'engineering'] : ['product', 'engineering', 'lead'];
+    // Owner (PL-612) is only the machine owner's: a shared link offers product and engineering.
+    const seats = me.owner === false ? ['product', 'engineering'] : ['owner', 'product', 'engineering', 'lead'];
     const name = h('input.in', { value: me.name ?? '', attrs: { 'aria-label': 'Your name', maxlength: 60, autocomplete: 'name' } });
     const project = getState().project;
     const outcomesHref = project ? `/p/${encodeURIComponent(project.id)}/outcomes?from=${encodeURIComponent(location.pathname)}` : null;
@@ -93,7 +94,7 @@ function openSeat(anchor) {
       try {
         await actions.setMe(next);
         const onOutcomes = /\/outcomes\/?$/.test(location.pathname);
-        toast(`You are ${next.name}, ${seatName(next.seat)}`, seat === 'lead' && outcomesHref && !onOutcomes
+        toast(`You are ${next.name}, ${seatName(next.seat)}`, (seat === 'lead' || seat === 'owner') && outcomesHref && !onOutcomes
           ? { action: { label: 'Open Outcomes', on: () => { const a = h('a', { href: outcomesHref }); document.body.append(a); a.click(); a.remove(); } } }
           : undefined);
         if (seat) close();

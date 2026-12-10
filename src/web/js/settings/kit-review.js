@@ -1,3 +1,4 @@
+import { holds } from '../../../core/seats.js';
 import DV from '/kits/devices/devices.js';
 import { renderSurfaceForm, surfaceBounds } from '/kits/surfaces/render.js';
 import { KIT_STATES, kitLimits } from '/core/kit-checks.js';
@@ -726,7 +727,7 @@ export function kitReview(ctx) {
   let threads = null;
 
   const canEdit = () => !ctx.readOnly();
-  const canApprove = () => canEdit() && ['engineering', 'lead'].includes(ctx.me()?.seat);
+  const canApprove = () => canEdit() && holds(ctx.me()?.seat, ['engineering', 'lead']);
 
   function threadsForComponent() {
     const want = kind === 'components' && detail?.report && part ? `c/${chosen}/${part}` : null;

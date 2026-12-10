@@ -2,6 +2,7 @@
 // ask engineering for what only engineering gives (a sign-off, an exception to the slice limit). Each returns
 // { record, log } like the operations of record.js, and refuses with the same Refused.
 
+import { holds } from './seats.js';
 import {
   OWN, Refused, allDecisions, ownId, exceptionFor, locked, sliceExceptions, sliceNumber, optionView, path, settingsForSlice, sliceOf, specVersion,
   standsOn, thinOption, totals,
@@ -9,7 +10,7 @@ import {
 
 const refuse = (message) => { throw new Refused(message); };
 const entry = (who, op, args, before) => ({ at: who.at, by: who.by, seat: who.seat, op, args, ...(before === undefined ? {} : { before }) });
-const requireProduct = (who, message) => { if (who.seat !== 'product') refuse(message); };
+const requireProduct = (who, message) => { if (!holds(who.seat, ['product'])) refuse(message); };
 
 // ---------- the log ----------
 

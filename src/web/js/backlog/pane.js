@@ -1,5 +1,6 @@
 // The right pane of the list: the slice and what to do next, or the selected work order in full.
 
+import { holds as seatHolds } from '../../../core/seats.js';
 import { asSentence } from '/core/legible.js';
 import { aboutWords, settingsForSlice, templateMissing } from '/core/record.js';
 import { orderAnswers } from '/core/render.js';
@@ -73,7 +74,7 @@ function questionText(model) {
 function handoffAction(model, ctx) {
   const seat = ctx.s.me?.seat;
   if (model.slice.id === 'ready') {
-    const can = seat === 'product' || seat === 'lead';
+    const can = seatHolds(seat, ['product', 'lead']);
     // A slice is handed off as a spec: with the project's template missing there is none.
     if (can && templateMissing(settingsForSlice(ctx.s.view.record, ctx.s.project.settings))) return h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('spec') }, 'See the spec'), h('small', 'The spec cannot be written, so nothing can be handed off yet.'));
     return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.handOff }, `Hand off slice ${model.n}`), can ? null : h('small', 'Product hands off.'));
@@ -83,7 +84,7 @@ function handoffAction(model, ctx) {
       return h('div.bl-act', h('span', 'Waiting for profile correction'),
         h('a.lk', { href: `/p/${encodeURIComponent(ctx.s.project.id)}/settings/profile` }, 'Open Project profile'));
     }
-    const can = seat === 'engineering' || seat === 'lead';
+    const can = seatHolds(seat, ['engineering', 'lead']);
     return h('div.bl-act', h('button.btn.sm', { type: 'button', disabled: !can, onclick: ctx.accept }, 'Accept the slice'), can ? null : h('small', 'An engineer accepts.'));
   }
   if (model.slice.id === 'drafted') return h('div.bl-act', h('button.btn.sm', { type: 'button', onclick: () => ctx.go('spec') }, 'See the ready check'));
@@ -201,7 +202,7 @@ function question(item, model, ctx) {
         h('dt', 'Product backs'), h('dd', comment.backing.product ? backs(comment.backing.product) : 'nothing yet'),
         h('dt', 'Engineering backs'), h('dd', comment.backing.engineering ? backs(comment.backing.engineering) : 'nothing yet')),
       h('div.bl-act',
-        h('button.btn.sm', { type: 'button', disabled: !['product', 'engineering'].includes(seat) || mine === 'keep', onclick: () => ctx.actions.applyOp('back', comment.id, 'keep') }, mine === 'keep' ? 'You back keeping it' : 'Back keeping the choice'),
+        h('button.btn.sm', { type: 'button', disabled: !seatHolds(seat, ['product', 'engineering']) || mine === 'keep', onclick: () => ctx.actions.applyOp('back', comment.id, 'keep') }, mine === 'keep' ? 'You back keeping it' : 'Back keeping the choice'),
         h('button.btn.sm', { type: 'button', disabled: !both, onclick: () => ctx.actions.applyOp('settle', comment.id) }, 'Settle and release')),
       seat === 'lead' ? h('p.bl-after', 'A backing counts for one seat. Switch to product or engineering to back.') : null,
     ] : h('p.bl-qby', 'No open thread holds this question.'));
@@ -280,7 +281,7 @@ export function orderFile(item, ctx) {
 /** Engineering's way to stop a released work order with a question, as a coding agent does. */
 function stopAndAsk(item, model, ctx) {
   const { s } = ctx;
-  if (!model.slice.released || !['engineering', 'lead'].includes(s.me?.seat) || ['question', 'done'].includes(item.stored)) return null;
+  if (!model.slice.released || !seatHolds(s.me?.seat, ['engineering', 'lead']) || ['question', 'done'].includes(item.stored)) return null;
   // Holding an order is the owner's. Anyone else's question goes on the work order and holds nothing.
   const holds = isOwner(s.me);
   const key = `ask:${item.id}`;
@@ -296,7 +297,7 @@ function stopAndAsk(item, model, ctx) {
 function engineeringStop(item, model, ctx) {
   const record = ctx.s.view.record;
   const stop = record.orders[item.id];
-  const canEngineer = ['engineering', 'lead'].includes(ctx.s.me?.seat);
+  const canEngineer = seatHolds(ctx.s.me?.seat, ['engineering', 'lead']);
   const ref = engineeringRefsForOrder(record, item.order)[0];
   const change = (resolving) => {
     const field = h('textarea.ta', { rows: 3, maxLength: 500 });

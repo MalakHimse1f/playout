@@ -3,6 +3,7 @@
 // drawing, or say why it stays. The agent never edits the spec. Below it, every change to the order, with both
 // versions readable.
 
+import { holds } from '../../../core/seats.js';
 import { sameLine } from '/core/record.js';
 import { changeWords, renderOrder } from '/core/render.js';
 import { asOf } from '/core/reports.js';
@@ -78,7 +79,7 @@ export function openReports(ctx, orderId) {
 const WHERE = { title: 'Title', goal: 'Goal', done: 'Done when', dont: 'Do not build', stop: 'Stop and ask', rule: 'Project rule', given: 'Given', when: 'When', then: 'Then', state: 'State', screen: 'Screen', part: 'Part', visual: 'Visual direction', note: 'Note with the choice', option: 'Do not build' };
 // A line the order file prints from elsewhere is named by its section (PL-138).
 const whereOf = (at) => WHERE[at.field] ?? at.label ?? 'Work order';
-const engineer = (ctx) => ['engineering', 'lead'].includes(ctx.s.me?.seat);
+const engineer = (ctx) => holds(ctx.s.me?.seat, ['engineering', 'lead']);
 // What a person can do about a token line. A handed-off slice's direction is frozen (PL-086): no card offers to
 // accept another one before the next slice.
 const visualWords = (ctx, inVisual) => (ctx.s.view?.record?.handoff

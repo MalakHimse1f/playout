@@ -1,6 +1,7 @@
 // Settled by convention: the lines nobody has to decide. Scenarios by convention carry Given, When, Then,
 // a cost and a source; plain rules carry a sentence and a source. Each is listed so the person can disagree.
 
+import { holds } from '../../../core/seats.js';
 import * as R from '/core/record.js';
 import { footingTag, h, icon, plural, relTime } from '../ui.js';
 import { long, num, range, short } from './words.js';
@@ -63,7 +64,7 @@ export function lineInspector(env, line) {
   const threads = threadsOn(record, 'decision', line.id);
   const { given, cost } = line.then ? asShipped(record, line) : {};
   const priced = record.prices[line.id];
-  const isEng = ['engineering', 'lead'].includes(env.seat());
+  const isEng = holds(env.seat(), ['engineering', 'lead']);
   return [
     h('div.sec', h('div.sec-k', h('span', line.then ? 'Scenario by convention' : 'Plain rule'), footingTag(line.footing)), h('h3', line.text),
       h('p', line.then ? `Built in slice ${R.sliceNumber(record)} without anyone choosing it. It never moves between slices.` : 'A rule the agents follow. It costs nothing on its own.')),

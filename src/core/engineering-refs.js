@@ -3,6 +3,7 @@
 // owner, status, product question, and typed product consequences (never the design-document body).
 // Pure ESM: no Node APIs, runs identically in server and browser.
 
+import { holds } from './seats.js';
 import {
   Refused, allDecisions, allFacts, effectivePlaybook, engineeringRefs, engineeringRefsForSlice,
   given as givenOf, handoffSnapshot, openEngineeringHolds, optionView, planOrders,
@@ -22,7 +23,7 @@ const refuse = (message) => {
 };
 
 const requireSeat = (who, seats, message) => {
-  if (!seats.includes(who?.seat)) refuse(message);
+  if (!holds(who?.seat, seats)) refuse(message);
 };
 
 const cleanLine = (value, max = 500) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);

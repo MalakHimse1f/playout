@@ -4,6 +4,7 @@
 // product does goes to its decision as a comment, and anyone may reject it with a reason. The agent never edits the
 // spec. Pure functions: they run in the server and in the browser.
 
+import { holds } from './seats.js';
 import { ORDER_FIELDS, Refused, allDecisions, comment, planOrders, sameLine, scenarios, specVersion } from './record.js';
 import { projectRules, renderOrder } from './render.js';
 
@@ -201,7 +202,7 @@ const requireOpenReport = (record, report) => {
  * input: { order?, field, before, after, why, report?, remember? }  after '' removes the line.
  */
 export function correctLine(record, input, who) {
-  if (!['engineering', 'lead'].includes(who?.seat)) refuse('Engineering corrects a technical line. Product changes go through their decision.');
+  if (!holds(who?.seat, ['engineering', 'lead'])) refuse('Engineering corrects a technical line. Product changes go through their decision.');
   const { order: orderId = null, field, why, report = null, remember = false } = input ?? {};
   const after = String(input?.after ?? '').replace(/\s+/g, ' ').trim();
   requireOpenReport(record, report);

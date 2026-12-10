@@ -575,6 +575,7 @@ export const SEATS = {
   product: { name: 'Product', short: 'P', does: 'Decides, cuts scope, hands off' },
   engineering: { name: 'Engineering', short: 'E', does: 'Owns team rules, prices options, signs off' },
   lead: { name: 'Lead', short: 'L', does: 'Can act for either seat. The record shows who it was' },
+  owner: { name: 'Owner', short: 'O', does: 'Decides alone. Picks become the choice.' },
   agent: { name: 'Agent', short: 'A', does: 'Researches and drafts. Never decides' },
 };
 export const seatName = (seat) => SEATS[seat]?.name ?? seat ?? '';

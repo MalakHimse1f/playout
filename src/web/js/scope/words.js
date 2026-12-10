@@ -1,5 +1,6 @@
 // What Scope says when slice 1 is over the allowance and no cut is proposed. Nothing here touches the page.
 
+import { holds } from '../../../core/seats.js';
 import * as R from '/core/record.js';
 
 // only to ask core what a move would do: nothing made with it is kept
@@ -22,7 +23,7 @@ export function stuckWords(view, settings, seat) {
   const left = stillCuttable(view, settings).length;
   const n = R.sliceNumber(view.record);
   const exception = seat === 'engineering' ? 'propose another choice in Decide, or grant an exception below.'
-    : seat === 'lead' ? 'change a choice in Decide, or grant an exception below.'
+    : seat === 'lead' || seat === 'owner' ? 'change a choice in Decide, or grant an exception below.'
       : 'change a choice in Decide, or get an exception. An exception is engineering’s to grant. Switch your seat to engineering to grant one, if that is you.';
   return {
     title: left ? 'No cut is enough' : 'Nothing more can be cut',
@@ -57,7 +58,7 @@ export function ruleDetailItems(detail) {
 
 /** Why a slice over its allowance cannot be laid out yet, said beside the button. */
 export function overWhy(canCut, seat, n) {
-  const exception = seat === 'engineering' || seat === 'lead' ? 'grant an exception' : 'get an exception from engineering';
+  const exception = holds(seat, ['engineering', 'lead']) ? 'grant an exception' : 'get an exception from engineering';
   const slice = R.sliceWords(n).replace(/^./, (c) => c.toUpperCase());
   return canCut ? `${slice} is over the allowance. Apply the cut, move a card, change a choice, or ${exception}.`
     : `${slice} is over the allowance. Change a choice, or ${exception}.`;

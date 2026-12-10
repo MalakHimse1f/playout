@@ -1,6 +1,7 @@
 // The workspace's tools in the top bar: the running total of the current slice, the team rules, and the log with Restore.
 // On a narrow bar they fold into one menu.
 
+import { holds } from '../../../core/seats.js';
 import * as R from '/core/record.js';
 import { formatMinutes, formatTokenRange, isAgentTime } from '/core/sizing.js';
 import { api, fileBase } from '../api.js';
@@ -22,7 +23,7 @@ const num = (n) => String(Math.round(Number(n) * 100) / 100);
 export function mountTools({ state, actions, frame, flow }) {
   const cleanups = [];
   const S = () => state.get();
-  const seat = () => S().me?.seat ?? 'lead';
+  const seat = () => S().me?.seat ?? 'owner';
   let shown = null; // the drawer of ours that is open: { kind, body, paint }
 
   // ---------- the running total ----------
@@ -157,7 +158,7 @@ export function mountTools({ state, actions, frame, flow }) {
     if (!project) return;
     const settings = project.settings ?? {};
     const rules = settings.playbook ?? {};
-    const engineer = ['engineering', 'lead'].includes(seat());
+    const engineer = holds(seat(), ['engineering', 'lead']);
     const can = Boolean(me?.owner && engineer);
     const unit = view?.totals?.unit ?? settings.unit ?? 'days';
     const limit = settings.allowance?.n ?? null;
