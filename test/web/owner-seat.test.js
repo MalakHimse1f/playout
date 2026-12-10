@@ -7,6 +7,7 @@ import test from 'node:test';
 
 import * as R from '../../src/core/record.js';
 import { approveDeparture, checkPartOwnership, registerPlaybookCore, requestDeparture, unregisterPlaybookCore } from '../../src/core/playbook-policy.js';
+import * as H from '../../src/core/history.js';
 import { holds } from '../../src/core/seats.js';
 import { draftOptions, pickVersion, proposePick } from '../../src/web/js/decide/versions.js';
 
@@ -144,4 +145,18 @@ test('the seat picker offers Owner, with its plain description, to the person ru
   assert.match(chrome, /me\.owner === false \? \['product', 'engineering'\] : \['owner', 'product', 'engineering', 'lead'\]/);
   const ui = readFileSync(new URL('../../src/web/js/ui.js', import.meta.url), 'utf8');
   assert.match(ui, /owner: \{ name: 'Owner', short: 'O', does: 'Decides alone\. Picks become the choice\.' \}/);
+});
+
+test('a decision the Owner chose over a comment does not hold the Owner: note, move, restore; product is still held', (t) => {
+  withPolicy(t);
+  const { record } = held();
+  const { record: chosen, log } = R.choose(record, 'history', 'week', who.owner);
+  assert.equal(R.noteChoice(chosen, 'history', 'For the first release.', who.owner).record.choices.history.note, 'For the first release.');
+  assert.equal(R.setSlice(chosen, 'history', 2, who.owner).record.slice.history, 2);
+  assert.throws(() => R.noteChoice(chosen, 'history', 'Mine.', who.product), /the owner settled it/);
+  assert.throws(() => R.setSlice(chosen, 'history', 2, who.product), /the owner settled it/);
+  const lines = [{ at, by: 'Lane', seat: 'product', op: 'choose', args: { decision: 'history', option: 'month' } }, log];
+  assert.equal(H.restoreWhy(chosen, lines, 0, 'owner'), null);
+  assert.equal(H.restore(chosen, lines, 0, who.owner).record.choices.history.option, 'month');
+  assert.match(H.restoreWhy(chosen, lines, 0), /owner settled it/);
 });

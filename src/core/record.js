@@ -1986,7 +1986,7 @@ function setFact(record, who, op, factId, answerId, state) {
   return operate(record, who, op, args, (next) => {
     const before = next.facts[factId];
     next.facts[factId] = { answer: answer.id, by: who.by, at: who.at, state };
-    args.undone = pruneUnlocked(next, record);
+    args.undone = pruneUnlocked(next, record, who.seat);
     invalidateLayoutForFactChange(next, record);
     return before;
   });
@@ -2019,7 +2019,7 @@ export function deferFact(record, factId, who) {
   return operate(record, who, 'defer-fact', args, (next) => {
     const before = next.facts[factId];
     next.facts[factId] = { answer: fallback.id, by: who.by, at: who.at, state: 'assumed', origin: 'deferred', proposed: fallback.id === fact.proposed };
-    args.undone = pruneUnlocked(next, record);
+    args.undone = pruneUnlocked(next, record, who.seat);
     invalidateLayoutForFactChange(next, record);
     return before;
   });
@@ -2173,7 +2173,7 @@ export function clearOwn(record, decisionId, who, was) {
     refuse(`${entry.by === who.by ? 'This answer was changed in another window' : `${entry.by} changed this answer`} since you looked. Nothing was removed: read the new answer first.`);
   }
   const chosen = record.choices[decisionId]?.option === OWN;
-  if (chosen) requireUnlocked(record, decisionId);
+  if (chosen) requireUnlocked(record, decisionId, who.seat);
   const args = { decision: decisionId, text: entry.text, chosen };
   return operate(record, who, 'clear-own', args, (next) => {
     const before = { own: entry, choice: next.choices[decisionId] ?? null };
@@ -2202,7 +2202,7 @@ export function noteChoice(record, decisionId, note, who, option, was) {
     : `Choose an answer to "${decision.title}" before adding a note to it.`);
   // A choice a linked backlog file answers is that file's (docs/REPOSITORY-FORMAT.md section 8): its note is written there.
   if (choice.from) refuse(`"${decision.title}" is answered in ${choice.from.item} ${choice.from.decision}. Change its note there.`);
-  requireUnlocked(record, decisionId);
+  requireUnlocked(record, decisionId, who.seat);
   if (typeof option === 'string' && option !== choice.option) {
     refuse(`${choiceChanged(decision, choice, who)} while you were writing your note. Your note is kept: read the new choice, then add it again.`);
   }
@@ -2333,7 +2333,7 @@ export function setSlice(record, decisionId, slice, who) {
   findDecision(record, decisionId);
   if (slice === 2) requireCanWait(record, decisionId);
   const dependents = dependentsOf(record, decisionId);
-  [decisionId, ...dependents].forEach((id) => requireUnlocked(record, id));
+  [decisionId, ...dependents].forEach((id) => requireUnlocked(record, id, who.seat));
   if (slice === 1) {
     const held = parentsOf(record, decisionId).find((p) => sliceOf(record, p) === 2);
     if (held) refuse(`It depends on "${findDecision(record, held).title}", which is in slice ${sliceNumber(record) + 1}. Move that one first.`);
@@ -2352,7 +2352,7 @@ export function setSlice(record, decisionId, slice, who) {
 export function setThin(record, decisionId, thin, who) {
   requireSeat(who, DIRECT, PROPOSE);
   const decision = findDecision(record, decisionId);
-  requireUnlocked(record, decisionId);
+  requireUnlocked(record, decisionId, who.seat);
   if (thin) {
     if (sliceOf(record, decisionId) === 2) refuse(`"${decision.title}" is already in slice ${sliceNumber(record) + 1}.`);
     const why = whyNotThin(record, decision);
