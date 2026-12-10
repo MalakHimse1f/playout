@@ -1111,7 +1111,8 @@ export default {
     /** An agent's draft, the answer in own words built out among them, is picked like any option. */
     async function pickDraft(drafted) {
       const picked = await pickVersion(actions, { record, seat: seat() }, drafted.thread.id, drafted.version.id);
-      if (picked) pickedToast({ ...picked, commentId: drafted.thread.id }, drafted.option.name, drafted.key);
+      // Settled, the draft is an option of the decision: its card is keyed by the option's id from then on.
+      if (picked) pickedToast({ ...picked, commentId: drafted.thread.id }, drafted.option.name, picked.settled ? drafted.option.id : drafted.key);
     }
 
     function pickedToast({ commentId, settled, backed }, name, key) {
@@ -1125,7 +1126,8 @@ export default {
       const other = seat() === 'product' ? 'engineering' : 'product';
       toast(settled ? `“${name}” is the choice. Both seats back it.`
         : backed ? `You back “${name}”. It becomes the choice when ${other} backs it too.`
-        : `“${name}” is proposed as a version. It becomes the choice when both seats back it.`);
+        // The lead seat backs nothing (a backing counts for one seat): say so, rather than claim a pick it did not make.
+        : `“${name}” is proposed as a version. A backing counts for one seat: switch to product or engineering to back it.`);
     }
 
     // ---------- the answer in own words ----------

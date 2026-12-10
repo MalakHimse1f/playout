@@ -67,3 +67,19 @@ test('an answer in own words the agent built out is picked like any option, and 
   assert.equal(reloaded.choices.history.option, 'year');
   assert.ok(reloaded.extra.options.history.some((o) => o.id === 'year'));
 });
+
+test('the lead seat backs nothing: a pick there sends no backing, and the step says to switch seats', async () => {
+  const box = desk(fixture());
+  box.record = R.comment(box.record, { on: { kind: 'decision', ref: 'history' }, kind: 'requirement', text: 'In my own words: a year at a glance.' }, who.engineering).record;
+  const cid = box.record.comments.at(-1).id;
+  const built = { ...structuredClone(decision(box.record, 'history').options[0]), id: 'year', name: 'A year at a glance', then: 'They see the whole year.' };
+  box.record = R.addVersion(box.record, cid, { name: built.name, kind: 'new-option', decision: 'history', option: built, why: 'Drafted from their words.' }, who.agent).record;
+  const [drafted] = draftOptions(box.record, decision(box.record, 'history'));
+  box.seat = 'lead';
+  const picked = await pickVersion(box.actions, box.ctx(), drafted.thread.id, drafted.version.id);
+  assert.deepEqual([picked.backed, picked.settled, box.sent], [false, false, []]);
+  const step = readFileSync(new URL('../../src/web/js/steps/decide.js', import.meta.url), 'utf8');
+  assert.match(step, /switch to product or engineering to back it/);
+  // Once settled, the draft's card is keyed by its option id, so focus can go back to it.
+  assert.match(step, /picked\.settled \? drafted\.option\.id : drafted\.key/);
+});
