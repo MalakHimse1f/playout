@@ -19,6 +19,7 @@ Open work on the Playout web app.
 
 | ID | Title | Category | Type | Status |
 | --- | --- | --- | --- | --- |
+| [PL-612](work/PL-612/) | Alone in the engineering seat, a person’s Decide picks can never become the choice | Serious bugs | Bug | Queued |
 | [PL-529](work/PL-529/) | The Backlog step starts an agent proposal that costs tokens as soon as it opens, with no Propose items press | UI/UX | Bug | Queued |
 | [PL-530](work/PL-530/) | When the project counts agent time, the Backlog step's schedule strip labels minutes as days | UI/UX | Bug | Queued |
 | [PL-531](work/PL-531/) | At 360 px the Updated pill covers the page heading | UI/UX | Bug | Queued |
